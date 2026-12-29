@@ -998,6 +998,19 @@ describe('the filters and the search', () => {
     expect(f.went.at(-1)).toEqual(['/projects/p1/kanban?type=feature&q=Task', { replace: true }]);
   });
 
+  it('a project’s level under the zoom shell (ATM-1408): no view, nothing written, so Forward stays', async () => {
+    const { everything, withFeature } = await import('../../src/lib/customization');
+    f.inApp = true;
+    f.prefs = { layout: 'tab' };
+    f.customization.value = withFeature(everything(), 'zoom_shell', true);
+    f.address = '/projects/p1';
+    const s = new DashboardState();
+    await s.loader.load();
+    f.went = [];
+    s.syncFilterParams();
+    expect(f.went).toEqual([]);
+  });
+
   it('a status’s list: the address of those tasks, every sprint, a step', async () => {
     f.address = '/projects/p1/project';
     const s = new DashboardState();

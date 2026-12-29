@@ -229,9 +229,12 @@
   /* Under the app's title bar, out of the page's side padding (body in app.css): the rest of the window but the status
      bar (24px), which follows it right under, without its top margin, and takes the page's bottom padding (ATM-887) */
   .review-tab-main {
-    height: calc(100vh - 40px - 24px);
+    height: calc(100vh - var(--titlebar-height) - 24px);
     margin: 0 calc(-1 * var(--space-9));
     min-height: 0;
+  }
+  :global(body:has(#crumb-bar)) .review-tab-main {
+    height: calc(100vh - var(--titlebar-height) - var(--crumb-bar-height) - 24px);
   }
   .review-tab-main + :global(.status-bar) {
     margin-top: 0;

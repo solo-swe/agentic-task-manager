@@ -333,15 +333,18 @@ h1 {
     padding 0.2s ease,
     box-shadow 0.2s ease;
 }
-/* In the atm app, inside the tab (T-513): the subtitle line alone, pinned under the app's title bar (40px), right on
+/* In the atm app, inside the tab (T-513): the subtitle line alone, pinned under the app's title bar, right on
    top of the tab's content, with no hairline */
 .topbar.in-tab {
-  top: 40px;
+  top: var(--titlebar-height);
   margin-top: 0;
   padding: var(--space-3) var(--space-9) var(--space-5);
 }
 .topbar.in-tab::before {
   display: none;
+}
+body:has(#crumb-bar) .topbar.in-tab {
+  top: calc(var(--titlebar-height) + var(--crumb-bar-height));
 }
 /* Inside the tab, one line: a project's search and Filters, then the subtitle (Hakan) */
 .topbar.in-tab .in-tab-row {

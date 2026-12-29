@@ -29,6 +29,14 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#app-sidebar')).toHaveCount(0);
     await expect(page.locator('#tab-kanban')).toHaveCount(0);
     await expect(page.locator('#panel-kanban')).toBeVisible();
+    await expect(page.locator('#app-titlebar #crumb-bar')).toHaveCount(0);
+    await expect(page.locator('#dashboard-title')).toBeVisible();
+    const title = (await page.locator('#app-titlebar').boundingBox())!;
+    const bar = (await page.locator('#app-subtitlebar').boundingBox())!;
+    expect(bar.y).toBeCloseTo(title.y + title.height, 0);
+    expect(bar.width).toBeCloseTo(title.width, 0);
+    const pinned = await page.locator('#app-subtitlebar').evaluate((el) => getComputedStyle(el).position);
+    expect(pinned).toBe('sticky');
 
     await crumb(page, 'project').click();
     await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
@@ -101,6 +109,8 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await page.locator('#app-back').click();
     await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
     await expect(page.locator('#project-level')).toBeVisible();
+    await expect(page.locator('#app-forward')).toBeEnabled();
+    expect(addressOf(page)).toBe(`/projects/${id}`);
     await page.locator('#app-forward').click();
     await expect.poll(() => pathOf(page)).toBe('/projects');
     await expect(page.locator('#workspace-level')).toBeVisible();

@@ -83,10 +83,8 @@
   {#if !sidebarOpen && !zoom}<SidebarToggle />{/if}
   {#if !sidebarOpen}<HistoryArrows />{/if}
   <!-- The tabs are the sidebar's (ATM-807, docs/tab-focused-layout-design.md §5.2): the bar over the page shows the
-       tab's title, and drags the window; under the zoom shell, the crumbs in its place (ATM-1392) -->
-  {#if zoom}
-    <CrumbBar />
-  {:else if !titleBar.titleReplaced}
+       tab's title, and drags the window -->
+  {#if !titleBar.titleReplaced}
     <div class="app-titlebar-title" id="app-titlebar-title">
       {#if shown}
         <span class="app-tab-icon"><Icon name={shown.icon} size={15} /></span>
@@ -126,6 +124,10 @@
     </div>
   {/if}
 </header>
+<!-- Under the zoom shell, the crumbs in a bar of their own right under it: the title bar is full (ATM-1408) -->
+{#if zoom}
+  <div class="app-subtitlebar" id="app-subtitlebar"><CrumbBar /></div>
+{/if}
 
 <style>
   /* The window's own title bar, from its very top, edge to edge of the area right of the sidebar (out of the page's
@@ -138,7 +140,7 @@
     border-bottom: 1px solid var(--border);
     display: flex;
     gap: var(--space-3);
-    height: 40px;
+    height: var(--titlebar-height);
     /* Over the hidden sidebar's rail too (ATM-771): the rail is under it, so the bar keeps the window's width */
     margin: calc(-1 * var(--space-9)) calc(-1 * var(--space-9)) 0 calc(-1 * (var(--space-9) + var(--sidebar-rail, 0px)));
     padding: 0 var(--space-2) 0 var(--space-3);
@@ -147,6 +149,20 @@
     user-select: none;
     /* Over the page's header pinned under it */
     z-index: 50;
+  }
+  /* The zoom shell's bar of crumbs: the title bar's width, pinned right under it */
+  .app-subtitlebar {
+    align-items: center;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    box-sizing: border-box;
+    display: flex;
+    height: var(--crumb-bar-height);
+    margin: 0 calc(-1 * var(--space-9)) 0 calc(-1 * (var(--space-9) + var(--sidebar-rail, 0px)));
+    padding: 0 var(--space-3);
+    position: sticky;
+    top: var(--titlebar-height);
+    z-index: 49;
   }
   /* The tab's title; the rest of the bar still drags the window */
   .app-titlebar-title {

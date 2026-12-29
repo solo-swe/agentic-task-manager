@@ -1,8 +1,8 @@
 # The zoom shell: crumbs that zoom, in place of the sidebar
 
-**Status:** design, from a session with Hakan (2026-12-28). An experiment: built behind a switch, in the app only,
-beside today's shell. Step 1 (§7) is the sprint *simpler UI-round2*; steps 2 to 4 are planned once step 1 has been
-used for a while. §8 lists what is still open.
+**Status:** step 1 built (§7), from a session with Hakan (2026-12-28). An experiment: built behind a switch, in the
+app only, beside today's shell. Step 1 and steps 2 to 4, with the open items of §8, are tasks of the sprint
+*simpler UI-round2* (ATM-1408 to ATM-1423).
 
 Builds on [the tabs design](tabs-and-navigation-design.md) (every page has an address) and
 [the UI simplification](ui-simplification-design.md). With the switch on it replaces, in the app, the sidebar of
@@ -15,8 +15,9 @@ clickable prototype the decisions were made on is Hakan's own:
 - **The problem.** The sidebar is not intuitive, and on a code review it is the fourth column beside the file tree,
   the diff and the threads. In a 1440 px window the diff gets 580 px with the sidebar open (240 px) and 776 px with
   it as a rail (44 px), the tree at 280 px and the threads at 340 px.
-- **One bar replaces the sidebar, the title and the view tabs.** It holds the crumbs of where you are:
-  `atm › Solo SWE › sidedb › Kanban › CR-41`. The diff gets 820 px in the same window.
+- **One bar replaces the sidebar and the view tabs.** A slim bar right under the title bar holds the crumbs of where
+  you are: `atm › Solo SWE › sidedb › Kanban › CR-41`. The title bar keeps its title and the page's own parts (it was
+  too full to take the crumbs too; ATM-1408). The diff gets 820 px in the same window.
 - **A crumb is a zoom level.** A click on a crumb shows that level as a page: every workspace, a workspace's
   projects, a project's views, the view. There are no dropdowns and no Zoom out button; Backspace goes up one level.
 - **Three things on top**, each a later step: a floating project switcher with number shortcuts, pins for the one
@@ -36,8 +37,9 @@ clickable prototype the decisions were made on is Hakan's own:
 - **A click on a crumb goes to that level's page.** The view's crumb, from an item, is the way back to the view.
 - **The app mark is the top.** It opens the highest level that holds a choice: the Workspaces page with several
   workspaces, the workspace's page with one.
-- **Every level has an address**, so Back, Forward, a reload and a link all work as on any page. The project level's
-  address is new (`docs/multi-project-api.md` §2.7 gains it).
+- **Every level has an address**, so Back, Forward, a reload and a link all work as on any page: a project's level is
+  `/projects/<id>`, All projects' `/all`, the workspace's `/projects`, Workspaces `/workspaces` (each also under
+  `/w/<workspace>`; `docs/multi-project-api.md` §2.7).
 - **The view tabs are not shown** under the switch: the project level is where a view is chosen. Changing view is two
   clicks (the project's crumb, the view's tile) where a tab took one; §8 keeps that open.
 - **All projects** is a project-level scope as today, with its seven views and no Inbox or Documents.
@@ -85,32 +87,40 @@ there is the order the switcher numbers them (§5).
   (`crates/atm-common/src/customization.rs`), off unless turned on, as `frozen_tabs` is, and shown in Settings in the
   app only. A record that keeps a feature an older atm doesn't have reads without it, so turning it off, or running an
   older atm, shows today's shell with nothing lost.
-- **In the app only.** The shell is shown when the page runs in the app (`inApp`) and the switch is on. The browser's
-  dashboard never shows it and its code paths are not touched.
-- **One place decides.** `App.svelte` mounts the sidebar (`dashboard.withSidebar`) and the title bar on every kind of
-  page; under the switch it mounts the crumb bar in their place. The view tabs are in `ViewPanel.svelte`, which leaves
-  them out under the switch.
-- **New code in a folder of its own**, `dashboard/src/lib/shell/zoom/`, with the crumbs' rule in a module beside the
-  other logic modules (what the crumbs are for an address, and which levels hold a choice), unit-tested without a DOM.
+- **In the app only.** The shell is shown when the page runs in the app's layout and the switch is on:
+  `dashboard.zoomShell` (`dashboard.withSidebar` and the feature). The browser's dashboard never shows it and its code
+  paths are not touched.
+- **One place decides.** `App.svelte` leaves the sidebar out under `dashboard.zoomShell` and shows a level's page
+  (`WorkspaceLevel`, `ProjectLevel`) where the address names one. `AppTitleBar.svelte`, on every kind of page, puts
+  the crumb bar (`CrumbBar`) in a bar of its own under itself, pinned there; its height and the title bar's are
+  tokens (`--titlebar-height`, `--crumb-bar-height`), which what is pinned under them adds up. `ViewPanel.svelte` and
+  `ProjectsOverview.svelte` leave their view tabs out under it.
+- **Addresses from one table.** `lib/address.ts` reads and writes every page's address through a table of the
+  SvelteKit routes (typed against `$app/types`' route IDs), `placeOf` and `placeAddress` turning an address into a
+  place (a workspace, a scope, a view, an item) and back; the crumbs and the levels are built on places.
+- **New code in a folder of its own**, `dashboard/src/lib/shell/zoom/`, with the crumbs' rule (`lib/crumbs.ts`: an
+  address's crumbs, and the level above, which Backspace goes to) and the level pages' tiles (`lib/level-tiles.ts`)
+  beside the other logic modules, unit-tested without a DOM.
 - **Nothing new is stored in step 1.** The crumbs come from the address and the lists the dashboard already has
   (workspaces, projects). The app's tabs keep working underneath: a crumb's click navigates the current tab.
 - **Tests.** The existing e2e specs and screenshots run with the switch off and stay as they are. The zoom shell's
   specs turn it on.
 
-## 7. Step 1: the sprint *simpler UI-round2*
+## 7. Step 1: built in the sprint *simpler UI-round2*
 
 The crumb bar and the level pages, behind the switch, usable daily in place of the sidebar:
 
-1. the `zoom_shell` feature and its switch in the app's Settings;
-2. the crumbs' rule: an address and what the user has, to the crumbs shown (§2, §3);
-3. the crumb bar in place of the sidebar and the title bar, on every kind of page;
-4. the project level's page and its address;
+1. the `zoom_shell` feature and its switch in the app's Settings, under Features ▸ Layout (ATM-1390);
+2. the crumbs' rule: an address and what the user has, to the crumbs shown (§2, §3; ATM-1391, with the route table);
+3. the crumb bar in place of the sidebar, on every kind of page (ATM-1392), moved out of the title bar into a bar of
+   its own under it (ATM-1408);
+4. the project level's page and its address, All projects' at `/all` (ATM-1393);
 5. the workspace's page (cards, *Add a project*, *Edit workspace*) and the Workspaces page as levels, with the app
-   mark;
-6. the view tabs left out under the switch;
-7. the first-run states (§3);
-8. Backspace, one level up;
-9. the zoom shell's e2e specs.
+   mark (ATM-1394);
+6. the view tabs left out under the switch (ATM-1395);
+7. the first-run states (§3; ATM-1396);
+8. Backspace, one level up (ATM-1397);
+9. the zoom shell's e2e specs (ATM-1398).
 
 ## 8. Open
 

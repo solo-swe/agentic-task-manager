@@ -84,6 +84,7 @@ import {
   namesHelp,
   namesSettings,
   namesWorkspaces,
+  placeOf,
   settingsPage,
   taskPageAddress,
   taskPageOf,
@@ -1053,6 +1054,7 @@ export class DashboardState {
     const current = { filters: this.view.filters, query: this.view.query };
     if (this.#sprintParam === 'pending' || this.route.page !== 'project') return;
     if (!SPRINT_VIEWS.has(this.tab) || taskPageOf(currentAddress())) return;
+    if (this.zoomShell && placeOf(currentAddress()).level === 'project') return;
     const sprints = this.sprints.sprints.length > 0;
     const address = withFilterParams(currentAddress(), current.filters, current.query, sprints);
     if (address === currentAddress()) {

@@ -86,6 +86,12 @@
   --tab-content-top: var(--space-7);
 }
 
+/* The app's bars over the page: its title bar, and the zoom shell's bar of crumbs right under it (ATM-1408) */
+:root {
+  --titlebar-height: 40px;
+  --crumb-bar-height: 30px;
+}
+
 /* Corner radii: small parts (chips, badges), controls, cards and panels, large surfaces; a pill's ends and a circle */
 :root {
   --radius-sm: 4px;
