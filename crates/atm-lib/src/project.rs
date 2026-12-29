@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use atm_common::Revision;
 use atm_common::subscription::{OnChange, Subscription};
+use atm_common::timings::phase;
 use atm_common::{
     Actor, Clock, Collection, Environment, Error, Instant, PathText, Processes, ProjectAddress,
     ProjectConfig, Result,
@@ -487,7 +488,10 @@ impl Project {
         let (out, deferred) = crate::changes::retried(|| {
             let (held, archived) = read(self)?;
             let local = Arc::clone(&self.parts.local);
+            let holding = phase("decide: the local record held");
             let mut kept = local.hold()?;
+            drop(holding);
+            let preparing = phase("decide: the work prepared");
             let mut work = crate::changes::local_work::LocalWork::new(
                 held.clone(),
                 std::mem::take(&mut kept.record),
@@ -495,11 +499,16 @@ impl Project {
                 self.store().stored_size().working,
                 archived,
             );
+            drop(preparing);
             let out = rule(&mut work)?;
+            let diffing = phase("decide: the writes worked out");
             let writes = crate::changes::record_writes(&held, &work.record, self.collection)?;
+            drop(diffing);
             self.write_records(&writes, &[])?;
+            let writing = phase("decide: the local record written");
             kept.record = std::mem::take(&mut work.coordination);
             local.write(kept)?;
+            drop(writing);
             Ok((out, work.take_deferred()))
         })?;
         deferred.map_or(Ok(out), Err)

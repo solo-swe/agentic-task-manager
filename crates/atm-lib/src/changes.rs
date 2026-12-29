@@ -141,8 +141,11 @@ pub(crate) fn apply_status(
         )));
     }
     let changed = move_task_status(project, change, task_id, status)?;
+    let following = phase("status: its reviews follow the decision");
     crate::reviews::follow_task_decision(project, task_id, change)?;
+    drop(following);
     if command == Command::Start {
+        let _taking = phase("status: its reviews taken");
         crate::reviews::take_reviews(project, task_id)?;
     }
     Ok(changed)
@@ -187,7 +190,10 @@ pub(crate) fn move_task_status(
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
     let mut named = vec![task_id.clone()];
     named.extend(change.duplicate_of().cloned());
-    let hints = crate::archive::keeps_an_archive(project).is_ok();
+    let hints = {
+        let _t = phase("status: whether it keeps an archive");
+        crate::archive::keeps_an_archive(project).is_ok()
+    };
     let outcome = project.decide_with_local(
         |p| {
             let _reading = phase("status: the tasks it reads");

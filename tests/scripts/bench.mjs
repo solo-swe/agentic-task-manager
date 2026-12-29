@@ -9,8 +9,9 @@
 // Usage: node tests/scripts/bench.mjs [--cli] [--dashboard] [--check] [--sizes 1000,10000] [--atm <path>]
 //        (no --cli or --dashboard: both). `pnpm run bench` in dashboard/ runs both; `cargo make bench` the CLI's as CI
 //        checks it, `cargo make bench-profile` the profile on a release atm.
-//        node tests/scripts/bench.mjs --profile [--sizes N]
-//        instead: where a status change spends its time (atm's ATM_TIMINGS), on 10k tasks unless --sizes says.
+//        node tests/scripts/bench.mjs --profile [--sizes N] [--store files|sidedb]
+//        instead: where a status change and an edit spend their time (atm's ATM_TIMINGS), on 10k tasks unless --sizes
+//        says, on the task files and on sidedb unless --store names one.
 //        node tests/scripts/bench.mjs --page [--check] [--sizes N]
 //        instead: a page of the board on 5k tasks unless --sizes says, served on files and on sidedb, its time and
 //        whether sidedb read every task for it (ATM-1257); with --check it fails when it did, or the pages differ.
@@ -189,29 +190,42 @@ async function benchDashboard(n) {
  * timing lines printed for each. For finding a regression the benchmark caught; `cargo make bench-profile` runs it on
  * a release atm.
  */
-function profileCli(n) {
+function profileCli(n, store) {
   const data = generate(n);
-  const root = tempDir('atm-bench-profile-');
+  const root = makeProject({ files: { '.agentic-task-manager/tasks.json': data }, git: true });
+  const remote = tempDir('atm-bench-profile-remote-');
   try {
-    const dir = path.join(root, '.agentic-task-manager');
-    fs.mkdirSync(dir);
-    fs.writeFileSync(path.join(dir, 'tasks.json'), json(data));
+    gitIn(remote, ['init', '-q', '--bare', '-b', 'main', remote]);
+    gitIn(root, ['remote', 'add', 'origin', remote]);
+    gitIn(root, ['add', '-A']);
+    gitIn(root, ['commit', '-q', '-m', 'tasks']);
+    gitIn(root, ['push', '-q', 'origin', 'main']);
+    if (store === 'sidedb') {
+      timeAtm(['db', 'convert', '--to', 'sidedb'], root);
+      gitIn(root, ['push', '-q', 'origin', 'main']);
+    }
     const target = data.tasks.find((t) => t.status === 'todo');
-    for (const state of ['in_progress', 'done']) {
+    const steps = [
+      ['task', 'state', target.id, 'in_progress'],
+      ['task', 'state', target.id, 'done'],
+      ['task', 'edit', target.id, '--priority', 'P0'],
+    ];
+    for (const argv of steps) {
       const t = performance.now();
-      const r = spawnSync(ATM, ['task', 'state', target.id, state], {
+      const r = spawnSync(ATM, argv, {
         cwd: root,
         encoding: 'utf8',
         env: { ...baseEnv(), ATM_AGENT: 'bench', ATM_TIMINGS: '1' },
       });
       const took = performance.now() - t;
-      if (r.status !== 0) throw new Error(`atm task state ${target.id} ${state} failed (${r.status}): ${r.stderr}`);
-      console.log(`${n} tasks: atm task state ${state}: ${seconds(took)} s`);
+      if (r.status !== 0) throw new Error(`atm ${argv.join(' ')} failed (${r.status}): ${r.stderr}`);
+      console.log(`${n} tasks on ${store}: atm ${argv.slice(0, 2).join(' ')} ${argv[3]}: ${seconds(took)} s`);
       for (const line of r.stderr.split('\n').filter((l) => l.startsWith('atm timing: ')))
         console.log(`  ${line.slice('atm timing: '.length)}`);
     }
   } finally {
     removeDir(root);
+    removeDir(remote);
   }
 }
 
@@ -338,7 +352,8 @@ if (args.includes('--page')) {
 }
 
 if (args.includes('--profile')) {
-  for (const n of args.includes('--sizes') ? sizes : [10000]) profileCli(n);
+  const stores = args.includes('--store') ? [args[args.indexOf('--store') + 1]] : ['files', 'sidedb'];
+  for (const n of args.includes('--sizes') ? sizes : [10000]) for (const store of stores) profileCli(n, store);
   process.exit(0);
 }
 

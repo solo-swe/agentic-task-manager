@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 
 use atm_common::project::ProjectField;
@@ -301,7 +302,19 @@ pub fn archive_writes(read: &[Task], after: &[Task]) -> Result<Vec<RecordWrite>>
     task_writes(TaskPlace::Archive, read, after)
 }
 
+fn first_by_id(tasks: &[Task]) -> HashMap<&TaskId, &Task> {
+    let mut found = HashMap::new();
+    for task in tasks {
+        if let Some(id) = task.id() {
+            found.entry(id).or_insert(task);
+        }
+    }
+    found
+}
+
 fn task_writes(place: TaskPlace, read: &[Task], after: &[Task]) -> Result<Vec<RecordWrite>> {
+    let held_by_id = first_by_id(read);
+    let kept_by_id = first_by_id(after);
     let mut writes = Vec::new();
     for task in after {
         let Some(id) = task.id() else {
@@ -310,9 +323,9 @@ fn task_writes(place: TaskPlace, read: &[Task], after: &[Task]) -> Result<Vec<Re
             }
             return Err(Error::Invalid("a task is written with its ID".into()));
         };
-        match by_id(read.iter(), Task::id, id) {
+        match held_by_id.get(id) {
             None => writes.push(RecordWrite::CreateTask(place, Box::new(task.clone()))),
-            Some(held) if held != task => writes.push(RecordWrite::UpdateTask(
+            Some(held) if *held != task => writes.push(RecordWrite::UpdateTask(
                 place,
                 id.clone(),
                 FieldChanges::between(held, task),
@@ -320,12 +333,11 @@ fn task_writes(place: TaskPlace, read: &[Task], after: &[Task]) -> Result<Vec<Re
             Some(_) => {}
         }
     }
+    let mut removed = HashSet::new();
     for gone in read {
         if let Some(id) = gone.id()
-            && by_id(after.iter(), Task::id, id).is_none()
-            && !writes
-                .iter()
-                .any(|w| matches!(w, RecordWrite::RemoveTask(_, held) if held == id))
+            && !kept_by_id.contains_key(id)
+            && removed.insert(id)
         {
             writes.push(RecordWrite::RemoveTask(place, id.clone()));
         }

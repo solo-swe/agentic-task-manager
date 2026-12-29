@@ -103,6 +103,46 @@ impl<'a> HeldTasks<'a> {
     }
 }
 
+const PLAIN_FIELDS: [&str; 3] = ["collection", "status", "id"];
+
+/// What a store that keeps its tasks in memory tests and orders `task` by for `query`, counted `by` a field: its
+/// collection, status and ID alone when they are all it reads (each task otherwise serialized whole), else its value
+/// with its derived fields.
+pub fn task_value_for<'q>(
+    query: &'q Query,
+    by: Option<Field>,
+    held: &'q HeldTasks<'q>,
+) -> impl Fn(&Task) -> Value + 'q {
+    let plain = by.is_none()
+        && query.order.is_empty()
+        && query
+            .conditions
+            .iter()
+            .all(|condition| PLAIN_FIELDS.contains(&condition.field.name()));
+    move |task| {
+        if plain {
+            plain_value(task)
+        } else {
+            held.value(task)
+        }
+    }
+}
+
+fn plain_value(task: &Task) -> Value {
+    let mut fields = serde_json::Map::new();
+    fields.insert(
+        "collection".to_owned(),
+        Value::String(task.collection().name().to_owned()),
+    );
+    if let Some(status) = task.status() {
+        fields.insert("status".to_owned(), Value::String(status.to_string()));
+    }
+    if let Some(id) = task.id() {
+        fields.insert("id".to_owned(), Value::String(id.to_string()));
+    }
+    Value::Object(fields)
+}
+
 /// Whether an update of the project `id` names may write the store's one project: it may when that is the project,
 /// and when it has no ID yet, which the update gives it.
 pub fn named(project: &Project, id: &atm_common::ProjectUid) -> bool {
@@ -124,12 +164,17 @@ pub fn page_of<'a, T: Clone + 'a>(
     after: Option<&ListCount>,
 ) -> Result<Page<T, ListCount>> {
     let query = query.of_no_text()?;
-    let mut kept: Vec<(Value, &T)> = records
-        .into_iter()
-        .map(|record| (value_of(record), record))
-        .filter(|(stored, _)| query.conditions.iter().all(|c| passes(stored, c)))
-        .collect();
-    kept.sort_by(|(a, _), (b, _)| by_keys(a, b, &query.order));
+    let kept: Vec<&T> = if query.conditions.is_empty() && query.order.is_empty() {
+        records.into_iter().collect()
+    } else {
+        let mut valued: Vec<(Value, &T)> = records
+            .into_iter()
+            .map(|record| (value_of(record), record))
+            .filter(|(stored, _)| query.conditions.iter().all(|c| passes(stored, c)))
+            .collect();
+        valued.sort_by(|(a, _), (b, _)| by_keys(a, b, &query.order));
+        valued.into_iter().map(|(_, record)| record).collect()
+    };
     let start = after.map_or(0, |before| {
         usize::try_from(before.get()).unwrap_or(usize::MAX)
     });
@@ -142,7 +187,7 @@ pub fn page_of<'a, T: Clone + 'a>(
             .iter()
             .skip(start)
             .take(limit)
-            .map(|(_, record)| (*record).clone())
+            .map(|record| (*record).clone())
             .collect(),
         next: (end < kept.len()).then(|| ListCount::of_len(end)),
     })

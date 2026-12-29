@@ -40,6 +40,68 @@ fn ids_after(query: &Query, after: Option<&ListCount>) -> (Vec<String>, Option<L
 }
 
 #[test]
+fn a_query_of_the_collection_status_and_id_alone_keeps_what_the_whole_value_keeps() {
+    let mut tasks = held();
+    tasks.push(task(json!({"id": "T-4", "status": "done"})));
+    tasks.push(task(json!({"status": "todo"})));
+    let vocabulary = atm_common::Vocabulary::default();
+    let derived = HeldTasks::of(&tasks, &vocabulary);
+    let collection = Field::named("collection");
+    let status = Field::named("status");
+    let id = Field::named("id");
+    for (query, by) in [
+        (Query::new(), None),
+        (
+            Query::new().one_of_or_empty(collection, vec![text("tasks")]),
+            None,
+        ),
+        (Query::new().eq(collection, text("inbox")), None),
+        (
+            Query::new().one_of(status, vec![text("done"), text("todo")]),
+            None,
+        ),
+        (Query::new().empty(status), None),
+        (
+            Query::new().one_of(id, vec![text("T-4"), text("I-1")]),
+            None,
+        ),
+        (Query::new().eq(status, text("todo")), Some(collection)),
+        (
+            Query::new()
+                .eq(id, text("T-1"))
+                .order_by(Field::named("number"), Direction::Ascending),
+            None,
+        ),
+    ] {
+        let page = |value: &dyn Fn(&Task) -> Value| {
+            page_of(&tasks, value, &query, None)
+                .unwrap()
+                .entries
+                .iter()
+                .map(|t| t.id().map(ToString::to_string))
+                .collect::<Vec<_>>()
+        };
+        let whole = page(&|t: &Task| derived.value(t));
+        assert_eq!(
+            page(&super::task_value_for(&query, by, &derived)),
+            whole,
+            "{query:?}"
+        );
+        assert_eq!(
+            count_of(
+                &tasks,
+                super::task_value_for(&query, by, &derived),
+                &query,
+                by
+            )
+            .unwrap(),
+            count_of(&tasks, |t: &Task| derived.value(t), &query, by).unwrap(),
+            "{query:?} by {by:?}"
+        );
+    }
+}
+
+#[test]
 fn each_condition_keeps_the_records_it_passes() {
     let priority = Field::named("priority");
     let labels = Field::named("labels");

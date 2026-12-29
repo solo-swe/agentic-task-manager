@@ -48,12 +48,18 @@ pub(crate) fn take_reviews(project: &mut Project, id: &TaskId) -> Result<Vec<Ado
         return Ok(Vec::new());
     }
     let by = project.review_actor();
-    let key = key_of_id(project, id);
     let reviews = store(project)?;
-    let named: Vec<ReviewModel> = reviews
+    let open: Vec<ReviewModel> = reviews
         .list(&ReviewFilter::default())?
         .into_iter()
         .filter(|r| r.data().answerable() && r.data().answered_by() != Some(&by))
+        .collect();
+    if open.is_empty() {
+        return Ok(Vec::new());
+    }
+    let key = key_of_id(project, id);
+    let named: Vec<ReviewModel> = open
+        .into_iter()
         .filter(|r| names_task(project, Some(&*reviews), r, &key))
         .collect();
     drop(reviews);

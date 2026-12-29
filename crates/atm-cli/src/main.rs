@@ -47,7 +47,11 @@ fn command_line() -> u8 {
         Err(code) => return code,
     };
     output::init(cli.color, cli.json);
-    cli::run(cli, args, &mut commands::WorkingFolder::new(&cwd, runtime))
+    let mut folder = commands::WorkingFolder::new(&cwd, runtime);
+    let code = cli::run(cli, args, &mut folder);
+    let _t = atm_common::timings::phase("cli: the project put away");
+    drop(folder);
+    code
 }
 
 fn main() -> ExitCode {

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use atm_common::Error;
 use atm_common::json_text::to_json;
+use atm_common::timings::phase;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 
@@ -324,9 +325,11 @@ pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) ->
         return error.code();
     }
     if cli.command.renews_claims() && !other {
+        let _t = phase("cli: own claims renewed");
         renew_own_claims(folder);
     }
     let reminds = cli.command.reminds_to_watch() && !other;
+    let running = phase("cli: the command");
     let code = match dispatch(cli.command, ctx, folder) {
         Ok(code) => code,
         Err(error) => {
@@ -335,10 +338,13 @@ pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) ->
             error.code()
         }
     };
+    drop(running);
     if reminds {
+        let _t = phase("cli: reminded to watch reviews");
         remind_to_watch(folder);
     }
     if syncs && let Some(project) = folder.opened_project() {
+        let _t = phase("cli: synced when due");
         let _ = atm_lib::sync::sync(project, atm_common::sync_status::SyncUrgency::WhenDue);
     }
     code

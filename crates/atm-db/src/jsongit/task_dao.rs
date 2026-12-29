@@ -5,7 +5,7 @@ use super::files::last_with_id;
 use super::task_files::TaskFiles;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
-use crate::listing::{HeldTasks, count_of, page_of};
+use crate::listing::{HeldTasks, count_of, page_of, task_value_for};
 use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 
 pub struct JsonGitTaskDao<'a> {
@@ -103,10 +103,11 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             .filter(|_| query.asks_place(TaskPlace::Working));
         let archived = archive.iter().flat_map(|archive| archive.iter());
         let held = HeldTasks::of(snapshot.file.tasks(), &snapshot.file.vocabulary);
+        let asked = query.without_place().without_text();
         page_of(
             working.chain(archived).filter(|task| query.finds(task)),
-            |task| held.value(task),
-            &query.without_place().without_text(),
+            task_value_for(&asked, None, &held),
+            &asked,
             after,
         )
     }
@@ -126,10 +127,11 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             .filter(|_| query.asks_place(TaskPlace::Working));
         let archived = archive.iter().flat_map(|archive| archive.iter());
         let held = HeldTasks::of(snapshot.file.tasks(), &snapshot.file.vocabulary);
+        let asked = query.without_place().without_text();
         count_of(
             working.chain(archived).filter(|task| query.finds(task)),
-            |task| held.value(task),
-            &query.without_place().without_text(),
+            task_value_for(&asked, by, &held),
+            &asked,
             by,
         )
     }
