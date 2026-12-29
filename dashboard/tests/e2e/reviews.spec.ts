@@ -1784,10 +1784,11 @@ test.describe('a review’s page', () => {
     const list = page.locator('#keys-panel');
     await page.keyboard.press('Shift+Slash');
     await expect(list).toBeVisible();
-    await expect(list.locator('#keys-page tr')).toHaveCount(8);
+    await expect(list.locator('#keys-page tr')).toHaveCount(9);
     await expect(list.locator('#keys-page').getByRole('row', { name: /The threads sidebar/ })).toContainText(
       'Ctrl+Alt+B',
     );
+    await expect(list.locator('#keys-page').getByRole('row', { name: /Post the comment/ })).toContainText('Ctrl+Enter');
     await expect(list.locator('#keys-app').getByRole('row', { name: /This list/ })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(list).toBeHidden();

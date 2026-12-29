@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { keymap } from '../keymap.svelte';
+  import { keyLabel } from '../shortcuts';
   import ComposerActions from './ComposerActions.svelte';
   import { draftActions } from './drafts';
   import { focusOnShow } from './focus';
+  import { postsComment } from './keys';
   import { forgetUnsent, keepsUnsent, NEW_THREAD, unsent } from './unsent';
   import type { LineSelection } from './types';
 
@@ -26,6 +29,7 @@
   let body = $state(unsent(NEW_THREAD)?.text ?? '');
   let saving = $state(false);
   let refused = $state<string | null>(null);
+  const postKey = $derived(keyLabel(keymap.value, 'review_post_comment'));
 
   const where = $derived(
     at === null
@@ -74,11 +78,11 @@
     {@attach keepsUnsent(NEW_THREAD, focusOnShow)}
     onkeydown={(e) => {
       if (e.key === 'Escape') finish();
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void save(drafting);
+      if (postsComment(e, keymap.value)) void save(drafting);
     }}></textarea>
   {#if refused}<p class="diff-composer-problem" role="alert">Not saved: {refused}</p>{/if}
   <div class="diff-composer-actions">
-    <span class="diff-composer-hint">⌘ Enter to {drafting ? 'add to your review' : 'comment'}</span>
+    {#if postKey}<span class="diff-composer-hint">{postKey} to {drafting ? 'add to your review' : 'comment'}</span>{/if}
     <ComposerActions
       ready={!!body.trim() && !busy && !saving}
       {drafting}

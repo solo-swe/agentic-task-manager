@@ -26,6 +26,7 @@ const PAGE_ROWS: readonly (readonly [readonly ShortcutName[], string])[] = [
   [['review_next_file', 'review_previous_file'], 'The next and previous file'],
   [['review_viewed'], 'The file at the top viewed'],
   [['review_find'], 'Find in the review'],
+  [['review_post_comment'], 'Post the comment or reply being written'],
   [['review_files_sidebar'], 'The files sidebar, open or closed'],
   [['review_threads_sidebar'], 'The threads sidebar, open or closed'],
 ];
@@ -63,6 +64,12 @@ export function sidebarKey(e: KeyPress, map: Keymap): Sidebar | null {
   if (pressed(e, map, 'review_files_sidebar')) return 'files';
   if (pressed(e, map, 'review_threads_sidebar')) return 'threads';
   return null;
+}
+
+/** The key that posts the comment or reply being written (⌘Enter, Ctrl+Enter by default; ATM-1424), as its button
+ * does; Enter alone adds a line */
+export function postsComment(e: KeyPress, map: Keymap): boolean {
+  return pressed(e, map, 'review_post_comment');
 }
 
 /** The review's find key in force (⌘F, or Ctrl+F): the diffs' own find, taken before the browser's and the menu's

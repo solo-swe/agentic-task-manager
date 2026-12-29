@@ -8,6 +8,8 @@
   import ComposerActions from './ComposerActions.svelte';
   import type { DraftActions } from './drafts';
   import { focusOnShow } from './focus';
+  import { keymap } from '../keymap.svelte';
+  import { postsComment } from './keys';
   import { getPref, setPref } from '../prefs';
   import ChainFilterToggle from './ChainFilterToggle.svelte';
   import { filterChains, reviewChains, type ChainFilter, type FileTotals, type RoundNote } from './page';
@@ -81,7 +83,7 @@
   }
   async function saveComment(asDraft = false) {
     const body = draft.trim();
-    if (!body) return;
+    if (!body || busy) return;
     refused = null;
     const problem =
       asDraft && ondrafts
@@ -200,7 +202,10 @@
             rows="4"
             aria-label="Comment"
             placeholder="Leave a comment on the review…"
-            {@attach keepsUnsent('review-comment', focusOnShow)}></textarea>
+            {@attach keepsUnsent('review-comment', focusOnShow)}
+            onkeydown={(e) => {
+              if (postsComment(e, keymap.value)) void saveComment(!!ondrafts && pendingDrafts > 0);
+            }}></textarea>
           {#if refused}<p class="review-refused" role="alert">Not saved: {refused}</p>{/if}
           <div class="review-actions">
             <ComposerActions

@@ -172,6 +172,7 @@ On a code review:
 | ], [ | The next and previous file |
 | v | The file at the top viewed |
 | ⌘F | Find in the review |
+| ⌘Enter | Post the comment or reply being written |
 | ⌘B | The files sidebar, open or closed |
 | ⌥⌘B | The threads sidebar, open or closed |
 | ⌘+, ⌘−, ⌘0 | Zoom in, out, and back to 100% |

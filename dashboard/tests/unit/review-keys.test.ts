@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffKey, isFindKey, pageKeys, sidebarKey } from '../../src/lib/reviews/keys';
+import { diffKey, isFindKey, pageKeys, postsComment, sidebarKey } from '../../src/lib/reviews/keys';
 import { keymapOf, type KeyPress } from '../../src/lib/shortcuts';
 
 const MAC = keymapOf([], true);
@@ -75,7 +75,7 @@ describe('the review page’s keys as ? lists them (ATM-1142, ATM-1322)', () => 
   const keysOf = (map = MAC) => pageKeys(map).flatMap((row) => row.keys);
 
   it('names ⌘ and ⌥ on a Mac, Ctrl and Alt elsewhere; every key of the page is in it, those of every page in the app’s part', () => {
-    expect(keysOf()).toEqual(['n', 'p', 'c', 'Shift+C', ']', '[', 'v', '⌘F', '⌘B', '⌥⌘B', '⌘+', '⌘−', '⌘0']);
+    expect(keysOf()).toEqual(['n', 'p', 'c', 'Shift+C', ']', '[', 'v', '⌘F', '⌘Enter', '⌘B', '⌥⌘B', '⌘+', '⌘−', '⌘0']);
     expect(keysOf(OTHERS)).toEqual(expect.arrayContaining(['Ctrl+F', 'Ctrl+B', 'Ctrl+Alt+B', 'Ctrl+0']));
     expect(keysOf(OTHERS).some((k) => k.includes('⌘') || k.includes('⌥'))).toBe(false);
   });
@@ -94,10 +94,43 @@ describe('the review page’s keys as ? lists them (ATM-1142, ATM-1322)', () => 
       'c Shift+C',
       '] [',
       '⌥⌘F',
+      '⌘Enter',
       '⌘B',
       '⌥⌘B',
       '⌘+ ⌘− ⌘0',
     ]);
+  });
+});
+
+describe('the key that posts a comment (ATM-1424)', () => {
+  const post = (map: typeof MAC, more: Partial<KeyPress> = {}) =>
+    postsComment(
+      { key: 'Enter', code: 'Enter', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...more },
+      map,
+    );
+
+  it('⌘Enter on a Mac, Ctrl+Enter elsewhere', () => {
+    expect(post(MAC, { metaKey: true })).toBe(true);
+    expect(post(OTHERS, { ctrlKey: true })).toBe(true);
+  });
+
+  it.each([
+    ['Enter alone, a new line', MAC, {}],
+    ['Shift+Enter', MAC, { shiftKey: true }],
+    ['Ctrl+Enter on a Mac', MAC, { ctrlKey: true }],
+    ['⌘Enter elsewhere', OTHERS, { metaKey: true }],
+    ['⌘⇧Enter', MAC, { metaKey: true, shiftKey: true }],
+  ] as const)('%s: no', (_, map, more) => {
+    expect(post(map, more)).toBe(false);
+  });
+
+  it('its key as changed posts; taken away, nothing does', () => {
+    const map = keymapOf([{ action: 'review_post_comment', platform: 'mac', key: 'Alt+Enter' }], true);
+    expect(post(map, { altKey: true })).toBe(true);
+    expect(post(map, { metaKey: true })).toBe(false);
+    const none = keymapOf([{ action: 'review_post_comment', platform: 'mac', key: null }], true);
+    expect(post(none, { metaKey: true })).toBe(false);
+    expect(pageKeys(none).some((r) => r.does.startsWith('Post'))).toBe(false);
   });
 });
 

@@ -265,7 +265,7 @@ describe('ReviewFile: a submodule’s move (ATM-583)', () => {
     await fireEvent.click(screen.getByText('Comment on this submodule'));
     const box = screen.getByLabelText('Comment on lib') as HTMLTextAreaElement;
     await fireEvent.input(box, { target: { value: 'Pin it.' } });
-    await fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
+    await fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
     expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: the review is closed');
     expect(box.value).toBe('Pin it.');
     await fireEvent.keyDown(box, { key: 'Escape' });

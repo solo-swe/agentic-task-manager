@@ -29,6 +29,7 @@
     { "action": "review_previous_file", "scope": "page", "mac": "BracketLeft", "others": "BracketLeft" },
     { "action": "review_viewed", "scope": "page", "mac": "V", "others": "V" },
     { "action": "review_find", "scope": "page", "mac": "CmdOrCtrl+F", "others": "CmdOrCtrl+F" },
+    { "action": "review_post_comment", "scope": "page", "mac": "CmdOrCtrl+Enter", "others": "CmdOrCtrl+Enter" },
     { "action": "review_files_sidebar", "scope": "page", "mac": "CmdOrCtrl+B", "others": "CmdOrCtrl+B" },
     { "action": "review_threads_sidebar", "scope": "page", "mac": "Alt+CmdOrCtrl+B", "others": "Alt+CmdOrCtrl+B" }
   ]

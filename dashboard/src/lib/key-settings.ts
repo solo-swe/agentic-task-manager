@@ -42,6 +42,7 @@ const DOES: Record<ShortcutName, string> = {
   review_previous_file: 'The previous file',
   review_viewed: 'The file at the top viewed',
   review_find: 'Find in the review',
+  review_post_comment: 'Post the comment or reply being written',
   review_files_sidebar: 'The files sidebar, open or closed',
   review_threads_sidebar: 'The threads sidebar, open or closed',
 };

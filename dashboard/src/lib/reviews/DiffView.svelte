@@ -30,6 +30,9 @@
   import type { Chain, LineSelection } from './types';
   import { otherLines } from './page';
   import { forgetUnsent, keepsUnsent } from './unsent';
+  import { keymap } from '../keymap.svelte';
+  import { keyLabel } from '../shortcuts';
+  import { postsComment } from './keys';
 
   const CHUNK = 100;
 
@@ -253,6 +256,7 @@
   let picked = $state<{ block: number; side: Side; at: number; from: number; to: number } | null>(null);
   let dragging = $state(false);
   let draft = $state('');
+  const postKey = $derived(keyLabel(keymap.value, 'review_post_comment'));
 
   function pick(block: number, s: Side, row: number, extend: boolean) {
     const p = picked;
@@ -560,11 +564,12 @@
       {@attach keepsUnsent(`comment:${path}`, shownView === 'rendered' ? focusWhenPlaced : focusOnShow)}
       onkeydown={(e) => {
         if (e.key === 'Escape') cancel();
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
+        if (postsComment(e, keymap.value)) submit();
       }}></textarea>
     {#if refused}<p class="diff-composer-problem" role="alert">Not saved: {refused}</p>{/if}
     <div class="diff-composer-actions">
-      <span class="diff-composer-hint">⌘ Enter to {drafting ? 'add to your review' : 'comment'}</span>
+      {#if postKey}<span class="diff-composer-hint">{postKey} to {drafting ? 'add to your review' : 'comment'}</span
+        >{/if}
       <ComposerActions
         ready={!!draft.trim() && !busy && !saving}
         {drafting}

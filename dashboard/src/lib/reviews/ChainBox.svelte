@@ -6,6 +6,8 @@
   import { draftActions } from './drafts';
   import { untrack } from 'svelte';
   import { focusOnShow } from './focus';
+  import { keymap } from '../keymap.svelte';
+  import { postsComment } from './keys';
   import { commentEdits, documentLinks, fileTexts, taskLinks } from './links';
   import { threadGist } from './page';
   import type { ThreadFolds } from './thread-folds.svelte';
@@ -202,7 +204,7 @@
           {@attach keepsUnsent(`edit:${c.id}`, focusOnShow)}
           onkeydown={(e) => {
             if (e.key === 'Escape') stopEdit();
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void saveEdit();
+            if (postsComment(e, keymap.value)) void saveEdit();
           }}></textarea>
         {#if editRefused}<p class="chain-problem" role="alert">Not saved: {editRefused}</p>{/if}
         <div class="chain-actions">
@@ -234,7 +236,7 @@
             {@attach keepsUnsent(`reply:${c.id}`, focusOnShow)}
             onkeydown={(e) => {
               if (e.key === 'Escape') closeReply();
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submitReply();
+              if (postsComment(e, keymap.value)) submitReply();
             }}></textarea>
           {#if refused}<p class="chain-problem" role="alert">Not saved: {refused}</p>{/if}
           <div class="chain-actions">

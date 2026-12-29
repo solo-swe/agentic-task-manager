@@ -60,6 +60,8 @@
   import ReviewImage, { isImage } from './ReviewImage.svelte';
   import { draftActions } from './drafts';
   import { focusOnShow } from './focus';
+  import { keymap } from '../keymap.svelte';
+  import { postsComment } from './keys';
   import type { ReviewLines, ViewFile } from '$generated/api';
   import type { Chain, PlacedChain, LineSelection } from './types';
 
@@ -338,7 +340,7 @@
                 bind:value={draft}
                 {@attach focusOnShow}
                 onkeydown={(e) => {
-                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void save(drafting);
+                  if (postsComment(e, keymap.value)) void save(drafting);
                   if (e.key === 'Escape') writing = false;
                 }}></textarea>
               {#if problem}<p class="review-submodule-problem" role="alert">Not saved: {problem}</p>{/if}

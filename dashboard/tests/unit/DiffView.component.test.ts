@@ -533,7 +533,10 @@ describe('DiffView: picking lines and commenting', () => {
     expect(composer()).toBeNull();
     await press(lineOn(container, 'new', 3));
     await fireEvent.input(composer()!, { target: { value: 'Upper?' } });
-    await fireEvent.keyDown(composer()!, { key: 'Enter', metaKey: true });
+    await fireEvent.keyDown(composer()!, { key: 'Enter' });
+    expect(oncomment).not.toHaveBeenCalled();
+    expect(container.querySelector('.diff-composer-hint')).toHaveTextContent('Ctrl+Enter to comment');
+    await fireEvent.keyDown(composer()!, { key: 'Enter', ctrlKey: true });
     expect(oncomment).toHaveBeenCalledWith({ side: 'new', lines: [3, 3], quote: 'THREE' }, 'Upper?');
   });
 

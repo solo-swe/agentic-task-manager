@@ -176,6 +176,19 @@ describe('ReviewOverview: the conversation', () => {
     ]);
   });
 
+  it('Ctrl+Enter posts it (ATM-1424); Enter alone adds a line; an empty box posts nothing', async () => {
+    const oncomment = vi.fn().mockResolvedValue(null);
+    show(pageData(), { composing: true, oncomment });
+    const box = screen.getByLabelText('Comment');
+    await fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    expect(oncomment).not.toHaveBeenCalled();
+    await fireEvent.input(box, { target: { value: 'Ship it.' } });
+    await fireEvent.keyDown(box, { key: 'Enter' });
+    expect(oncomment).not.toHaveBeenCalled();
+    await fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    expect(oncomment).toHaveBeenCalledWith({ path: null, picked: null, body: 'Ship it.' });
+  });
+
   it('with drafts kept, the box adds to them first', async () => {
     const comment = vi.fn().mockResolvedValue(null);
     const { oncomment } = show(pageData(), { composing: true, pendingDrafts: 1, ondrafts: { comment } });

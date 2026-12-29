@@ -107,7 +107,7 @@ describe('ChainBox: editing your own comment (ATM-638)', () => {
     editing();
     show(chain([comment('c1', { editable: true })]));
     await fireEvent.click(screen.getByRole('button', { name: 'Edit comment' }));
-    await fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', metaKey: true });
+    await fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
     await vi.waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
     edits.current = undefined;
     const elsewhere = show(chain([comment('c2', { editable: true })]));
@@ -231,7 +231,7 @@ describe('ChainBox: drafts (ATM-612)', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
     expect(container.querySelector('form button[type="submit"]')).toHaveTextContent('Add to my review');
     await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'One.' } });
-    await fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', metaKey: true });
+    await fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
     expect(actions.reply).toHaveBeenCalledWith('c1', 'One.');
     await vi.waitFor(() => expect(container.querySelector('form')).toBeNull());
     await fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
@@ -395,7 +395,7 @@ describe('ChainBox: replies', () => {
     expect(container.querySelector('form')).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
     await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Again.' } });
-    await fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', metaKey: true });
+    await fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
     expect(onreply).toHaveBeenLastCalledWith('c1', 'Again.');
   });
 });
