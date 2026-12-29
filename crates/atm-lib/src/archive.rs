@@ -185,14 +185,8 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
             sizes: data.store().stored_size(),
         });
     }
-    let (moved, duplicates_dropped, kept) = project.decide_with_archive(
-        |project| {
-            Ok((
-                project.settings_with_every_task()?,
-                project.data().archived_tasks()?,
-            ))
-        },
-        |record, archived| {
+    let (moved, duplicates_dropped, kept) =
+        project.decide_with_archive(Project::every_task_and_the_archive, |record, archived| {
             let mut archive = ProjectRecord::of(atm_common::Project::default(), archived.clone());
             let source = ArchiveSource {
                 settings: record.info(),
@@ -209,8 +203,7 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
             *archived = archive.tasks().to_vec();
             archived.extend(moving);
             Ok((ids, dropped, kept))
-        },
-    )?;
+        })?;
     Ok(ArchiveReport {
         moved,
         duplicates_dropped,

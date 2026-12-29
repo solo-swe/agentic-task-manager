@@ -2,8 +2,8 @@ use atm_common::Error;
 use serde_json::{Value, json};
 
 use super::super::test_support::{field, held, project_read_by_name, project_with, tid};
+use crate::changes::decide_named;
 use crate::changes::local_work::LocalWork;
-use crate::changes::{change_every_task, decide_named};
 use crate::project::Project;
 
 fn three_tasks(claims: &Value) -> Project {
@@ -17,10 +17,6 @@ fn three_tasks(claims: &Value) -> Project {
         "claude:x",
         claims,
     )
-}
-
-fn rename_all(work: &mut atm_db::working::ChangeData) -> usize {
-    rename(work.tasks())
 }
 
 fn rename_local(work: &mut LocalWork) -> usize {
@@ -50,17 +46,20 @@ fn a_named_change_sees_and_writes_the_tasks_it_names_and_those_the_clone_claims_
 }
 
 #[test]
-fn a_change_of_every_task_sees_and_writes_them_all() {
+fn a_decision_on_every_task_sees_and_writes_them_all() {
     let mut p = three_tasks(&json!({}));
     assert_eq!(
-        change_every_task(&mut p, |work| Ok(rename_all(work))).unwrap(),
+        p.decide_with_archive(Project::every_task_and_the_archive, |record, _| {
+            Ok(rename(record.tasks_mut()))
+        })
+        .unwrap(),
         3
     );
     assert_eq!(names(&p), vec![json!("renamed"); 3]);
 }
 
 #[test]
-fn an_archived_task_a_change_of_every_task_changes_is_written_to_the_archive() {
+fn an_archived_task_a_decision_changes_is_written_to_the_archive_alone() {
     let mut p = project_with(
         &json!([{"id": "T-1", "name": "a", "status": "todo", "type": "feature"}]),
         &json!([{"id": "T-0", "name": "z", "status": "done", "type": "feature"}]),
@@ -69,11 +68,8 @@ fn an_archived_task_a_change_of_every_task_changes_is_written_to_the_archive() {
         "claude:x",
         "main",
     );
-    change_every_task(&mut p, |work| {
-        for task in work.archive()?.tasks_mut() {
-            task.set_name("renamed");
-        }
-        Ok(())
+    p.decide_with_archive(Project::every_task_and_the_archive, |_, archived| {
+        Ok(rename(archived))
     })
     .unwrap();
     let archived = p.data().archived_task(&tid("T-0")).unwrap();

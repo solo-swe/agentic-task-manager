@@ -21,27 +21,26 @@ fn project(working: &[Value], archived: &[Value]) -> Project {
 }
 
 #[test]
-fn a_change_in_both_runs_on_the_working_tasks_then_the_archived_ones() {
+fn a_decision_on_both_places_writes_what_it_changed_in_each() {
     let mut p = project(
         &[json!({"id": "T-1", "status": "old"}), json!({"id": "T-2"})],
         &[json!({"id": "T-0", "status": "old"})],
     );
-    let mut seen = Vec::new();
     let (old, new) = (
         StatusId::parse("old").unwrap(),
         StatusId::parse("new").unwrap(),
     );
-    let counts = crate::changes::change_every_task(&mut p, |work| {
-        in_both(work, |list| {
-            seen.push(list.len());
-            list.iter_mut()
-                .filter_map(|t| t.rename_status(&old, &new).then_some(()))
-                .count()
+    let renamed = |list: &mut [atm_common::Task]| {
+        list.iter_mut()
+            .filter_map(|t| t.rename_status(&old, &new).then_some(()))
+            .count()
+    };
+    let counts = p
+        .decide_with_archive(Project::every_task_and_the_archive, |record, archived| {
+            Ok((renamed(record.tasks_mut()), renamed(archived)))
         })
-    })
-    .unwrap();
+        .unwrap();
     assert_eq!(counts, (1, 1));
-    assert_eq!(seen, [2, 1], "the working tasks first");
     assert_eq!(
         p.data().task(&id("T-1")).unwrap().unwrap().status(),
         Some(&new)

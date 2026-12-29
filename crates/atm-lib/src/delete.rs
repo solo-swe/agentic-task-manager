@@ -81,10 +81,7 @@ pub fn delete_tasks(project: &mut Project, ids: &[TaskId], force: bool) -> Resul
     project.decide_with_archive(
         |project| {
             *claims.borrow_mut() = project.local_record().read();
-            Ok((
-                project.settings_with_every_task()?,
-                project.data().archived_tasks()?,
-            ))
+            project.every_task_and_the_archive()
         },
         |record, archived| {
             let found = ProjectTasks {

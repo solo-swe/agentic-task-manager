@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::{Event, StatusCommand, check, check_open, check_standing_approval, standing_approval};
+use crate::Project;
 use crate::reviews::test_support::{
     AGENT, HAKAN, LATER, NOW, claim, in_progress, model, new_review, project, project_at, round,
     tasks, tid, with_status,
@@ -97,8 +98,8 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
         &round(AGENT),
     )
     .unwrap();
-    crate::changes::change_every_task(&mut p, |work| {
-        work.tasks()[0] = serde_json::from_value(waiting.clone()).unwrap();
+    p.decide_with_archive(Project::every_task_and_the_archive, |record, _| {
+        record.tasks_mut()[0] = serde_json::from_value(waiting.clone()).unwrap();
         Ok(())
     })
     .unwrap();
@@ -109,8 +110,8 @@ fn a_lapsed_task_that_cant_start_again_stops_the_opening_and_the_round() {
             .starts_with("CR-1's round can't reach T-1, so it isn't added: "),
         "{refused}"
     );
-    crate::changes::change_every_task(&mut p, |work| {
-        work.tasks().clear();
+    p.decide_with_archive(Project::every_task_and_the_archive, |record, _| {
+        record.tasks_mut().clear();
         Ok(())
     })
     .unwrap();
@@ -136,8 +137,8 @@ fn a_reopening_tries_each_task_back_in_review_and_leaves_one_in_progress_or_gone
             .starts_with("CR-1's reopening can't reach T-1, so it isn't recorded: "),
         "{refused}"
     );
-    crate::changes::change_every_task(&mut p, |work| {
-        work.tasks().remove(0);
+    p.decide_with_archive(Project::every_task_and_the_archive, |record, _| {
+        record.tasks_mut().remove(0);
         Ok(())
     })
     .unwrap();
@@ -165,8 +166,8 @@ fn a_round_on_a_closed_review_whose_task_was_skipped_is_refused() {
             .to_string(),
         "CR-1 is closed and its task T-1 was skipped: a person reopens it (atm review reopen)"
     );
-    crate::changes::change_every_task(&mut p, |work| {
-        work.tasks()[0] = serde_json::from_value(in_progress("T-1")).unwrap();
+    p.decide_with_archive(Project::every_task_and_the_archive, |record, _| {
+        record.tasks_mut()[0] = serde_json::from_value(in_progress("T-1")).unwrap();
         Ok(())
     })
     .unwrap();

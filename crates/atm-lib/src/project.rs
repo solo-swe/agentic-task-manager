@@ -533,6 +533,28 @@ impl Project {
         deferred.map_or(Ok(out), Err)
     }
 
+    pub(crate) fn every_task_and_the_archive(
+        &self,
+    ) -> Result<(atm_common::ProjectRecord, Vec<atm_common::Task>)> {
+        Ok((
+            self.settings_with_every_task()?,
+            self.data().archived_tasks()?,
+        ))
+    }
+
+    pub(crate) fn tasks_holding_in_both(
+        &self,
+        value: &atm_db::HeldValue,
+    ) -> Result<(atm_common::ProjectRecord, Vec<atm_common::Task>)> {
+        let data = self.data();
+        let archived = data
+            .archived_tasks()?
+            .into_iter()
+            .filter(|task| value.held_by(task))
+            .collect();
+        Ok((self.settings_with(data.tasks_holding(value)?)?, archived))
+    }
+
     pub(crate) fn settings_with_every_task(&self) -> Result<atm_common::ProjectRecord> {
         self.settings_with(self.data().tasks(&atm_db::Query::new())?)
     }

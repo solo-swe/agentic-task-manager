@@ -486,66 +486,58 @@ pub fn rename_sprint(
     name: &SprintId,
     new: &SprintId,
 ) -> Result<SprintRename> {
-    project.decide_with_archive(
-        |project| {
-            Ok((
-                project.settings_with_every_task()?,
-                project.data().archived_tasks()?,
-            ))
-        },
-        |record, archived| {
-            let vocab = sprints_vocabulary(record)?;
-            let at = sprint_place(&vocab, name)?;
-            let mut sprints = vocab.sprints.clone();
-            let from_id = sprints[at].id().clone();
-            let from = sprint_id(&sprints[at]);
-            let to = new.as_str();
-            usable_name(to)?;
-            if to == from {
-                return Err(invalid(format!(
-                    "the sprint is already called {}",
-                    quoted(&from)
-                )));
+    project.decide_with_archive(Project::every_task_and_the_archive, |record, archived| {
+        let vocab = sprints_vocabulary(record)?;
+        let at = sprint_place(&vocab, name)?;
+        let mut sprints = vocab.sprints.clone();
+        let from_id = sprints[at].id().clone();
+        let from = sprint_id(&sprints[at]);
+        let to = new.as_str();
+        usable_name(to)?;
+        if to == from {
+            return Err(invalid(format!(
+                "the sprint is already called {}",
+                quoted(&from)
+            )));
+        }
+        let same_sprint = |n: &str| n.to_lowercase() == from.to_lowercase();
+        if let Some(taken) = taken_names(&vocab, record, archived)
+            .into_iter()
+            .find(|n| n.to_lowercase() == to.to_lowercase() && !same_sprint(n))
+        {
+            return Err(invalid(format!(
+                "there is already a sprint {} (or tasks' history names one)",
+                quoted(&taken)
+            )));
+        }
+        let kept_place = atm_common::manual_order::order_keeping_place(&sprints, at);
+        sprints[at].set_manual_order(kept_place);
+        sprints[at].rename(new.clone());
+        let renamed = |tasks: &mut [Task]| {
+            tasks
+                .iter_mut()
+                .map(|t| rename_in_task(t, &from_id, new))
+                .filter(|changed| *changed)
+                .count()
+        };
+        let tasks = renamed(record.tasks_mut());
+        let mut reports = 0;
+        for sprint in &mut sprints {
+            if sprint.carried_to().is_some_and(same_sprint) {
+                sprint.rename_carried_to(to);
+                reports += 1;
             }
-            let same_sprint = |n: &str| n.to_lowercase() == from.to_lowercase();
-            if let Some(taken) = taken_names(&vocab, record, archived)
-                .into_iter()
-                .find(|n| n.to_lowercase() == to.to_lowercase() && !same_sprint(n))
-            {
-                return Err(invalid(format!(
-                    "there is already a sprint {} (or tasks' history names one)",
-                    quoted(&taken)
-                )));
-            }
-            let kept_place = atm_common::manual_order::order_keeping_place(&sprints, at);
-            sprints[at].set_manual_order(kept_place);
-            sprints[at].rename(new.clone());
-            let renamed = |tasks: &mut [Task]| {
-                tasks
-                    .iter_mut()
-                    .map(|t| rename_in_task(t, &from_id, new))
-                    .filter(|changed| *changed)
-                    .count()
-            };
-            let tasks = renamed(record.tasks_mut());
-            let mut reports = 0;
-            for sprint in &mut sprints {
-                if sprint.carried_to().is_some_and(same_sprint) {
-                    sprint.rename_carried_to(to);
-                    reports += 1;
-                }
-            }
-            let archived = renamed(archived);
-            store_sprints(record, &sprints)?;
-            Ok(SprintRename {
-                from: from_id,
-                to: new.clone(),
-                tasks,
-                archived,
-                reports,
-            })
-        },
-    )
+        }
+        let archived = renamed(archived);
+        store_sprints(record, &sprints)?;
+        Ok(SprintRename {
+            from: from_id,
+            to: new.clone(),
+            tasks,
+            archived,
+            reports,
+        })
+    })
 }
 
 /// `atm sprint start`: make a planned sprint the active one (one at a time). Returns the sprint.

@@ -78,15 +78,12 @@ fn open(runtime: &AtmRuntime, name: &str) -> Project {
 }
 
 fn change_b(runtime: &AtmRuntime, edit: impl Fn(&mut Vec<Task>, &mut Vec<Task>)) {
-    crate::changes::change_every_task(&mut open(runtime, "default.atm"), |work| {
-        let mut working = work.tasks().clone();
-        let mut archive = work.archive()?.tasks().to_vec();
-        edit(&mut working, &mut archive);
-        *work.tasks() = working;
-        *work.archive()?.tasks_mut() = archive;
-        Ok(())
-    })
-    .unwrap();
+    open(runtime, "default.atm")
+        .decide_with_archive(Project::every_task_and_the_archive, |record, archived| {
+            edit(record.tasks_mut(), archived);
+            Ok(())
+        })
+        .unwrap();
 }
 
 fn set_b(runtime: &AtmRuntime, status: &str) {
@@ -475,10 +472,10 @@ fn the_projects_a_projects_tasks_name_are_worked_out_again_when_it_changes() {
     let c = ForeignReference::of(&uid("c-id"), &tid(NONE))
         .unwrap()
         .to_string();
-    crate::changes::change_every_task(&mut a, |work| {
-        let mut post = json!(work.tasks()[0]);
+    a.decide_with_archive(Project::every_task_and_the_archive, |record, _| {
+        let mut post = json!(record.tasks()[0]);
         post["related"] = json!([c]);
-        work.tasks()[0] = as_task(post);
+        record.tasks_mut()[0] = as_task(post);
         Ok(())
     })
     .unwrap();

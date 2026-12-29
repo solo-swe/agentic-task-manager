@@ -5,6 +5,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "statuses": [
               { "id": "todo", "label": "To Do", "kind": "todo" },
               { "id": "doing", "label": "Doing", "kind": "active" },
@@ -26,6 +27,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "statuses": [
               { "id": "todo", "label": "To Do", "kind": "todo" },
               { "id": "doing", "label": "Doing", "kind": "active" },
@@ -58,7 +60,10 @@
     "name": "atm project vocab rename priority: the default priority follows, and the label alone can change (T-500)",
     "setup": {
       "files": {
-        ".agentic-task-manager/tasks.json": { "tasks": [{ "id": "T-1", "status": "todo", "priority": "P2" }] }
+        ".agentic-task-manager/tasks.json": {
+          "meta": { "id": "p1" },
+          "tasks": [{ "id": "T-1", "status": "todo", "priority": "P2" }]
+        }
       }
     },
     "args": ["project", "vocab", "rename", "priority", "P2", "normal"],
@@ -67,6 +72,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "priorities": [
               { "id": "P0", "label": "Critical" },
               { "id": "P1", "label": "High" },

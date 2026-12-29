@@ -166,7 +166,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "labels": [{ "id": "dashboard", "label": "Dashboard" }, { "id": "ux" }] },
+          "meta": { "id": "p1", "labels": [{ "id": "dashboard", "label": "Dashboard" }, { "id": "ux" }] },
           "tasks": [
             { "id": "T-1", "status": "done", "labels": ["dashboard", "ux"], "files": ["dashboard/a.ts"] },
             { "id": "T-2", "status": "todo", "labels": ["dashboard"] },
@@ -196,6 +196,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "labels": [{ "id": "ux" }],
             "components": [
               { "id": "dashboard", "label": "Dashboard", "paths": ["dashboard/**", "plugin/templates/**"] }
@@ -225,7 +226,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "components": [{ "id": "cli", "paths": ["atm-cli/**"] }] },
+          "meta": { "id": "p1", "components": [{ "id": "cli", "paths": ["atm-cli/**"] }] },
           "tasks": [
             { "id": "T-1", "status": "todo", "files": ["atm-cli/atm/server.py"], "components": ["cli"] },
             { "id": "T-2", "status": "todo", "files": ["atm-cli/atm/edit.py"], "components": ["cli"] }
@@ -255,6 +256,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "components": [
               { "id": "cli", "paths": ["atm-cli/**"] },
               { "id": "api", "label": "REST API", "paths": ["atm-cli/atm/server.py"], "review": "blocker" }
@@ -349,6 +351,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "labels": [{ "id": "atm-cli" }, { "id": "ux" }],
             "components": [{ "id": "cli", "label": "CLI", "paths": ["atm-cli/**"] }]
           },
@@ -381,6 +384,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "labels": [{ "id": "ux" }],
             "components": [{ "id": "cli", "label": "CLI", "paths": ["atm-cli/**", "plugin/scripts/**"] }]
           },
@@ -402,7 +406,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "components": [{ "id": "api", "label": "API", "paths": ["server.py"] }] },
+          "meta": { "id": "p1", "components": [{ "id": "api", "label": "API", "paths": ["server.py"] }] },
           "tasks": []
         }
       }
@@ -417,7 +421,7 @@
       },
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "components": [{ "id": "api", "paths": ["server.py"], "review": "blocker" }] },
+          "meta": { "id": "p1", "components": [{ "id": "api", "paths": ["server.py"], "review": "blocker" }] },
           "tasks": []
         }
       }
@@ -449,6 +453,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "components": [
               { "id": "dash", "label": "Dashboard", "paths": ["dashboard/**"], "review": "async" },
               { "id": "cli", "paths": ["crates/**"] }
@@ -470,6 +475,7 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": {
+            "id": "p1",
             "components": [
               { "id": "dashboard", "label": "Dashboard", "paths": ["dashboard/**"], "review": "async" },
               { "id": "cli", "paths": ["crates/**"] }

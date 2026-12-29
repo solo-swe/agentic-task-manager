@@ -288,43 +288,35 @@ pub fn add_release(
             },
         );
     }
-    project.decide_with_archive(
-        |project| {
-            Ok((
-                project.settings_with_every_task()?,
-                project.data().archived_tasks()?,
-            ))
-        },
-        |record, archived| {
-            let vocab = Vocabulary::of_record(record)?;
-            let mut release = new_release(&vocab, new_id, edit)?;
-            let mut given = Vec::new();
-            for number in prs {
-                let mut own = Vec::new();
-                own.extend(take_pr_tasks(
-                    record.tasks_mut(),
-                    *number,
-                    new_id,
-                    &mut release,
-                ));
-                own.extend(take_pr_tasks(archived, *number, new_id, &mut release));
-                if own.is_empty() {
-                    return Err(invalid(format!("no task is in pull request #{number}")));
-                }
-                given.extend(own.into_iter().flatten());
+    project.decide_with_archive(Project::every_task_and_the_archive, |record, archived| {
+        let vocab = Vocabulary::of_record(record)?;
+        let mut release = new_release(&vocab, new_id, edit)?;
+        let mut given = Vec::new();
+        for number in prs {
+            let mut own = Vec::new();
+            own.extend(take_pr_tasks(
+                record.tasks_mut(),
+                *number,
+                new_id,
+                &mut release,
+            ));
+            own.extend(take_pr_tasks(archived, *number, new_id, &mut release));
+            if own.is_empty() {
+                return Err(invalid(format!("no task is in pull request #{number}")));
             }
-            if let Some(at) = released_at {
-                release.release(at);
-            }
-            let mut releases = vocab.releases.clone();
-            releases.push(release.clone());
-            store_releases(record, &releases)?;
-            Ok(AddedRelease {
-                release,
-                tasks: given,
-            })
-        },
-    )
+            given.extend(own.into_iter().flatten());
+        }
+        if let Some(at) = released_at {
+            release.release(at);
+        }
+        let mut releases = vocab.releases.clone();
+        releases.push(release.clone());
+        store_releases(record, &releases)?;
+        Ok(AddedRelease {
+            release,
+            tasks: given,
+        })
+    })
 }
 
 /// `atm release edit`: a release's name or target, each kept, set or removed (`edit`). Returns the release and the
@@ -501,18 +493,7 @@ pub fn rename_release(
         .map_or_else(|_| id.clone(), |at| settings.releases[at].id().clone());
     let holding = atm_db::HeldValue::Release(stored);
     project.decide_with_archive(
-        |project| {
-            let data = project.data();
-            let archived = data
-                .archived_tasks()?
-                .into_iter()
-                .filter(|task| holding.held_by(task))
-                .collect();
-            Ok((
-                project.settings_with(data.tasks_holding(&holding)?)?,
-                archived,
-            ))
-        },
+        |project| project.tasks_holding_in_both(&holding),
         |record, archived| {
             let vocab = Vocabulary::of_record(record)?;
             let at = release_place(&vocab, id)?;

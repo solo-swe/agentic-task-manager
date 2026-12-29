@@ -1,5 +1,4 @@
 use atm_common::{Error, Result, Task, TaskId};
-use atm_db::working::ChangeData;
 
 pub(crate) fn no_task(task_id: impl std::fmt::Display, archived: bool) -> Error {
     let hint = if archived {
@@ -35,15 +34,6 @@ pub(crate) fn position_in(
         .iter()
         .position(|t| has_id(t, task_id))
         .ok_or_else(|| no_task(task_id, archived.contains(task_id)))
-}
-
-pub(crate) fn in_both(
-    work: &mut ChangeData,
-    mut change: impl FnMut(&mut [Task]) -> usize,
-) -> Result<(usize, usize)> {
-    let working = change(work.record.tasks_mut());
-    let archived = change(work.archive()?.tasks_mut());
-    Ok((working, archived))
 }
 
 #[cfg(test)]

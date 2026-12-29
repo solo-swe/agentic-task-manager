@@ -4,7 +4,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "labels": ["ui", { "id": "api", "label": "API" }] },
+          "meta": { "id": "p1", "labels": ["ui", { "id": "api", "label": "API" }] },
           "tasks": [
             { "id": "T-2", "status": "todo", "labels": ["ui", "app"], "updated_at": "2026-01-01T00:00:00Z" },
             { "id": "T-3", "status": "todo", "labels": ["dashboard", "ui"] },
@@ -19,7 +19,7 @@
       "stdout": "Renamed the label ui to dashboard on 3 tasks (1 archived).\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "labels": ["dashboard", { "id": "api", "label": "API" }] },
+          "meta": { "id": "p1", "labels": ["dashboard", { "id": "api", "label": "API" }] },
           "tasks": [
             { "id": "T-2", "status": "todo", "labels": ["dashboard", "app"], "updated_at": "2026-01-01T00:00:00Z" },
             { "id": "T-3", "status": "todo", "labels": ["dashboard"] },

@@ -296,7 +296,7 @@ fn sprint_writes(read: &ProjectRecord, after: &ProjectRecord) -> Vec<RecordWrite
 /// archive), changed, and gone from it (moved back, or deleted).
 ///
 /// # Errors
-/// A task without an ID.
+/// A task without an ID, made or changed.
 pub fn archive_writes(read: &[Task], after: &[Task]) -> Result<Vec<RecordWrite>> {
     task_writes(TaskPlace::Archive, read, after)
 }
@@ -304,9 +304,12 @@ pub fn archive_writes(read: &[Task], after: &[Task]) -> Result<Vec<RecordWrite>>
 fn task_writes(place: TaskPlace, read: &[Task], after: &[Task]) -> Result<Vec<RecordWrite>> {
     let mut writes = Vec::new();
     for task in after {
-        let id = task
-            .id()
-            .ok_or_else(|| Error::Invalid("a task is written with its ID".into()))?;
+        let Some(id) = task.id() else {
+            if read.contains(task) {
+                continue;
+            }
+            return Err(Error::Invalid("a task is written with its ID".into()));
+        };
         match by_id(read.iter(), Task::id, id) {
             None => writes.push(RecordWrite::CreateTask(place, Box::new(task.clone()))),
             Some(held) if held != task => writes.push(RecordWrite::UpdateTask(

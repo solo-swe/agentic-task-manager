@@ -1,6 +1,5 @@
 use atm_common::quote::quoted;
 use atm_common::{ComponentId, Result, Task, Vocabulary};
-use atm_db::working::ChangeData;
 
 use super::{component_place, invalid};
 use crate::project::Project;
@@ -41,36 +40,39 @@ pub fn rename_component(
     let settings = project.data().vocabulary()?;
     let stored = component_place(&settings, id)
         .map_or_else(|_| id.clone(), |at| settings.components[at].id().clone());
-    let holding = [atm_db::HeldValue::Component(stored)];
-    crate::changes::change_holding(project, &holding, |work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
-        let at = component_place(&vocab, id)?;
-        if new == id {
-            return Err(invalid(format!(
-                "the component is already {}",
-                quoted(id.as_str())
-            )));
-        }
-        if vocab.find_component(new).is_some() {
-            return Err(invalid(format!(
-                "there is already a component {}",
-                quoted(new.as_str())
-            )));
-        }
-        let mut components = vocab.components.clone();
-        let from = components[at].id().clone();
-        components[at].rename(new.clone());
-        work.record.set_components(&components);
-        let (tasks, archived) =
-            crate::lookup::in_both(work, |list| rename_component_in(list, &from, new))?;
-        Vocabulary::of_record(&work.record)?;
-        Ok(RenamedComponent {
-            from,
-            to: new.clone(),
-            tasks,
-            archived,
-        })
-    })
+    let holding = atm_db::HeldValue::Component(stored);
+    project.decide_with_archive(
+        |project| project.tasks_holding_in_both(&holding),
+        |record, archived| {
+            let vocab = Vocabulary::of_record(record)?;
+            let at = component_place(&vocab, id)?;
+            if new == id {
+                return Err(invalid(format!(
+                    "the component is already {}",
+                    quoted(id.as_str())
+                )));
+            }
+            if vocab.find_component(new).is_some() {
+                return Err(invalid(format!(
+                    "there is already a component {}",
+                    quoted(new.as_str())
+                )));
+            }
+            let mut components = vocab.components.clone();
+            let from = components[at].id().clone();
+            components[at].rename(new.clone());
+            record.set_components(&components);
+            let tasks = rename_component_in(record.tasks_mut(), &from, new);
+            let archived = rename_component_in(archived, &from, new);
+            Vocabulary::of_record(record)?;
+            Ok(RenamedComponent {
+                from,
+                to: new.clone(),
+                tasks,
+                archived,
+            })
+        },
+    )
 }
 
 #[cfg(test)]

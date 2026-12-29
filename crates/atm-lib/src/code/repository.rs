@@ -1,7 +1,6 @@
 use atm_common::quote::quoted;
 use atm_common::repository::{move_pr_links, repository_url};
 use atm_common::{Error, Result};
-use atm_db::working::ChangeData;
 use atm_vcs::Vcs;
 use serde::Serialize;
 
@@ -51,14 +50,14 @@ pub fn set_repository(
         })?),
         None => None,
     };
-    crate::changes::change_every_task(project, |work: &mut ChangeData| {
-        let set_before = work.record.repository().unwrap_or_default();
+    project.decide_with_archive(Project::every_task_and_the_archive, |record, archived| {
+        let set_before = record.repository().unwrap_or_default();
         let before = old.clone().or_else(|| repository_url(set_before));
-        work.record.set_repository(&address);
+        record.set_repository(&address);
         let mut moved = 0;
         if let Some(before) = before.as_deref().filter(|b| *b != address) {
-            moved += move_pr_links(work.tasks(), before, &address);
-            moved += move_pr_links(work.archive()?.tasks_mut(), before, &address);
+            moved += move_pr_links(record.tasks_mut(), before, &address);
+            moved += move_pr_links(archived, before, &address);
         }
         Ok(RepositoryMove {
             repository: address.clone(),

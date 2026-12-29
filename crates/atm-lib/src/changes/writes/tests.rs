@@ -441,7 +441,12 @@ fn the_archived_tasks_decided_are_written_to_the_archive_each_gone_one_removed_o
         ]
     );
     let nameless: Vec<Task> = vec![record(json!({"name": "No ID"}))];
-    assert!(archive_writes(&[], &nameless).is_err());
+    assert!(archive_writes(&[], &nameless).is_err(), "made without one");
+    assert_eq!(
+        archive_writes(&nameless, &nameless).unwrap(),
+        [],
+        "left as it was"
+    );
 }
 
 #[test]

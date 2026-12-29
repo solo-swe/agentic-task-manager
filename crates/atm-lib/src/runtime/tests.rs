@@ -187,8 +187,9 @@ fn a_project_two_workspaces_list_is_one_project() {
         .unwrap()
         .project()
         .unwrap();
-    crate::changes::change_every_task(&mut one, |work| {
-        work.tasks()
+    one.decide_with_archive(crate::Project::every_task_and_the_archive, |record, _| {
+        record
+            .tasks_mut()
             .push(serde_json::from_value::<Task>(json!({"id": "T-2", "name": "Two"})).unwrap());
         Ok(())
     })

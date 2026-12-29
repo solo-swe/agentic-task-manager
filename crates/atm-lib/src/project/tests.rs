@@ -7,7 +7,6 @@ use atm_vcs::Vcs;
 use serde_json::{Map, json};
 
 use super::Project;
-use crate::changes::change_every_task;
 use crate::runtime::MemoryRuntime;
 use crate::schemes::MEMORY_SCHEME;
 
@@ -302,12 +301,17 @@ fn a_project_works_on_one_collection_at_a_time_and_a_copy_on_other_tasks_has_onl
     let id = atm_common::TaskId::parse("T-1").unwrap();
     let mut inbox = project.on_collection(Collection::Inbox).unwrap();
     assert_eq!(inbox.collection(), Collection::Inbox);
-    change_every_task(&mut inbox, |work| {
-        work.tasks()
-            .push(serde_json::from_value::<atm_common::Task>(json!({"id": "T-1"})).unwrap());
-        Ok(())
-    })
-    .unwrap();
+    inbox
+        .decide_with_archive(Project::every_task_and_the_archive, |record, _| {
+            record.tasks_mut().push(
+                serde_json::from_value::<atm_common::Task>(
+                    json!({"id": "T-1", "collection": "inbox"}),
+                )
+                .unwrap(),
+            );
+            Ok(())
+        })
+        .unwrap();
     assert_eq!(
         inbox.data().vocabulary().unwrap().collection,
         Collection::Inbox

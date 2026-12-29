@@ -27,7 +27,6 @@ use atm_common::{
     Claim, Error, ForeignReference, Person, ProjectRecord, Result, StatusId, Task, TaskId,
     Vocabulary,
 };
-use atm_db::working::ChangeData;
 
 use follow_ups::{archive_hint_once, newly_ready, stranded};
 use local_work::LocalWork;
@@ -149,57 +148,15 @@ pub(crate) fn apply_status(
     Ok(changed)
 }
 
-pub(crate) fn change_holding<T>(
-    project: &mut Project,
-    values: &[atm_db::HeldValue],
-    rule: impl FnMut(&mut ChangeData) -> Result<T>,
-) -> Result<T> {
-    change_scoped(
-        project,
-        |project| match scope::TaskScope::holding(project, values)? {
-            Some(scope) => Ok(scope),
-            None => scope::TaskScope::every_task(project),
-        },
-        rule,
-    )
-}
-
 pub(crate) fn decide_named<T>(
     project: &mut Project,
     named: &[TaskId],
     rule: impl FnMut(&mut LocalWork) -> Result<T>,
 ) -> Result<T> {
     project.decide_with_local(
-        |project| {
-            Ok(scope::TaskScope::read(project, named, &project.local_record().read())?.into_read())
-        },
+        |project| scope::tasks_named(project, named, &project.local_record().read()),
         rule,
     )
-}
-
-pub(crate) fn change_every_task<T>(
-    project: &mut Project,
-    rule: impl FnMut(&mut ChangeData) -> Result<T>,
-) -> Result<T> {
-    change_scoped(project, scope::TaskScope::every_task, rule)
-}
-
-fn change_scoped<T>(
-    project: &mut Project,
-    read: impl Fn(&Project) -> Result<scope::TaskScope>,
-    mut rule: impl FnMut(&mut ChangeData) -> Result<T>,
-) -> Result<T> {
-    let (out, deferred) = retried(|| {
-        let scope = read(project)?;
-        project.write_changes(|coordination| {
-            let mut work = scope.change_data(std::mem::take(coordination));
-            let ruled = rule(&mut work);
-            *coordination = std::mem::take(&mut work.coordination);
-            let out = ruled?;
-            Ok((scope.changes_of(&work), (out, work.take_deferred())))
-        })
-    })?;
-    deferred.map_or(Ok(out), Err)
 }
 
 const TRIES: u32 = 50;
@@ -230,13 +187,11 @@ pub(crate) fn move_task_status(
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
     let mut named = vec![task_id.clone()];
     named.extend(change.duplicate_of().cloned());
-    let hints = std::cell::Cell::new(false);
+    let hints = crate::archive::keeps_an_archive(project).is_ok();
     let outcome = project.decide_with_local(
         |p| {
             let _reading = phase("status: the tasks it reads");
-            let scope = scope::TaskScope::read(p, &named, &p.local_record().read())?;
-            hints.set(scope.is_whole() && crate::archive::keeps_an_archive(p).is_ok());
-            Ok(scope.into_read())
+            scope::tasks_named(p, &named, &p.local_record().read())
         },
         |work| {
             status_rules(
@@ -248,7 +203,7 @@ pub(crate) fn move_task_status(
                     actor: actor.as_ref(),
                     person: person.as_ref(),
                     now,
-                    hints: hints.get(),
+                    hints,
                 },
                 &foreign,
             )

@@ -10,7 +10,6 @@ use atm_common::{
     ProjectKey, ProjectPath, ProjectRecord, ReleaseId, Result, ReviewMode, Sprint, SprintId,
     SprintState, Task, TaskId, TaskReference, TypeId, Vocabulary,
 };
-use atm_db::working::ChangeData;
 
 use crate::project::Project;
 
@@ -914,15 +913,19 @@ pub fn relabel(project: &mut Project, from: &Label, to: &Label) -> Result<Relabe
             quoted(from.as_str())
         )));
     }
-    let holding = [atm_db::HeldValue::Label(from.clone())];
-    crate::changes::change_holding(project, &holding, |work: &mut ChangeData| {
-        let (tasks, archived) = crate::lookup::in_both(work, |list| relabel_in(list, from, to))?;
-        if tasks + archived == 0 {
-            return Err(no_task_with_label(from.as_str()));
-        }
-        work.record.rename_label(from, to);
-        Ok(RelabeledTasks { tasks, archived })
-    })
+    let holding = atm_db::HeldValue::Label(from.clone());
+    project.decide_with_archive(
+        |project| project.tasks_holding_in_both(&holding),
+        |record, archived| {
+            let tasks = relabel_in(record.tasks_mut(), from, to);
+            let archived = relabel_in(archived, from, to);
+            if tasks + archived == 0 {
+                return Err(no_task_with_label(from.as_str()));
+            }
+            record.rename_label(from, to);
+            Ok(RelabeledTasks { tasks, archived })
+        },
+    )
 }
 
 mod request;

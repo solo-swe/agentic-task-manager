@@ -1,6 +1,5 @@
 use super::local_work::LocalWork;
 use super::records::record_start;
-use super::scope::TaskScope;
 use super::worktrees::apply_resolutions;
 use super::{last_archived, record_person};
 use crate::leases::expire;
@@ -46,24 +45,21 @@ pub fn next_task_for(
         .flatten();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
-    let next = project.decide_with_local(
-        |p| Ok(TaskScope::every_task(p)?.into_read()),
-        |work| {
-            choose(
-                work,
-                sel,
-                with_user,
-                claim,
-                status,
-                &Asker {
-                    actor: actor.as_ref(),
-                    person: person.as_ref(),
-                    now,
-                },
-                &foreign,
-            )
-        },
-    )?;
+    let next = project.decide_with_local(Project::every_task_and_the_archive, |work| {
+        choose(
+            work,
+            sel,
+            with_user,
+            claim,
+            status,
+            &Asker {
+                actor: actor.as_ref(),
+                person: person.as_ref(),
+                now,
+            },
+            &foreign,
+        )
+    })?;
     if let Some(task) = next.claim.as_ref().and_then(Claim::task) {
         crate::reviews::take_reviews(project, task)?;
     }

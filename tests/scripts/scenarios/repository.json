@@ -9,13 +9,15 @@
   },
   {
     "name": "repository set takes an https URL, without .git or a trailing slash",
-    "setup": { "files": { ".agentic-task-manager/tasks.json": { "meta": { "project": "P" }, "tasks": [] } } },
+    "setup": {
+      "files": { ".agentic-task-manager/tasks.json": { "meta": { "id": "p1", "project": "P" }, "tasks": [] } }
+    },
     "args": ["vcs", "repository", "https://github.com/acme/demo.git/"],
     "expect": {
       "stdout": "Repository address set: https://github.com/acme/demo\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "project": "P", "repository": "https://github.com/acme/demo" },
+          "meta": { "id": "p1", "project": "P", "repository": "https://github.com/acme/demo" },
           "tasks": []
         }
       }
@@ -54,7 +56,7 @@
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "repository": "https://github.com/old/demo" },
+          "meta": { "id": "p1", "repository": "https://github.com/old/demo" },
           "tasks": [
             {
               "id": "T-1",
@@ -80,7 +82,7 @@
       "stdout": "Repository address set: https://github.com/new-org/demo (2 PR links moved from https://github.com/old/demo)\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "repository": "https://github.com/new-org/demo" },
+          "meta": { "id": "p1", "repository": "https://github.com/new-org/demo" },
           "tasks": [
             {
               "id": "T-1",

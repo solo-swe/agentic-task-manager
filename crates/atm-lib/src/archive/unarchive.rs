@@ -39,14 +39,8 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[TaskId]) -> Result<Unarchiv
     let mut seen = HashSet::new();
     let ids: Vec<TaskId> = ids.iter().filter(|id| seen.insert(*id)).cloned().collect();
     let now = project.now();
-    let moves_back = project.decide_with_archive(
-        |project| {
-            Ok((
-                project.settings_with_every_task()?,
-                project.data().archived_tasks()?,
-            ))
-        },
-        |record, archived| {
+    let moves_back =
+        project.decide_with_archive(Project::every_task_and_the_archive, |record, archived| {
             let mut archive =
                 atm_common::ProjectRecord::of(atm_common::Project::default(), archived.clone());
             drop_duplicates(record.tasks(), &mut archive);
@@ -80,8 +74,7 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[TaskId]) -> Result<Unarchiv
                 .cloned()
                 .collect();
             Ok(again)
-        },
-    )?;
+        })?;
     Ok(UnarchiveReport {
         restored: ids,
         moves_back,

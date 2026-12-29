@@ -132,11 +132,14 @@ fn each_workspace_lists_its_projects_in_order_each_its_own_under_the_same_id() {
 #[test]
 fn a_memory_project_is_one_however_often_it_is_opened() {
     let runtime = MemoryRuntime::of(holding("T-1"));
-    crate::changes::change_every_task(&mut runtime.clone().open("p1"), |work| {
-        work.tasks().clear();
-        Ok(())
-    })
-    .expect("changed");
+    runtime
+        .clone()
+        .open("p1")
+        .decide_with_archive(crate::Project::every_task_and_the_archive, |record, _| {
+            record.tasks_mut().clear();
+            Ok(())
+        })
+        .expect("changed");
     assert!(
         task_ids(&runtime, "default", "p1").is_empty(),
         "the test's change seen"
