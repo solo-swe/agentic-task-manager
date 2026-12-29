@@ -4,6 +4,7 @@ import { customization } from '../../customization.svelte';
 import { chosenCount } from '../../needs-you-choice';
 import { switcherEntries, type SwitcherEntries } from '../../project-switcher';
 import { dashboard } from '../../state.svelte';
+import { queueWalk } from './queue.svelte';
 
 /** The project switcher of the page the dashboard shows: its rule (project-switcher.ts) over the workspace's projects,
  * what needs you in each, and the views the customization shows; none while its switch is off (ATM-1415) */
@@ -24,6 +25,6 @@ export function pageSwitcher(): SwitcherEntries | null {
       project: shownTabs<string>(availableView(c, 'project', c.project_view)),
       all: shownTabs<string>(availableView(c, 'all', c.all_projects_view)),
     },
-    'pages',
+    queueWalk.mode,
   );
 }

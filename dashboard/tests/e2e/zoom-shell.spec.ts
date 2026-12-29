@@ -1,5 +1,14 @@
 import type { Page } from '@playwright/test';
-import { addressOf, ALL_FEATURES, EVERYTHING, expect, projectDocument, test, type TasksServer } from './helpers';
+import {
+  addressOf,
+  ALL_FEATURES,
+  EVERYTHING,
+  expect,
+  loadFixture,
+  projectDocument,
+  test,
+  type TasksServer,
+} from './helpers';
 
 const ZOOM = {
   ...EVERYTHING,
@@ -113,6 +122,37 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await page.locator('#crumb-unpin').click();
     await expect(pin).toHaveCount(0);
     await expect(page.locator('#crumb-pin-add')).toBeVisible();
+  });
+
+  test('queue mode (ATM-1418): started, each stop in turn, the switcher hidden, back where it started', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const data = loadFixture('v4');
+    data.tasks = data.tasks.map((t) => (t.id === 'T-005' || t.id === 'T-006' ? { ...t, waiting_on: 'user' } : t));
+    tasksServer.use(data);
+    tasksServer.withAtmSummary();
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/list`);
+    const start = page.locator('#queue-start');
+    await expect(start).toHaveText('Needs you · 3');
+    const total = 3;
+    await start.click();
+    const bar = page.locator('#queue-bar');
+    await expect(bar).toContainText(`1 of ${total}`);
+    await expect.poll(() => pathOf(page)).not.toBe(`/projects/${id}/list`);
+    await expect(page.locator('#project-switcher')).toHaveCount(0);
+    await expect(start).toHaveCount(0);
+    const first = pathOf(page);
+    await page.locator('#queue-skip').click();
+    await expect(bar).toContainText(`2 of ${total}`);
+    await expect.poll(() => pathOf(page)).not.toBe(first);
+    for (let n = 2; n <= total; n++) await page.locator('#queue-skip').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/list`);
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator('#project-switcher')).toBeVisible();
   });
 
   test('a task’s and a review’s page: the item’s crumb, the view’s the way back', async ({ page, tasksServer }) => {
