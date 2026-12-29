@@ -329,7 +329,7 @@ export function formatAddress(params: URLSearchParams): string {
 export const PAGE_PATH = new RegExp(
   String.raw`^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/@]+(?:@[A-Za-z0-9][A-Za-z0-9-]{0,31})?(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces|settings(?:\/(?:` +
     SETTINGS_SECTIONS.join('|') +
-    String.raw`))?|help)?\/?)?$`,
+    String.raw`))?|help|all)?\/?)?$`,
 );
 
 /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */

@@ -29,9 +29,11 @@ export function projectOf(address: string): string | null {
   return addressParams(address).get('project') || null;
 }
 
-/** Whether the address is the overview's. */
+/** Whether the address is the overview's: one of its tabs, or All projects' level (`/all`, ATM-1393), which opens its
+ * first tab outside the zoom shell. */
 export function namesOverview(address: string): boolean {
-  return addressParams(address).has('overview');
+  const params = addressParams(address);
+  return params.has('overview') || params.has('all');
 }
 
 /** The overview tab an address names (/board), or null. A project's address names a project's tab, even one of the
@@ -58,6 +60,7 @@ export function withProject(address: string, id: string | null, overviewTab?: Ov
         : isOverviewTab(view);
   params.delete('project');
   params.delete('overview');
+  params.delete('all');
   if (view !== null && !keep) params.delete('view');
   if (id !== projectOf(address)) {
     params.delete('task');

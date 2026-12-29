@@ -25,6 +25,7 @@ fn is_form(rest: &str) -> bool {
             | "settings"
             | "help"
             | "projects"
+            | "all"
     ) {
         return true;
     }
@@ -136,6 +137,8 @@ mod tests {
             "/settings/sidebar",
             "/help",
             "/w/work/help/",
+            "/all",
+            "/w/work/all/",
             "/projects/1f3a9c2e@build-box/kanban",
             "/projects/atm@box",
             "/w/work/projects/atm@box/reviews/CR-7/diffs",
@@ -188,6 +191,8 @@ mod tests {
             "/settings//",
             "/help/topics",
             "/helps",
+            "/all/x",
+            "/alls",
             "/projects/abcd1234/tasks/ATM-7/notes",
             "/projects/abcd1234/tasks/ATM 7",
             "/projects//tasks/ATM-7",

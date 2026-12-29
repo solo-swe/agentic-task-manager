@@ -1,0 +1,84 @@
+<script lang="ts">
+  import type { Scope } from '../../address';
+  import { shownProjectTabs } from '../../customization';
+  import { customization } from '../../customization.svelte';
+  import { levelTiles } from '../../level-tiles';
+  import { navigate } from '../../navigation';
+  import { rememberedTab } from '../../project-tabs';
+  import { dashboard } from '../../state.svelte';
+  import { tabActions, wantsNewTab } from '../../tab-actions';
+  import Icon from '../../ui/Icon.svelte';
+
+  let { workspace, scope }: { workspace: string; scope: Scope } = $props();
+
+  const tabs = tabActions();
+  const summaries = $derived(
+    dashboard.projects
+      .filter((p) => !p.missing && (scope.kind === 'all' || p.id === scope.id))
+      .flatMap((p) => (p.summary ? [p.summary] : [])),
+  );
+  const tiles = $derived(levelTiles(workspace, scope, customization.value, summaries));
+  const last = $derived(
+    scope.kind === 'all' ? dashboard.overviewTab : rememberedTab(scope.id, shownProjectTabs(customization.value)),
+  );
+
+  function open(e: MouseEvent, href: string) {
+    e.preventDefault();
+    if (wantsNewTab(e)) tabs.open(href);
+    else navigate(href);
+  }
+</script>
+
+<!-- A project's level in the zoom shell (ATM-1393, docs/zoom-shell-design.md §2): its views as tiles, the one last
+     shown outlined -->
+<section class="project-level" id="project-level" aria-label="Views">
+  {#each tiles as tile (tile.view)}
+    <a
+      class="level-tile"
+      class:last={tile.view === last}
+      data-view={tile.view}
+      href={tile.address}
+      onclick={(e) => open(e, tile.address)}
+    >
+      <span class="level-tile-name"><Icon name={tile.icon} size={16} />{tile.label}</span>
+      {#if tile.line}<span class="level-tile-line">{tile.line}</span>{/if}
+    </a>
+  {/each}
+</section>
+
+<style>
+  .project-level {
+    display: grid;
+    gap: var(--space-5);
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    padding: var(--space-6) 0;
+  }
+  .level-tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-5);
+    text-decoration: none;
+  }
+  .level-tile:hover {
+    border-color: var(--text-muted);
+  }
+  .level-tile.last {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .level-tile-name {
+    align-items: center;
+    display: flex;
+    font-weight: 600;
+    gap: var(--space-3);
+  }
+  .level-tile-line {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+</style>

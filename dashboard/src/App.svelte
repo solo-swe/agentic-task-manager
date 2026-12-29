@@ -23,7 +23,8 @@
   import { inApp } from './lib/api/http';
   import { projectDocuments } from './lib/project-documents';
   import { page } from '$app/state';
-  import { addressOf, reviewOf, taskPageOf } from './lib/address';
+  import { addressOf, placeOf, reviewOf, taskPageOf } from './lib/address';
+  import ProjectLevel from './lib/shell/zoom/ProjectLevel.svelte';
   import TaskPage from './lib/details/TaskPage.svelte';
   import { documentPageAddress, documentPageOf, type DocumentRef } from './lib/documents';
   import { currentAddress, goBack, navigate } from './lib/navigation';
@@ -38,6 +39,10 @@
   import TitleBar from './lib/shell/TitleBar.svelte';
 
   const sidebar = $derived(dashboard.withSidebar && !dashboard.zoomShell);
+  const level = $derived.by(() => {
+    const place = placeOf(addressOf(page.url));
+    return dashboard.zoomShell && place.level === 'project' ? place : null;
+  });
   const sidePageTitle = $derived(dashboard.route.page === 'settings' ? 'Settings' : 'Help');
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
   const taskPage = $derived(taskPageOf(addressOf(page.url)));
@@ -156,7 +161,10 @@
   <!-- A remote project's page whose machine is away: its last answer, dimmed under what happened (ATM-1039) -->
   <main class="app-main" id="app-main" class:remote-down={dashboard.route.page === 'project' && dashboard.remoteDown}>
     {#if inApp && dashboard.route.page === 'project'}<RemoteStatus />{/if}
-    {#if dashboard.route.page === 'project' && taskPage}
+    {#if level}
+      <!-- A project's or All projects' level in the zoom shell (ATM-1393): its views as tiles -->
+      <ProjectLevel workspace={level.workspace} scope={level.scope} />
+    {:else if dashboard.route.page === 'project' && taskPage}
       <!-- A task's own page (/projects/<id>/tasks/<key>, ATM-805) -->
       <TaskPage reference={taskPage} />
     {:else if dashboard.route.page === 'project' && docPage}

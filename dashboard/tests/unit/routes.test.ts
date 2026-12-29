@@ -28,6 +28,8 @@ describe('the project in the address (T-429)', () => {
     expect(namesOverview('/projects?about')).toBe(true);
     expect(namesOverview('/board')).toBe(true);
     expect(namesOverview('/projects/abc')).toBe(false);
+    expect(namesOverview('/all')).toBe(true);
+    expect(namesOverview('/w/work/all')).toBe(true);
     expect(namesOverview('/')).toBe(false);
   });
 
@@ -42,6 +44,8 @@ describe('the project in the address (T-429)', () => {
     expect(withProject('/projects/abc/list?about', null)).toBe('/projects?about');
     expect(withProject('/board', 'abc')).toBe('/projects/abc');
     expect(withProject('/projects', null)).toBe('/projects');
+    expect(withProject('/all', null, 'board')).toBe('/board');
+    expect(withProject('/w/work/all', 'abc')).toBe('/w/work/projects/abc');
     expect(withProject('/projects/abc/list', null, 'board')).toBe('/board');
     expect(withProject('/projects/abc/agents', null)).toBe('/projects');
     expect(withProject('/agents', 'abc')).toBe('/projects/abc');
