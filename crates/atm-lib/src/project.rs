@@ -487,6 +487,10 @@ impl Project {
         })
     }
 
+    pub(crate) fn settings_with_every_task(&self) -> Result<atm_common::ProjectRecord> {
+        self.settings_with(self.data().tasks(&atm_db::Query::new())?)
+    }
+
     pub(crate) fn settings_with(
         &self,
         tasks: Vec<atm_common::Task>,

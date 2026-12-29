@@ -67,7 +67,10 @@ fn a_task_is_found_by_its_place_and_a_missing_one_says_whether_it_is_archived() 
         &[json!({"id": "T-0"})],
     );
     let found = |p: &mut Project, text: &str| {
-        crate::changes::change_every_task(p, |work| task_at(work, &id(text)))
+        let named = [id(text)];
+        let archived = archived_among(p, &named)?;
+        let record = p.settings_with_every_task()?;
+        position_in(&record, &named[0], &archived)
     };
     assert_eq!(found(&mut p, "T-2").unwrap(), 1);
     assert_eq!(found(&mut p, "T-1").unwrap(), 0);

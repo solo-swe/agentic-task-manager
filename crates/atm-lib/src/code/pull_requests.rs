@@ -4,10 +4,8 @@ use atm_common::{
     Error, Instant, Kind, ProjectRecord, PullRequestRef, ReleaseId, ReleaseState, Result, Task,
     TaskId, Vocabulary,
 };
-use atm_db::working::ChangeData;
 use serde::{Serialize, Serializer};
 
-use crate::lookup::task_at;
 use crate::project::Project;
 
 /// `atm vcs pr`: the PR that contains the tasks (DM-4.3: they are then In PR), a merge recorded before forgotten.
@@ -35,20 +33,24 @@ pub fn record_pr(
     }
     let actor = project.actor().cloned();
     let stamp = project.now();
-    crate::changes::change_named(project, ids, |work: &mut ChangeData| {
-        let found = ids
-            .iter()
-            .map(|id| task_at(work, id))
-            .collect::<Result<Vec<usize>>>()?;
-        let mut recorded = Vec::new();
-        for at in found {
-            let task = &mut work.tasks()[at];
-            task.record_pull_request(number, url);
-            task.touch(actor.as_ref(), stamp);
-            recorded.extend(task.id().cloned());
-        }
-        Ok(recorded)
-    })
+    let archived = crate::lookup::archived_among(project, ids)?;
+    project.decide_on(
+        |p| p.settings_with(p.data().tasks_with_ids(ids)?),
+        |held| {
+            let found = ids
+                .iter()
+                .map(|id| crate::lookup::position_in(held, id, &archived))
+                .collect::<Result<Vec<usize>>>()?;
+            let mut recorded = Vec::new();
+            for at in found {
+                let task = &mut held.tasks_mut()[at];
+                task.record_pull_request(number, url);
+                task.touch(actor.as_ref(), stamp);
+                recorded.extend(task.id().cloned());
+            }
+            Ok(recorded)
+        },
+    )
 }
 
 fn pr_number(task: &Task) -> Option<i64> {
@@ -140,9 +142,8 @@ fn release_with_merge(
 pub fn record_merge(project: &mut Project, pr: i64, at: Option<Instant>) -> Result<MergeRecord> {
     let actor = project.actor().cloned();
     let stamp = project.now();
-    crate::changes::change_every_task(project, |work: &mut ChangeData| {
-        let in_pr: Vec<usize> = work
-            .record
+    project.decide_on(Project::settings_with_every_task, |held| {
+        let in_pr: Vec<usize> = held
             .tasks()
             .iter()
             .enumerate()
@@ -157,7 +158,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<Instant>) -> Resu
         let when = at.unwrap_or(stamp);
         let (mut changed, mut already) = (Vec::new(), Vec::new());
         for i in &in_pr {
-            let task = &mut work.tasks()[*i];
+            let task = &mut held.tasks_mut()[*i];
             let id = task.id().cloned();
             if task.is_merged() {
                 already.extend(id);
@@ -167,7 +168,7 @@ pub fn record_merge(project: &mut Project, pr: i64, at: Option<Instant>) -> Resu
                 changed.extend(id);
             }
         }
-        let (released, pending) = release_with_merge(&mut work.record, &in_pr, pr, when)?;
+        let (released, pending) = release_with_merge(held, &in_pr, pr, when)?;
         Ok(MergeRecord {
             pr,
             tasks: changed,

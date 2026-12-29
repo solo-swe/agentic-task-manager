@@ -314,10 +314,6 @@ fn sprint_place(vocab: &Vocabulary, name: &SprintId) -> Result<usize> {
         })
 }
 
-fn every_working_task(project: &Project) -> Result<ProjectRecord> {
-    project.settings_with(project.data().tasks(&atm_db::Query::new())?)
-}
-
 fn store_sprints(record: &mut ProjectRecord, sprints: &[Sprint]) -> Result<()> {
     record.set_sprints(sprints);
     Vocabulary::of_record(record)?;
@@ -678,7 +674,7 @@ pub fn close_sprint(
     let when = project.now();
     let seed = project.var("ATM_SEED");
     let archived = project.data().archived_tasks()?;
-    project.decide_on(every_working_task, |held| {
+    project.decide_on(Project::settings_with_every_task, |held| {
         let vocab = sprints_vocabulary(held)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
@@ -830,7 +826,7 @@ pub fn delete_sprint(
     let actor = project.actor().cloned();
     let when = project.now();
     let archived = project.data().archived_tasks()?;
-    project.decide_on(every_working_task, |held| {
+    project.decide_on(Project::settings_with_every_task, |held| {
         let vocab = sprints_vocabulary(held)?;
         let at = sprint_place(&vocab, name)?;
         let mut sprints = vocab.sprints.clone();
@@ -967,23 +963,14 @@ pub fn move_tasks(
 ) -> Result<Vec<TaskMove>> {
     let actor = project.actor().cloned();
     let now = project.now();
-    let mut archived = Vec::new();
-    for id in ids {
-        if project.data().archived_task(id)?.is_some() {
-            archived.push(id.clone());
-        }
-    }
+    let archived = crate::lookup::archived_among(project, ids)?;
     project.decide_on(
         |p| p.settings_with(p.data().tasks_with_ids(ids)?),
         |held| {
             let vocab = sprints_vocabulary(held)?;
             let mut plans: Vec<(usize, Option<SprintId>)> = Vec::new();
             for task_id in ids {
-                let at = held
-                    .tasks()
-                    .iter()
-                    .position(|t| t.id() == Some(task_id))
-                    .ok_or_else(|| crate::lookup::no_task(task_id, archived.contains(task_id)))?;
+                let at = crate::lookup::position_in(held, task_id, &archived)?;
                 let task = held.tasks()[at].clone();
                 let kind = task.kind(&vocab);
                 if let Some(Kind::Done | Kind::Skipped) = kind {
