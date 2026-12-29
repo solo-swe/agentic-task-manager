@@ -1,16 +1,30 @@
 import { shortcutLabel, type MenuAction, type MenuDef, type MenuEntry } from './api/menu';
+import { levelUp, type CrumbSources } from './crumbs';
 import type { KeyRow } from './reviews/keys';
 import { heldLabel, keyLabel, numberLabel, pressed, type KeyPress, type Keymap } from './shortcuts';
+
+const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 
 /** The list of keys' key (`?` by default) opens it: never held down, nor typed in a field
  * (docs/keyboard-shortcuts-design.md §3.6) */
 export function isKeysKey(e: KeyPress & Pick<KeyboardEvent, 'repeat' | 'target'>, map: Keymap) {
   if (e.repeat || !pressed(e, map, 'show_keys')) return false;
   const target = e.target as { closest?: (selector: string) => unknown } | null;
-  return !(
-    typeof target?.closest === 'function' &&
-    target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
-  );
+  return !(typeof target?.closest === 'function' && target.closest(TYPING));
+}
+
+/** Where the zoom shell's key (Backspace by default, ATM-1397) goes from `address`: the level one up; none while
+ * typing in a field or an editor, held down, or at the top */
+export function levelUpTarget(
+  e: KeyPress & Pick<KeyboardEvent, 'repeat' | 'target'>,
+  map: Keymap,
+  address: string,
+  sources: CrumbSources,
+): string | null {
+  if (e.repeat || !pressed(e, map, 'level_up')) return null;
+  const target = e.target as { closest?: (selector: string) => unknown } | null;
+  if (typeof target?.closest === 'function' && target.closest(TYPING)) return null;
+  return levelUp(address, sources);
 }
 
 const ALIASES: Partial<Record<MenuAction['kind'], string>> = {
@@ -58,17 +72,19 @@ export function ownKeys(map: Keymap, inApp: boolean): KeyRow[] {
   return rows;
 }
 
-/** Keys of every page that aren't a menu's, as in force; one taken away left out */
-export function everywhereKeys(map: Keymap): KeyRow[] {
+/** Keys of every page that aren't a menu's, as in force; one taken away left out; the zoom shell's under it only */
+export function everywhereKeys(map: Keymap, zoom = false): KeyRow[] {
   const rows: KeyRow[] = [];
   const quickAdd = keyLabel(map, 'add_to_inbox');
   if (quickAdd !== null) rows.push({ keys: [quickAdd], does: 'Add to the inbox' });
+  const up = zoom ? keyLabel(map, 'level_up') : null;
+  if (up !== null) rows.push({ keys: [up], does: 'One level up' });
   const keys = keyLabel(map, 'show_keys');
   if (keys !== null) rows.push({ keys: [keys], does: 'This list' });
   return rows;
 }
 
 /** The app's part of the list (§3.6): the page's own numbers, the menus' keys, then the keys of every page */
-export function appKeys(menus: readonly MenuDef[], map: Keymap, inApp: boolean): KeyRow[] {
-  return [...ownKeys(map, inApp), ...(inApp ? menuKeys(menus, map.mac) : []), ...everywhereKeys(map)];
+export function appKeys(menus: readonly MenuDef[], map: Keymap, inApp: boolean, zoom = false): KeyRow[] {
+  return [...ownKeys(map, inApp), ...(inApp ? menuKeys(menus, map.mac) : []), ...everywhereKeys(map, zoom)];
 }

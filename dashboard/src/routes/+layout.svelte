@@ -20,7 +20,7 @@
   import { page } from '$app/state';
   import App from '../App.svelte';
   import { addressOf, legacyParams, reviewOf } from '../lib/address';
-  import { isKeysKey } from '../lib/app-keys';
+  import { isKeysKey, levelUpTarget } from '../lib/app-keys';
   import KeysDialog from '../lib/dialogs/KeysDialog.svelte';
   import { pageKeys } from '../lib/reviews/keys';
   import { reviewWindow } from '../lib/reviews/window.svelte';
@@ -116,6 +116,18 @@
     if (isKeysKey(e, keymap.value) && !e.defaultPrevented) {
       e.preventDefault();
       keysOpen = true;
+      return;
+    }
+    const up =
+      dashboard.zoomShell && !e.defaultPrevented
+        ? levelUpTarget(e, keymap.value, dashboard.address, {
+            workspaces: dashboard.workspaces,
+            projects: dashboard.projects,
+          })
+        : null;
+    if (up) {
+      e.preventDefault();
+      navigate(up);
       return;
     }
     selectNumbered(e);

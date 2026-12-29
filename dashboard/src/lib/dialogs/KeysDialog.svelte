@@ -1,6 +1,7 @@
 <script lang="ts">
   import Dialog from '../ui/Dialog.svelte';
   import { appKeys } from '../app-keys';
+  import { dashboard } from '../state.svelte';
   import { menuDefinition, type MenuDef } from '../api/menu';
   import type { KeyRow } from '../reviews/keys';
   import type { Keymap } from '../shortcuts';
@@ -27,7 +28,11 @@
   });
 
   const parts = $derived([
-    { id: 'keys-app', name: inApp ? 'In the app' : 'On every page', rows: appKeys(menus, keymap, inApp) },
+    {
+      id: 'keys-app',
+      name: inApp ? 'In the app' : 'On every page',
+      rows: appKeys(menus, keymap, inApp, dashboard.zoomShell),
+    },
     ...(pageRows.length ? [{ id: 'keys-page', name: pageName, rows: pageRows }] : []),
   ]);
 </script>

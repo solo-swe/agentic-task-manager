@@ -32,6 +32,7 @@ const DOES: Record<ShortcutName, string> = {
   project_tabs: 'The project’s tabs, with 1 to 9',
   show_keys: 'The list of keys',
   add_to_inbox: 'Add to the inbox',
+  level_up: 'One level up (the zoom shell)',
   review_next_change: 'The next change',
   review_previous_change: 'The previous change',
   review_next_thread: 'The next thread',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MenuDef } from '../../src/lib/api/menu';
-import { appKeys, everywhereKeys, isKeysKey, menuKeys, ownKeys } from '../../src/lib/app-keys';
+import { appKeys, everywhereKeys, isKeysKey, levelUpTarget, menuKeys, ownKeys } from '../../src/lib/app-keys';
 import { keymapOf } from '../../src/lib/shortcuts';
 
 const MAC = keymapOf([], true);
@@ -46,6 +46,43 @@ describe('? opens the list (§3.6)', () => {
     expect(isKeysKey(press('?'), map)).toBe(false);
     const none = keymapOf([{ action: 'show_keys', platform: 'mac', key: null }], true);
     expect(isKeysKey(press('?'), none)).toBe(false);
+  });
+});
+
+describe('⌫ goes one level up under the zoom shell (ATM-1397)', () => {
+  const sources = { workspaces: [{ id: 'default', name: '' }], projects: [{ id: 'atm', name: 'atm' }] };
+  const backspace = (more: Partial<Parameters<typeof isKeysKey>[0]> = {}) => press('Backspace', more);
+
+  it.each([
+    ['an item: its view', '/projects/atm/reviews/CR-4', '/projects/atm/reviews'],
+    ['a view: its project’s level', '/projects/atm/kanban', '/projects/atm'],
+    ['a project’s level: the workspace’s page', '/projects/atm', '/projects'],
+    ['the top: nowhere', '/projects', null],
+  ])('from %s', (_, address, up) => {
+    expect(levelUpTarget(backspace(), MAC, address, sources)).toBe(up);
+  });
+
+  it.each([
+    ['in a field', backspace({ target: inside('input') })],
+    ['in a text box', backspace({ target: inside('textarea') })],
+    ['in an editor', backspace({ target: inside('[contenteditable="true"]') })],
+    ['held down', backspace({ repeat: true })],
+    ['another key', press('Delete')],
+    ['with ⌘', backspace({ metaKey: true })],
+  ])('%s: nothing', (_, e) => {
+    expect(levelUpTarget(e, MAC, '/projects/atm/kanban', sources)).toBeNull();
+  });
+
+  it('its key as changed does it; taken away, nothing does', () => {
+    const map = keymapOf([{ action: 'level_up', platform: 'mac', key: 'U' }], true);
+    expect(levelUpTarget(press('u'), map, '/projects/atm/kanban', sources)).toBe('/projects/atm');
+    const none = keymapOf([{ action: 'level_up', platform: 'mac', key: null }], true);
+    expect(levelUpTarget(backspace(), none, '/projects/atm/kanban', sources)).toBeNull();
+  });
+
+  it('listed under the zoom shell only', () => {
+    expect(everywhereKeys(MAC).map((r) => r.does)).not.toContain('One level up');
+    expect(everywhereKeys(MAC, true).find((r) => r.does === 'One level up')?.keys).toEqual(['Backspace']);
   });
 });
 

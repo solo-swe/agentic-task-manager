@@ -19,6 +19,7 @@
     { "action": "project_tabs", "scope": "numbers", "mac": "Alt+CmdOrCtrl", "others": "Shift+CmdOrCtrl" },
     { "action": "show_keys", "scope": "page", "mac": "Shift+Slash", "others": "Shift+Slash" },
     { "action": "add_to_inbox", "scope": "page", "mac": "Q", "others": "Q" },
+    { "action": "level_up", "scope": "page", "mac": "Backspace", "others": "Backspace" },
     { "action": "review_next_change", "scope": "page", "mac": "N", "others": "N" },
     { "action": "review_previous_change", "scope": "page", "mac": "P", "others": "P" },
     { "action": "review_next_thread", "scope": "page", "mac": "C", "others": "C" },
