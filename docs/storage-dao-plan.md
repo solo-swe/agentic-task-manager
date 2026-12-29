@@ -339,6 +339,24 @@ for the views that ask for more and for the CLI suite. The Overview keeps `api/p
    the Graph and Progress tabs' routes are `…/graph-page` and `…/progress-page`.
 4. Measured with the browser script: one request, under 10 ms.
 
+### Measured after step 3
+
+2026-12-29, a release build of this branch serving this repository (on sidedb) from a state folder of its own,
+nothing else asking it, each tab's request with the active sprint as its filter, warm (the second request; the first
+opens the store's databases, about 150 ms more):
+
+| Request | Answer | Time |
+|---|---|---|
+| `…/kanban` | 282 KB | 114–122 ms |
+| `…/list?by=sprint` | 336 KB | 68 ms |
+| `…/graph-page` | 696 KB | 20 ms |
+| `…/progress-page` | 1.5 MB | 23 ms |
+
+The heading is about 19 ms, its parts each on a thread (the facts 7 ms, the tally 19 ms). The Kanban page's time is
+its columns, 104 ms: six pages one after another, each its store page (4 to 9 ms), its tasks with those they name and
+those naming them (3 to 17 ms) and where their commits are (about 5.5 ms each, whatever the column). Under 10 ms
+needs the columns in parallel, or fewer reads per column, or only what changed (ATM-1354).
+
 ### The follow-up
 
 A tab's parts that changed only, rather than its whole page, from the task DAO's `changes`: ATM-1354, done
