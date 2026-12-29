@@ -9,6 +9,7 @@ import {
   test,
   type TasksServer,
 } from './helpers';
+import { ReviewFake } from './review-fake';
 
 const ZOOM = {
   ...EVERYTHING,
@@ -240,6 +241,26 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nOne part.\n'));
     await page.goto(`/projects/${id}/documents/docs/design.md`);
     await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Documents', 'The design']);
+  });
+
+  test('a review’s file in view: a crumb after the review’s, its tree unfolding from the bar (ATM-1422)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    await tasksServer.customize(ZOOM);
+    await new ReviewFake(page, tasksServer).open('?file=src/app.rs', { realClock: true });
+    const fileCrumb = page.locator('#crumb-file');
+    await expect(fileCrumb).toHaveText('app.rs');
+    await fileCrumb.click();
+    const menu = page.locator('#crumb-files-menu');
+    await expect(menu.locator('.crumb-tree-file.current')).toHaveAttribute('data-file', 'src/app.rs');
+    const other = menu.locator('.crumb-tree-file:not(.current)').first();
+    const path = (await other.getAttribute('data-file'))!;
+    await other.click();
+    await expect(menu).toHaveCount(0);
+    await expect(fileCrumb).toHaveText(path.split('/').at(-1)!);
+    await expect.poll(() => addressOf(page)).toContain(`file=${encodeURIComponent(path).replace(/%2F/g, '/')}`);
   });
 
   test('no project: the mark alone and Add your first project', async ({ page, tasksServer }) => {

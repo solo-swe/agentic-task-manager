@@ -137,4 +137,5 @@ The crumb bar and the level pages, behind the switch, usable daily in place of t
   Backspace) it shrinks back, through the View Transitions API where the webview has it; none with motion reduced
   (ATM-1421).
 - **The review page's file tree** as a folding part of the crumbs (`… › CR-41 › sidedb.rs`), which would give the
-  diff 1,100 px.
+  diff 1,100 px: the file in view is a crumb after the review's, unfolding the files from the bar (ATM-1422), so
+  the page's own tree can stay closed.

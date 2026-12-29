@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultCustomization, everything, shownProjectTabs } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
 import { learnDocuments } from '../../src/lib/known-documents.svelte';
+import { reviewFiles } from '../../src/lib/reviews/shown-files.svelte';
 import CrumbBar from '../../src/lib/shell/zoom/CrumbBar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
+import { file } from './review-components.helpers';
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
@@ -99,6 +101,63 @@ describe('CrumbBar (ATM-1392)', () => {
       dashboard.address = '/projects/fixture';
       const other = render(CrumbBar);
       expect(other.container.querySelector('#crumb-siblings')).toBeNull();
+    });
+  });
+
+  describe('a review’s file in view (ATM-1422)', () => {
+    const show = vi.fn();
+    const files = [file('src/lib/store.rs'), file('src/main.rs'), file('README.md')];
+    beforeEach(() => {
+      show.mockClear();
+      dashboard.address = '/projects/fixture/reviews/CR-7';
+    });
+    const held = (review: string, shown: typeof files, atFile: string | null) =>
+      reviewFiles.hold(review, { files: shown, atFile, show });
+    afterEach(() => ['CR-7', 'CR-8'].forEach((r) => reviewFiles.release(r)));
+
+    it('a crumb after the review’s, its file’s name; a click unfolds the tree, a file chosen shown on the page', async () => {
+      held('CR-7', files, 'src/main.rs');
+      const { container } = render(CrumbBar);
+      const fileCrumb = container.querySelector<HTMLElement>('#crumb-file')!;
+      expect(fileCrumb).toHaveTextContent('main.rs');
+      expect(container.querySelector('#crumb-bar .crumb.current')).toHaveTextContent('CR-7');
+      await fireEvent.keyDown(fileCrumb, { key: 'Enter' });
+      const menu = await waitFor(() => document.querySelector<HTMLElement>('#crumb-files-menu')!);
+      expect(
+        [...menu.querySelectorAll<HTMLElement>('.crumb-tree-folder, .crumb-tree-file')].map((r) => [
+          r.textContent?.trim(),
+          r.style.getPropertyValue('--depth'),
+        ]),
+      ).toEqual([
+        ['src', '0'],
+        ['lib', '1'],
+        ['store.rs', '2'],
+        ['main.rs', '1'],
+        ['README.md', '0'],
+      ]);
+      expect(menu.querySelector('.crumb-tree-file.current')).toHaveAttribute('data-file', 'src/main.rs');
+      await fireEvent.click(menu.querySelector('.crumb-tree-file[data-file="README.md"]')!);
+      expect(show).toHaveBeenCalledWith('README.md');
+    });
+
+    it('before a file is in view, how many files; as the page scrolls, the file it is at', async () => {
+      held('CR-7', files, null);
+      const { container } = render(CrumbBar);
+      expect(container.querySelector('#crumb-file')).toHaveTextContent('3 files');
+      held('CR-7', files, 'src/lib/store.rs');
+      await tick();
+      expect(container.querySelector('#crumb-file')).toHaveTextContent('store.rs');
+    });
+
+    it.each([
+      ['only another review’s files', () => held('CR-8', files, 'README.md')],
+      ['a review of no files', () => held('CR-7', [], null)],
+      ['the page left', () => (held('CR-7', files, null), reviewFiles.release('CR-7'))],
+      ['a task’s page', () => (held('CR-7', files, null), (dashboard.address = '/projects/fixture/tasks/T-001'))],
+    ])('no file crumb with %s', (_, arrange) => {
+      arrange();
+      const { container } = render(CrumbBar);
+      expect(container.querySelector('#crumb-file')).toBeNull();
     });
   });
 

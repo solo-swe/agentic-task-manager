@@ -48,6 +48,7 @@
     type FileScope,
   } from './page';
   import { foldsFor } from './thread-folds.svelte';
+  import { reviewFiles } from './shown-files.svelte';
   import { TOAST_MS, type UpdatesNotice } from './updates';
   import { fly } from 'svelte/transition';
   import type { ReviewPage, ViewFile } from '$generated/api';
@@ -415,6 +416,9 @@
     writing?.();
     if (address) writing = whenIdle(() => (comment ? onfile(path, comment) : onfile(path)));
   }
+
+  $effect(() => reviewFiles.hold(review.reference, { files, atFile, show: (path) => void showFile(path) }));
+  onDestroy(() => reviewFiles.release(untrack(() => review.reference)));
 
   let pinned = $state<string | null>(null);
   let pinOffset = 0;

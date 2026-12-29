@@ -4,6 +4,8 @@
   import { crumbsOf, ITEM_VIEW } from '../../crumbs';
   import { customization } from '../../customization.svelte';
   import { levelTiles } from '../../level-tiles';
+  import { fileTree } from '../../reviews/page';
+  import { reviewFiles } from '../../reviews/shown-files.svelte';
   import Icon from '../../ui/Icon.svelte';
   import { zoomTo } from './zoom';
   import { knownDocumentTitle } from '../../known-documents.svelte';
@@ -34,6 +36,18 @@
     const scope: Scope = place.level === 'item' ? { kind: 'project', id: place.project } : place.scope;
     const view = place.level === 'item' ? ITEM_VIEW[place.item.kind] : place.view;
     return levelTiles(place.workspace, scope, customization.value, []).map((t) => ({ ...t, current: t.view === view }));
+  });
+  const fileCrumb = $derived.by(() => {
+    const place = placeOf(address);
+    const shown = place.level === 'item' && place.item.kind === 'review' ? reviewFiles.of(place.item.id) : null;
+    if (!shown?.files.length) return null;
+    const { files, atFile: at, show } = shown;
+    return {
+      label: at?.split('/').at(-1) ?? `${files.length} ${files.length === 1 ? 'file' : 'files'}`,
+      at,
+      show,
+      rows: fileTree(files),
+    };
   });
   const crumbs = $derived(
     crumbsOf(address, {
@@ -97,6 +111,50 @@
       </DropdownMenu.Root>
     {/if}
   {/each}
+  {#if fileCrumb}
+    <span class="crumb-sep" aria-hidden="true">›</span>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger>
+        {#snippet child({ props })}
+          <button {...props} class="crumb-file" id="crumb-file" title={fileCrumb.at ?? 'Files'}
+            >{fileCrumb.label}<Icon name="chevron-down" size={12} /></button
+          >
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content side="bottom" align="start" sideOffset={4} preventScroll={false} aria-label="Files">
+          {#snippet child({ props, wrapperProps })}
+            <div {...wrapperProps}>
+              <div {...props} class="menu crumb-files-menu" id="crumb-files-menu">
+                {#each fileCrumb.rows as row (row.kind === 'folder' ? `d:${row.path}` : `f:${row.file.path}`)}
+                  {#if row.kind === 'folder'}
+                    <div class="crumb-tree-folder" style:--depth={row.depth}>
+                      <Icon name="folder" size={13} />{row.name}
+                    </div>
+                  {:else}
+                    {@const path = row.file.path}
+                    <DropdownMenu.Item onSelect={() => fileCrumb?.show(path)}>
+                      {#snippet child({ props: item })}
+                        <div
+                          {...item}
+                          class="crumb-tree-file"
+                          class:current={path === fileCrumb.at}
+                          data-file={path}
+                          style:--depth={row.depth}
+                        >
+                          {row.name}
+                        </div>
+                      {/snippet}
+                    </DropdownMenu.Item>
+                  {/if}
+                {/each}
+              </div>
+            </div>
+          {/snippet}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  {/if}
 </nav>
 
 <style>
@@ -132,6 +190,59 @@
   .crumb-sep {
     color: var(--text-muted);
     flex: none;
+  }
+  .crumb-file {
+    align-items: center;
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    cursor: pointer;
+    display: inline-flex;
+    flex: 0 1 auto;
+    font: inherit;
+    gap: var(--space-1);
+    min-width: 0;
+    overflow: hidden;
+    padding: var(--space-1) var(--space-2);
+    text-overflow: ellipsis;
+  }
+  .crumb-file:hover,
+  .crumb-file[data-state='open'] {
+    background: var(--surface2);
+  }
+  .crumb-files-menu {
+    gap: 0;
+    max-height: 60vh;
+    max-width: 420px;
+    min-width: 240px;
+    overflow-y: auto;
+    padding: var(--space-2);
+    position: static;
+    z-index: 200;
+  }
+  .crumb-tree-folder,
+  .crumb-tree-file {
+    align-items: center;
+    display: flex;
+    font-size: var(--text-sm);
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-3);
+    padding-left: calc(var(--space-3) + var(--depth) * var(--space-6));
+    white-space: nowrap;
+  }
+  .crumb-tree-folder {
+    color: var(--text-muted);
+  }
+  .crumb-tree-file {
+    border-radius: var(--radius-md);
+    cursor: pointer;
+  }
+  .crumb-tree-file[data-highlighted] {
+    background: var(--surface2);
+  }
+  .crumb-tree-file.current {
+    font-weight: 600;
   }
   .crumb-siblings {
     align-items: center;
