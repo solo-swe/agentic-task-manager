@@ -3516,6 +3516,57 @@ html[data-layout='tab'] .document-page {
   color: var(--text-muted);
 }
 
+/* The zoom between the zoom shell's levels (ATM-1421, shell/zoom/zoom.ts): the page grows out of what was clicked going
+   down, and shrinks into it going up; the title bars stay */
+html[data-zoom] .app-titlebar {
+  view-transition-name: atm-titlebar;
+}
+html[data-zoom] #app-subtitlebar {
+  view-transition-name: atm-subtitlebar;
+}
+html[data-zoom]::view-transition-old(root),
+html[data-zoom]::view-transition-new(root) {
+  animation-duration: 0.24s;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  transform-origin: var(--zoom-x) var(--zoom-y);
+}
+html[data-zoom='in']::view-transition-old(root) {
+  animation-name: zoom-away-large;
+}
+html[data-zoom='in']::view-transition-new(root) {
+  animation-name: zoom-come-small;
+}
+html[data-zoom='out']::view-transition-old(root) {
+  animation-name: zoom-away-small;
+}
+html[data-zoom='out']::view-transition-new(root) {
+  animation-name: zoom-come-large;
+}
+@keyframes zoom-away-large {
+  to {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+@keyframes zoom-come-small {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes zoom-away-small {
+  to {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes zoom-come-large {
+  from {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
 /* Print / Save as PDF (ATM-909, documents/print.ts): the document viewer marked data-print-root alone, as CompMD drew
    it in its page style; everything else, the shell, the panels and the viewer's own toolbar, left out. The viewer and
    what holds it lose their window: no fixed place, size, scroll or zoom, so the document runs over as many pages as

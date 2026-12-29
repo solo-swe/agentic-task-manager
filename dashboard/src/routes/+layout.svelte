@@ -22,6 +22,7 @@
   import { addressOf, legacyParams, reviewOf } from '../lib/address';
   import { isKeysKey, levelUpTarget, switcherTarget } from '../lib/app-keys';
   import { pageSwitcher } from '../lib/shell/zoom/switcher.svelte';
+  import { zoomTo } from '../lib/shell/zoom/zoom';
   import KeysDialog from '../lib/dialogs/KeysDialog.svelte';
   import { pageKeys } from '../lib/reviews/keys';
   import { reviewWindow } from '../lib/reviews/window.svelte';
@@ -129,7 +130,8 @@
     const to = up ?? (dashboard.zoomShell ? switcherTarget(e, keymap.value, pageSwitcher()) : null);
     if (to) {
       e.preventDefault();
-      navigate(to);
+      if (up) zoomTo(up, 'out');
+      else navigate(to);
       return;
     }
     selectNumbered(e);

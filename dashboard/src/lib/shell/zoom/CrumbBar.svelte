@@ -5,6 +5,7 @@
   import { customization } from '../../customization.svelte';
   import { levelTiles } from '../../level-tiles';
   import Icon from '../../ui/Icon.svelte';
+  import { zoomTo } from './zoom';
   import { knownDocumentTitle } from '../../known-documents.svelte';
   import { navigate } from '../../navigation';
   import { projectOf, withProject } from '../../routes';
@@ -45,7 +46,7 @@
   function follow(e: MouseEvent, href: string) {
     e.preventDefault();
     if (wantsNewTab(e)) tabs.open(href);
-    else navigate(href);
+    else zoomTo(href, 'out', e.currentTarget as Element);
   }
 </script>
 

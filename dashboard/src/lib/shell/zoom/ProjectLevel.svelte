@@ -3,11 +3,11 @@
   import { shownProjectTabs } from '../../customization';
   import { customization } from '../../customization.svelte';
   import { levelTiles } from '../../level-tiles';
-  import { navigate } from '../../navigation';
   import { rememberedTab } from '../../project-tabs';
   import { dashboard } from '../../state.svelte';
   import { tabActions, wantsNewTab } from '../../tab-actions';
   import Icon from '../../ui/Icon.svelte';
+  import { zoomTo } from './zoom';
 
   let { workspace, scope }: { workspace: string; scope: Scope } = $props();
 
@@ -25,7 +25,7 @@
   function open(e: MouseEvent, href: string) {
     e.preventDefault();
     if (wantsNewTab(e)) tabs.open(href);
-    else navigate(href);
+    else zoomTo(href, 'in', e.currentTarget as Element);
   }
 </script>
 

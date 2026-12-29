@@ -133,7 +133,8 @@ The crumb bar and the level pages, behind the switch, usable daily in place of t
 - **The switcher's place and its modifier.** Bottom center covers about 45 px of a page's last rows: its grip drags
   it along the bottom, and its chevron docks it into the sub-title bar's right end, the place kept per window
   (ATM-1420). The modifier with a number must not be one the app already uses.
-- **The zoom itself.** The levels are plain pages first. An animated zoom between them comes after the levels have
-  proved themselves.
+- **The zoom itself.** Going down a level the page grows out of the tile or card clicked, going up (a crumb,
+  Backspace) it shrinks back, through the View Transitions API where the webview has it; none with motion reduced
+  (ATM-1421).
 - **The review page's file tree** as a folding part of the crumbs (`… › CR-41 › sidedb.rs`), which would give the
   diff 1,100 px.

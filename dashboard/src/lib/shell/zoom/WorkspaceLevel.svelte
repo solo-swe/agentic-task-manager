@@ -9,6 +9,7 @@
   import Icon from '../../ui/Icon.svelte';
   import { workspaceName } from '../../ui/WorkspaceMark.svelte';
   import WorkspaceEditor from '../../workspaces/WorkspaceEditor.svelte';
+  import { zoomTo } from './zoom';
 
   let { workspace }: { workspace: string } = $props();
 
@@ -31,7 +32,7 @@
   function follow(e: MouseEvent, href: string) {
     e.preventDefault();
     if (wantsNewTab(e)) tabs.open(href);
-    else navigate(href);
+    else zoomTo(href, 'in', e.currentTarget as Element);
   }
 </script>
 

@@ -62,6 +62,40 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(crumbs(page)).toHaveText(['atm', 'Minimal Project']);
   });
 
+  test('the zoom between levels (ATM-1421): none with motion reduced, the page at once; asked for in and out otherwise', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.addInitScript(() => {
+      const zooms: (string | undefined)[] = [];
+      Object.assign(window, { zooms });
+      const start = document.startViewTransition?.bind(document);
+      if (!start) return;
+      document.startViewTransition = ((update: ViewTransitionUpdateCallback) => {
+        zooms.push(document.documentElement.dataset.zoom);
+        return start(update);
+      }) as typeof document.startViewTransition;
+    });
+    const zooms = () => page.evaluate(() => (window as unknown as { zooms: string[] }).zooms);
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    await crumb(page, 'project').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await expect(page.locator('#project-level')).toBeVisible();
+    expect(await zooms()).toEqual([]);
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.locator('#project-level .level-tile[data-view="list"]').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/list`);
+    await crumb(page, 'project').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await page.keyboard.press('Backspace');
+    await expect.poll(() => pathOf(page)).toBe('/projects');
+    expect(await zooms()).toEqual(['in', 'out', 'out']);
+    await expect(page.locator('html[data-zoom]')).toHaveCount(0);
+  });
+
   test('All projects’ Overview tile zooms in, to an address of its own (ATM-1409)', async ({ page, tasksServer }) => {
     await inTheApp(tasksServer);
     tasksServer.addProject('second', 'minimal', 'Second Project');
