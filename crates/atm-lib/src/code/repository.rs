@@ -83,11 +83,11 @@ pub fn ensure_repository(project: &mut Project, vcs: Option<&Vcs>) -> Result<Opt
     else {
         return Ok(None);
     };
-    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
-        if work.record.repository().is_some() {
+    project.change_settings(|settings| {
+        if settings.repository().is_some() {
             return Ok(None);
         }
-        work.record.set_repository(&url);
+        settings.set_repository(&url);
         Ok(Some(url.clone()))
     })
 }

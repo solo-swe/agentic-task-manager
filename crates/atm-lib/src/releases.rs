@@ -534,21 +534,24 @@ pub fn rename_release(
 /// # Errors
 /// An unknown release, or one archived already.
 pub fn archive_release(project: &mut Project, id: &ReleaseId) -> Result<Release> {
-    crate::changes::change_holding(project, &[], |work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
-        let at = release_place(&vocab, id)?;
-        let mut releases = vocab.releases.clone();
-        let release = &mut releases[at];
-        if release.state() == ReleaseState::Archived {
-            return Err(invalid(format!(
-                "the release {} is already archived",
-                quoted(release.id().as_str())
-            )));
-        }
-        release.archive();
-        work.record.set_releases(&releases);
-        Ok(releases.swap_remove(at))
-    })
+    project.decide_on(
+        |p| p.settings_with(Vec::new()),
+        |settings| {
+            let vocab = Vocabulary::of_record(settings)?;
+            let at = release_place(&vocab, id)?;
+            let mut releases = vocab.releases.clone();
+            let release = &mut releases[at];
+            if release.state() == ReleaseState::Archived {
+                return Err(invalid(format!(
+                    "the release {} is already archived",
+                    quoted(release.id().as_str())
+                )));
+            }
+            release.archive();
+            settings.set_releases(&releases);
+            Ok(releases.swap_remove(at))
+        },
+    )
 }
 
 pub(crate) fn outcome_of(task: &Task) -> Option<String> {
