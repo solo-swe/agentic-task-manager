@@ -24,6 +24,7 @@
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
   import CrumbBar from './zoom/CrumbBar.svelte';
+  import CrumbPins from './zoom/CrumbPins.svelte';
   import { titleBar } from './title-bar.svelte';
 
   interface Props {
@@ -126,7 +127,7 @@
 </header>
 <!-- Under the zoom shell, the crumbs in a bar of their own right under it: the title bar is full (ATM-1408) -->
 {#if zoom}
-  <div class="app-subtitlebar" id="app-subtitlebar"><CrumbBar /></div>
+  <div class="app-subtitlebar" id="app-subtitlebar"><CrumbBar /><CrumbPins /></div>
 {/if}
 
 <style>

@@ -95,6 +95,26 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(switcher).toHaveCount(0);
   });
 
+  test('pins (ATM-1416): a review pinned, left, gone back to through its pin; unpinned from its menu', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/reviews/CR-2`);
+    await page.locator('#crumb-pin-add').click();
+    const pin = page.locator(`#crumb-pins .crumb-pin[data-address="/projects/${id}/reviews/CR-2"]`);
+    await expect(pin).toHaveText('CR-2');
+    await crumb(page, 'project').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await pin.click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/reviews/CR-2`);
+    await pin.click({ button: 'right' });
+    await page.locator('#crumb-unpin').click();
+    await expect(pin).toHaveCount(0);
+    await expect(page.locator('#crumb-pin-add')).toBeVisible();
+  });
+
   test('a task’s and a review’s page: the item’s crumb, the view’s the way back', async ({ page, tasksServer }) => {
     await inTheApp(tasksServer);
     const id = tasksServer.projectId;

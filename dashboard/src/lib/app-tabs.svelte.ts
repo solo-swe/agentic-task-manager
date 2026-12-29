@@ -570,6 +570,18 @@ export class AppTabs implements TabHistory {
     return this.rowCount + this.pinnedCount;
   }
 
+  /** A pinned tab at `address`, added in the background after the pinned ones (the zoom shell's pins, ATM-1416); the
+   * one already there when `address` is pinned in the workspace shown. Its ID */
+  pin(address: string): string {
+    const there = this.shown.find((t) => t.pinned && !isRow(t) && t.address === address);
+    if (there) return there.id;
+    const tab: AppTab = { id: `t${this.#next++}`, address, history: historyAt(address), pinned: true };
+    this.tabs.splice(this.#openStart, 0, tab);
+    this.#reportPins();
+    this.#save();
+    return tab.id;
+  }
+
   /** Tab `id` into the Pinned section (`pinned`) or the Open one, at place `at` in it as the window shows it (ATM-807:
    * a drag between or within the sidebar's sections, Pin and Unpin): pinned at the end of the Pinned ones by default,
    * unpinned at the start of the open ones, next to where it was */
