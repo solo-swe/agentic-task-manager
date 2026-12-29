@@ -1,6 +1,8 @@
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultCustomization, everything, shownProjectTabs } from '../../src/lib/customization';
+import { customization } from '../../src/lib/customization.svelte';
 import { learnDocuments } from '../../src/lib/known-documents.svelte';
 import CrumbBar from '../../src/lib/shell/zoom/CrumbBar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
@@ -57,6 +59,47 @@ describe('CrumbBar (ATM-1392)', () => {
     dashboard.address = '/projects/fixture/documents/docs/other.md';
     await tick();
     expect(container.querySelector('#crumb-bar .crumb.current')).toHaveTextContent('other.md');
+  });
+
+  describe('the view crumb’s siblings (ATM-1419)', () => {
+    afterEach(() => {
+      customization.value = defaultCustomization();
+    });
+
+    const openMenu = async (container: HTMLElement) => {
+      await fireEvent.keyDown(container.querySelector('#crumb-siblings')!, { key: 'Enter' });
+      return waitFor(() => document.querySelector<HTMLElement>('#crumb-siblings-menu')!);
+    };
+
+    it('a chevron beside the view’s crumb lists the project’s shown views, the current one marked', async () => {
+      customization.value = everything();
+      dashboard.address = '/projects/fixture/list';
+      const { container } = render(CrumbBar);
+      const menu = await openMenu(container);
+      const rows = [...menu.querySelectorAll<HTMLElement>('.crumb-sibling')];
+      expect(rows.map((r) => r.dataset.view)).toEqual(shownProjectTabs(customization.value));
+      expect(rows.filter((r) => r.classList.contains('current')).map((r) => r.dataset.view)).toEqual(['list']);
+    });
+
+    it('choosing one opens it; on an item’s page, the item’s view is the current one', async () => {
+      customization.value = everything();
+      dashboard.address = '/projects/fixture/reviews/CR-7';
+      const { container } = render(CrumbBar);
+      const menu = await openMenu(container);
+      expect(menu.querySelector('.crumb-sibling.current')).toHaveAttribute('data-view', 'reviews');
+      await fireEvent.click(menu.querySelector('.crumb-sibling[data-view="graph"]')!);
+      expect(navigate).toHaveBeenCalledWith('/projects/fixture/graph');
+    });
+
+    it('no chevron with one view shown, nor above the view level', () => {
+      dashboard.address = '/projects/fixture/kanban';
+      const { container } = render(CrumbBar);
+      expect(container.querySelector('#crumb-siblings')).toBeNull();
+      customization.value = everything();
+      dashboard.address = '/projects/fixture';
+      const other = render(CrumbBar);
+      expect(other.container.querySelector('#crumb-siblings')).toBeNull();
+    });
   });
 
   it('the landing page showing the one project: its crumbs, as its own address would have them', () => {
