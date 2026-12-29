@@ -22,7 +22,6 @@ const NEW_TAB = 'new';
 const WORKSPACES = 'workspaces';
 const SETTINGS = 'settings';
 const HELP = 'help';
-/** All projects' level in the zoom shell (docs/zoom-shell-design.md §2): its views as tiles */
 const ALL_LEVEL = 'all';
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 const isSettingsSection = (value: unknown): value is SettingsSection =>
@@ -69,8 +68,6 @@ function decode(segment: string): string | null {
 type BaseRoute = Exclude<PageRouteId, `/w/[workspace]${string}`>;
 type RouteKey = Exclude<(typeof PATH_KEYS)[number], 'workspace'>;
 
-/** A page's route (SvelteKit's, under `src/routes/`) and what it stands for: the address parameters it always sets, those
- * its segments give (by the segment's name), and its place among the zoom shell's levels */
 interface Route<R extends BaseRoute> {
   fixed: Partial<Record<RouteKey, string>>;
   named: Partial<Record<RouteKey, keyof RouteParams<R> & string>>;
@@ -80,8 +77,6 @@ interface Route<R extends BaseRoute> {
 const projectScope = (id: string): Scope => ({ kind: 'project', id });
 const ALL: Scope = { kind: 'all' };
 
-/** Every page route but its twin under `/w/[workspace]`, the more specific first, as SvelteKit ranks them: literal
- * segments, then those a matcher checks, then the rest */
 const ROUTES: { [R in BaseRoute]: Route<R> } = {
   '/': { fixed: {}, named: {}, place: (_, workspace) => ({ level: 'workspace', workspace }) },
   '/projects': {
@@ -155,8 +150,6 @@ const ROUTES: { [R in BaseRoute]: Route<R> } = {
 };
 const ROUTE_IDS = Object.keys(ROUTES) as BaseRoute[];
 
-/** A route's segment, as SvelteKit writes it: a literal, or a parameter (`[id]`), optional (`[[section]]`), the rest of
- * the path (`[...path]`), or checked by one of `src/params.ts`'s matchers (`[tab=view]`) */
 type RouteSegment = { literal: string } | RouteParameter;
 interface RouteParameter {
   name: string;
@@ -185,7 +178,6 @@ function accepts(segment: RouteParameter, value: string): boolean {
   return !(result instanceof Promise) && !result.issues;
 }
 
-/** A path matched to its route: the route, and what its parameters' segments hold */
 interface MatchedPage {
   route: BaseRoute;
   values: Record<string, string>;
@@ -228,7 +220,6 @@ function routeKeys(page: MatchedPage): [string, string][] {
   return Object.entries(keys).sort(([a], [b]) => keyOrder(a) - keyOrder(b));
 }
 
-/** The route `params` are best written as: the one whose parameters say the most of them, the address keys it takes */
 function routeFor(params: URLSearchParams): MatchedPage & { keys: Set<string> } {
   const view = params.get('view');
   const value = (key: string) =>
@@ -261,7 +252,6 @@ function encodeSegment(value: string): string {
   return REMOTE_PROJECT.test(value) ? encoded.replace('%40', '@') : encoded;
 }
 
-/** The path of `route` in `workspace`, its parameters' segments filled from `values`, as SvelteKit's `resolve` does */
 function pathOf<R extends BaseRoute>(workspace: string, route: R, values: RouteParams<R>): string {
   const filled: Record<string, string | undefined> = values;
   const parts = routeSegments(route).flatMap((segment) => {
@@ -276,7 +266,6 @@ function pathOf<R extends BaseRoute>(workspace: string, route: R, values: RouteP
   return prefix + (parts.length ? `/${parts.join('/')}` : '') || '/';
 }
 
-/** An address's path: its workspace, and the page its route matches (none for a path the dashboard has no page for) */
 function locate(address: string): { workspace: string | null; page: MatchedPage | null } {
   const q = address.indexOf('?');
   const path = (q >= 0 ? address.slice(0, q) : address).split('#')[0];

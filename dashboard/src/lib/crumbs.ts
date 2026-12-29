@@ -24,7 +24,8 @@ export interface CrumbSources {
 const APP_MARK = 'atm';
 const ALL_PROJECTS = 'All projects';
 const PAGE_LABELS = { settings: 'Settings', help: 'Help', new: 'New tab' } as const;
-const ITEM_VIEW: Record<PageItem['kind'], ViewId> = { task: 'kanban', review: 'reviews', document: 'documents' };
+/** The view an item's page is under: its crumb's, and what the switcher keeps */
+export const ITEM_VIEW: Record<PageItem['kind'], ViewId> = { task: 'kanban', review: 'reviews', document: 'documents' };
 
 const crumb = (place: Place, label: string): Crumb => ({ level: place.level, label, address: placeAddress(place) });
 
