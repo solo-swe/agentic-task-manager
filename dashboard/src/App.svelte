@@ -25,6 +25,7 @@
   import { page } from '$app/state';
   import { addressOf, placeOf, reviewOf, taskPageOf } from './lib/address';
   import ProjectLevel from './lib/shell/zoom/ProjectLevel.svelte';
+  import ProjectSwitcher from './lib/shell/zoom/ProjectSwitcher.svelte';
   import WorkspaceLevel from './lib/shell/zoom/WorkspaceLevel.svelte';
   import TaskPage from './lib/details/TaskPage.svelte';
   import { documentPageAddress, documentPageOf, type DocumentRef } from './lib/documents';
@@ -195,6 +196,7 @@
       <LandingPage />
     {/if}
   </main>
+  {#if dashboard.zoomShell}<ProjectSwitcher />{/if}
   <Footer />
 {/if}
 <LoadError />

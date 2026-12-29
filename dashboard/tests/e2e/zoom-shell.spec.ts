@@ -66,6 +66,31 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect.poll(() => pathOf(page)).toBe('/all');
   });
 
+  test('the project switcher (ATM-1413): over the page’s bottom, the view kept; not on the workspace’s page', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/list`);
+    const switcher = page.locator('#project-switcher');
+    await expect(switcher.locator('.switcher-entry[data-number]')).toHaveCount(3);
+    await expect(switcher.locator('[aria-current="page"]')).toHaveAttribute('data-number', '1');
+    await page.screenshot({ path: test.info().outputPath('switcher.png') });
+    const box = (await switcher.boundingBox())!;
+    const viewport = page.viewportSize()!;
+    expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2);
+    expect(box.y + box.height).toBeLessThan(viewport.height - 24);
+    await switcher.locator('[data-number="2"]').click();
+    await expect.poll(() => pathOf(page)).toBe('/projects/second/list');
+    await switcher.locator('[data-number="0"]').click();
+    await expect.poll(() => pathOf(page)).toBe('/list');
+    await crumb(page, 'workspace').click();
+    await expect.poll(() => pathOf(page)).toBe('/projects');
+    await expect(switcher).toHaveCount(0);
+  });
+
   test('a task’s and a review’s page: the item’s crumb, the view’s the way back', async ({ page, tasksServer }) => {
     await inTheApp(tasksServer);
     const id = tasksServer.projectId;
