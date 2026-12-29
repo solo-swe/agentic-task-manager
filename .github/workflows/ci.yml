@@ -274,10 +274,12 @@ jobs:
   # The tests under cargo-nextest, from rust-build's archive (no compile), with --no-fail-fast: one run reports every
   # failing test on every platform, where `cargo test` stopped at the first test binary that failed (ATM-993). The
   # workspace has no doctests, which nextest doesn't run. The checkout is at the path rust-build's was (the same on a
-  # platform's runners), where the tests' sources and fixtures are, so no remapping
+  # platform's runners), where the tests' sources and fixtures are, so no remapping. A platform's tests run from its own
+  # archive whatever another platform's build did (ATM-1279: GitHub's macOS runners not found skipped them all)
   rust-test:
     name: Rust tests (${{ matrix.platform }})
     needs: rust-build
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -318,6 +320,7 @@ jobs:
   cli-suite:
     name: CLI suite (${{ matrix.platform }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
     needs: rust-build
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
