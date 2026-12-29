@@ -215,6 +215,7 @@ for (const mode of ['dark', 'light'] as const) {
 
     test('detail panel: notes, actors, stage', async ({ page, tasksServer }) => {
       await openDashboard(page, tasksServer, 'v4', { tab: 'list' });
+      await page.locator('#list-closed-toggle').click();
       await page.locator('.task-card[data-id="T-002"] .task-name').click();
       await expect(page.locator('#detail-panel')).toHaveScreenshot(`v4-${mode}-detail.png`);
     });
