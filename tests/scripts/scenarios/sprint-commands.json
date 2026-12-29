@@ -186,7 +186,7 @@
                 "state": "closed",
                 "report": { "done": [], "carried": ["T-2"], "added": [], "to": "Updates" }
               },
-              { "id": "Updates", "state": "active" }
+              { "id": "Updates", "state": "active", "manual_order": 1 }
             ]
           },
           "tasks": [
@@ -231,7 +231,7 @@
       "stdout": "Renamed the sprint “old work” to “Old Work”: 1 task follow it.\n",
       "files": {
         ".agentic-task-manager/tasks.json": {
-          "meta": { "sprints": [{ "id": "Old Work", "state": "closed" }] },
+          "meta": { "sprints": [{ "id": "Old Work", "state": "closed", "manual_order": -1 }] },
           "tasks": [{ "id": "T-1", "status": "done", "sprint": "Old Work" }]
         }
       }

@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 
 use atm_common::project_config::STORE_KEY;
 use atm_common::test_dir::TestDir;
@@ -20,12 +19,10 @@ fn id(text: &str) -> TaskId {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let ran = Command::new("git")
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    assert!(ran.status.success(), "git {args:?}: {ran:?}");
+    assert!(
+        atm_db::git::Git::system().ask(args, dir).is_some(),
+        "git {args:?}"
+    );
 }
 
 fn store_on_disk(key: &str) -> (TestDir, TaskStore) {

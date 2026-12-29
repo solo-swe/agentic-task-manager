@@ -325,6 +325,9 @@ fn kinds(writes: &[RecordWrite]) -> Vec<String> {
             RecordWrite::UpdateProject(..) => "UpdateProject".into(),
             RecordWrite::CreateSprint(s) => format!("CreateSprint {}", s.id().as_str()),
             RecordWrite::UpdateSprint(id, _) => format!("UpdateSprint {}", id.as_str()),
+            RecordWrite::RenameSprint(from, s) => {
+                format!("RenameSprint {} {}", from.as_str(), s.id().as_str())
+            }
             RecordWrite::DeleteSprint(id) => format!("DeleteSprint {}", id.as_str()),
             RecordWrite::CreateRelease(r) => format!("CreateRelease {}", r.id().as_str()),
             RecordWrite::UpdateRelease(id, _) => format!("UpdateRelease {}", id.as_str()),
@@ -362,8 +365,7 @@ fn a_decided_record_is_written_as_what_differs_from_the_record_read_its_counters
         [
             "UpdateProject",
             "UpdateSprint A",
-            "CreateSprint C",
-            "DeleteSprint B",
+            "RenameSprint B C",
             "UpdateRelease 1.0",
             "CreateRelease 3.0",
             "DeleteRelease 2.0",
@@ -374,6 +376,48 @@ fn a_decided_record_is_written_as_what_differs_from_the_record_read_its_counters
     );
     let refused = record_writes(&read, &decided, Collection::Inbox).unwrap_err();
     assert!(refused.to_string().contains("inbox"), "{refused}");
+}
+
+#[test]
+fn a_sprint_made_where_one_went_is_a_rename_the_same_name_first_gone_before_made() {
+    use super::record_writes;
+    use atm_common::{Collection, ProjectRecord};
+    let read: ProjectRecord = record(json!({
+        "meta": {"id": "p1", "sprints": [{"id": "B"}, {"id": "A"}, {"id": "D"}]}, "tasks": []
+    }));
+    let decided: ProjectRecord = record(json!({
+        "meta": {"id": "p1", "sprints": [{"id": "a"}, {"id": "C"}, {"id": "E"}, {"id": "F"}]},
+        "tasks": []
+    }));
+    let writes = record_writes(&read, &decided, Collection::Tasks).unwrap();
+    assert_eq!(
+        kinds(&writes),
+        [
+            "RenameSprint A a",
+            "RenameSprint B C",
+            "RenameSprint D E",
+            "CreateSprint F"
+        ]
+    );
+    let fewer: ProjectRecord = record(json!({
+        "meta": {"id": "p1", "sprints": [{"id": "C"}]}, "tasks": []
+    }));
+    assert_eq!(
+        kinds(&record_writes(&read, &fewer, Collection::Tasks).unwrap()),
+        ["RenameSprint B C", "DeleteSprint A", "DeleteSprint D"]
+    );
+    let store = store();
+    let rename = [RecordWrite::RenameSprint(
+        atm_common::SprintId::parse("A").unwrap(),
+        record(json!({"id": "a"})),
+    )];
+    write_records(&store, &rename).unwrap();
+    write_records(&store, &rename).unwrap();
+    let sprints = crate::pages::every(&store.sprint_dao().unwrap(), &Query::new()).unwrap();
+    assert_eq!(
+        sprints.iter().map(|s| s.id().as_str()).collect::<Vec<_>>(),
+        ["a"]
+    );
 }
 
 #[test]

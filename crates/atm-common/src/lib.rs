@@ -40,6 +40,7 @@ pub mod json_text;
 pub mod keys;
 pub mod kind_counts;
 pub mod machine;
+pub mod manual_order;
 pub mod pathtext;
 pub mod person;
 pub mod processes;
@@ -119,6 +120,7 @@ pub use kind_counts::KindCounts;
 pub use machine::{
     Machine, MachineHost, MachineId, MachineOs, MachineRoute, MachineUser, MachinesRecord,
 };
+pub use manual_order::{ManualOrder, ManuallyOrdered};
 pub use pathtext::PathText;
 pub use person::Person;
 pub use processes::{CommandLine, EnvironmentVariable, FakeProcesses, ProcessIdentity, Processes};
@@ -133,7 +135,7 @@ pub use release::{PullRequestRef, Release, ReleaseState};
 pub use remote_entry::{MachineGroup, RemoteEntry, RemoteEntryKey, RemoteEntryKind};
 pub use server_record::{ServerIdentity, ServerRecord};
 pub use shortcuts::{KeyCombo, PlatformFamily, ShortcutAction, ShortcutChoice};
-pub use sprint::{ManualOrder, Sprint, SprintReport, SprintState};
+pub use sprint::{Sprint, SprintReport, SprintState};
 pub use stamp::{ChangeCursor, FileStamp, Revision};
 pub use store_findings::StoreFindings;
 pub use task::{

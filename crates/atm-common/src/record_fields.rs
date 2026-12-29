@@ -126,7 +126,7 @@ mod tests {
                 names::<Release>().len(),
                 names::<Project>().len()
             ),
-            (9, 6, 28)
+            (9, 7, 28)
         );
     }
 }

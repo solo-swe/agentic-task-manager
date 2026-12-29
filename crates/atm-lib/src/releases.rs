@@ -4,7 +4,6 @@ use atm_common::{
     Date, Error, FieldChange, Instant, Kind, KindCounts, Release, ReleaseId, ReleaseState, Result,
     Sprint, SprintId, StatusId, Task, TaskId, TaskKey, TypeId, Vocabulary,
 };
-use atm_db::working::ChangeData;
 use atm_db::{Query, TaskPlace};
 use serde::Serialize;
 
@@ -289,35 +288,43 @@ pub fn add_release(
             },
         );
     }
-    crate::changes::change_every_task(project, |work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
-        let mut release = new_release(&vocab, new_id, edit)?;
-        let mut given = Vec::new();
-        for number in prs {
-            let mut own = Vec::new();
-            own.extend(take_pr_tasks(work.tasks(), *number, new_id, &mut release));
-            own.extend(take_pr_tasks(
-                work.archive()?.tasks_mut(),
-                *number,
-                new_id,
-                &mut release,
-            ));
-            if own.is_empty() {
-                return Err(invalid(format!("no task is in pull request #{number}")));
+    project.decide_with_archive(
+        |project| {
+            Ok((
+                project.settings_with_every_task()?,
+                project.data().archived_tasks()?,
+            ))
+        },
+        |record, archived| {
+            let vocab = Vocabulary::of_record(record)?;
+            let mut release = new_release(&vocab, new_id, edit)?;
+            let mut given = Vec::new();
+            for number in prs {
+                let mut own = Vec::new();
+                own.extend(take_pr_tasks(
+                    record.tasks_mut(),
+                    *number,
+                    new_id,
+                    &mut release,
+                ));
+                own.extend(take_pr_tasks(archived, *number, new_id, &mut release));
+                if own.is_empty() {
+                    return Err(invalid(format!("no task is in pull request #{number}")));
+                }
+                given.extend(own.into_iter().flatten());
             }
-            given.extend(own.into_iter().flatten());
-        }
-        if let Some(at) = released_at {
-            release.release(at);
-        }
-        let mut releases = vocab.releases.clone();
-        releases.push(release.clone());
-        store_releases(&mut work.record, &releases)?;
-        Ok(AddedRelease {
-            release,
-            tasks: given,
-        })
-    })
+            if let Some(at) = released_at {
+                release.release(at);
+            }
+            let mut releases = vocab.releases.clone();
+            releases.push(release.clone());
+            store_releases(record, &releases)?;
+            Ok(AddedRelease {
+                release,
+                tasks: given,
+            })
+        },
+    )
 }
 
 /// `atm release edit`: a release's name or target, each kept, set or removed (`edit`). Returns the release and the
@@ -492,41 +499,57 @@ pub fn rename_release(
     let settings = project.data().vocabulary()?;
     let stored = release_place(&settings, id)
         .map_or_else(|_| id.clone(), |at| settings.releases[at].id().clone());
-    let holding = [atm_db::HeldValue::Release(stored)];
-    crate::changes::change_holding(project, &holding, |work: &mut ChangeData| {
-        let vocab = Vocabulary::of_record(&work.record)?;
-        let at = release_place(&vocab, id)?;
-        if new_id == id {
-            return Err(invalid(format!(
-                "the release is already {}",
-                quoted(id.as_str())
-            )));
-        }
-        if find_release(&vocab, new_id).is_some() {
-            return Err(invalid(format!(
-                "there is already a release {}",
-                quoted(new_id.as_str())
-            )));
-        }
-        let mut releases = vocab.releases.clone();
-        let old_id = releases[at].id().clone();
-        releases[at].rename(new_id.clone());
-        let (tasks, archived) =
-            crate::lookup::in_both(work, |list| rename_tasks_release(list, &old_id, new_id))?;
-        let mut delivering = vocab.sprints.clone();
-        let sprints = rename_sprints_release(&mut delivering, id, new_id);
-        if sprints > 0 {
-            work.record.set_sprints(&delivering);
-        }
-        store_releases(&mut work.record, &releases)?;
-        Ok(RenamedRelease {
-            from: old_id,
-            to: new_id.clone(),
-            tasks,
-            archived,
-            sprints,
-        })
-    })
+    let holding = atm_db::HeldValue::Release(stored);
+    project.decide_with_archive(
+        |project| {
+            let data = project.data();
+            let archived = data
+                .archived_tasks()?
+                .into_iter()
+                .filter(|task| holding.held_by(task))
+                .collect();
+            Ok((
+                project.settings_with(data.tasks_holding(&holding)?)?,
+                archived,
+            ))
+        },
+        |record, archived| {
+            let vocab = Vocabulary::of_record(record)?;
+            let at = release_place(&vocab, id)?;
+            if new_id == id {
+                return Err(invalid(format!(
+                    "the release is already {}",
+                    quoted(id.as_str())
+                )));
+            }
+            if find_release(&vocab, new_id).is_some() {
+                return Err(invalid(format!(
+                    "there is already a release {}",
+                    quoted(new_id.as_str())
+                )));
+            }
+            let mut releases = vocab.releases.clone();
+            let old_id = releases[at].id().clone();
+            let kept_place = atm_common::manual_order::order_keeping_place(&releases, at);
+            releases[at].set_manual_order(kept_place);
+            releases[at].rename(new_id.clone());
+            let tasks = rename_tasks_release(record.tasks_mut(), &old_id, new_id);
+            let archived = rename_tasks_release(archived, &old_id, new_id);
+            let mut delivering = vocab.sprints.clone();
+            let sprints = rename_sprints_release(&mut delivering, id, new_id);
+            if sprints > 0 {
+                record.set_sprints(&delivering);
+            }
+            store_releases(record, &releases)?;
+            Ok(RenamedRelease {
+                from: old_id,
+                to: new_id.clone(),
+                tasks,
+                archived,
+                sprints,
+            })
+        },
+    )
 }
 
 /// `atm release archive`: it leaves the open releases (`atm release list --all` shows it). Returns the release.

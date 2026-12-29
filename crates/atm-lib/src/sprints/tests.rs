@@ -333,6 +333,17 @@ fn renaming_a_sprint_renames_it_everywhere_it_is_named() {
         json!("Renamed")
     );
     assert_eq!(doc["meta"]["sprints"][0]["report"]["to"], json!("Renamed"));
+    let ids: Vec<&Value> = doc["meta"]["sprints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["id"])
+        .collect();
+    assert_eq!(
+        ids,
+        [&json!("Prev"), &json!("Renamed"), &json!("B")],
+        "it keeps its place"
+    );
     assert_eq!(
         p.data().archived_tasks().unwrap()[0]
             .sprint()

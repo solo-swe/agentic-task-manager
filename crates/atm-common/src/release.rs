@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::date::Date;
 use crate::ids::ReleaseId;
 use crate::json_record::{changed, lenient, lenient_object};
+use crate::manual_order::{ManualOrder, ManuallyOrdered};
 use crate::record_version::VersionSlot;
 use crate::{Instant, RecordVersion};
 
@@ -115,6 +116,13 @@ pub struct Release {
     )]
     #[specta(type = Instant)]
     released_at: Option<Instant>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = ManualOrder)]
+    manual_order: Option<ManualOrder>,
     #[serde(rename = "read_version", default, skip_serializing)]
     #[specta(skip)]
     version: VersionSlot,
@@ -128,9 +136,16 @@ crate::record_fields::record_fields!(
         Target => target,
         Pr => pr,
         ReleasedAt => released_at,
+        ManualOrder => manual_order,
     }
     stamps []
 );
+
+impl ManuallyOrdered for Release {
+    fn manual_order(&self) -> Option<ManualOrder> {
+        self.manual_order
+    }
+}
 
 impl Release {
     /// The version its store gave when it was read, which a write of it names; none when it wasn't read from a store
@@ -158,8 +173,14 @@ impl Release {
             target: None,
             pr: None,
             released_at: None,
+            manual_order: None,
             version: VersionSlot::default(),
         }
+    }
+
+    /// It goes at `order` among the releases put in order by hand.
+    pub fn set_manual_order(&mut self, order: ManualOrder) {
+        self.manual_order = Some(order);
     }
 
     /// People call it `name` now (none: by its ID). Whether that changed it.

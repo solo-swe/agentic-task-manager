@@ -67,6 +67,10 @@ Each command becomes three steps:
    claims), not `&mut ChangeData`. Its tests build those records and check the outcome and the writes.
 
    As built (ATM-1400): a new sprint's place is its own `manual_order`, so `CreateSprint` carries the sprint alone.
+   Releases have one too (ATM-1388). A sprint or a release is named by its ID, so a rename is a delete and a create:
+   the rename gives it the order that puts it back where it was. A rename that changes only the case is a
+   `RenameSprint`, which deletes the old ID before it makes the new one, as two sprint names may not differ by case
+   alone.
    `FieldChanges::between(read, after)` keeps both records and names the fields that differ, each a variant of the
    record's own field enum (`TaskField`, `SprintField`, …: atm-common's `RecordFields`, made beside each record by a
    macro that fails to compile when a field is left out). An update compares and copies those fields one by one; the

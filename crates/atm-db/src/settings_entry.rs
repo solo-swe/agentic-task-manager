@@ -1,7 +1,8 @@
 use std::fmt::Display;
 
 use atm_common::{
-    Error, ProjectRecord, RecordVersion, Release, ReleaseId, Result, Sprint, SprintId,
+    Error, ManuallyOrdered, ProjectRecord, RecordVersion, Release, ReleaseId, Result, Sprint,
+    SprintId,
 };
 
 /// A record kept in a list beside the project's settings, in its order: a sprint or a release.
@@ -35,7 +36,7 @@ impl SettingsEntry for Sprint {
     }
 
     fn place_for(held: &[Self], entry: &Self) -> usize {
-        atm_common::sprint::place_for(held, entry.manual_order())
+        atm_common::manual_order::place_for(held, entry.manual_order())
     }
 
     fn held(record: &ProjectRecord) -> Vec<Self> {
@@ -59,8 +60,8 @@ impl SettingsEntry for Release {
         self.id()
     }
 
-    fn place_for(held: &[Self], _entry: &Self) -> usize {
-        held.len()
+    fn place_for(held: &[Self], entry: &Self) -> usize {
+        atm_common::manual_order::place_for(held, entry.manual_order())
     }
 
     fn held(record: &ProjectRecord) -> Vec<Self> {

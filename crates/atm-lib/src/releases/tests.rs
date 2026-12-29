@@ -270,7 +270,8 @@ fn renaming_a_release_renames_it_on_its_tasks_and_sprints() {
     let doc = document(&p);
     assert_eq!(
         doc["meta"]["releases"][0],
-        json!({"id": "1.1", "name": "One", "state": "released"})
+        json!({"id": "1.1", "name": "One", "state": "released", "manual_order": -1.0}),
+        "it keeps its place"
     );
     assert_eq!(doc["tasks"][0]["release"], json!("1.1"));
     assert_eq!(doc["tasks"][0]["updated_at"], json!("2020-01-01T00:00:00Z"));

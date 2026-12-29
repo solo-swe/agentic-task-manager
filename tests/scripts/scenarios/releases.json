@@ -331,7 +331,13 @@
         ".agentic-task-manager/tasks.json": {
           "meta": {
             "releases": [
-              { "id": "0.34.0", "name": "Typo", "state": "released", "released_at": "2026-11-09T00:00:00Z" },
+              {
+                "id": "0.34.0",
+                "name": "Typo",
+                "state": "released",
+                "released_at": "2026-11-09T00:00:00Z",
+                "manual_order": -1
+              },
               { "id": "0.35.0" }
             ],
             "sprints": [

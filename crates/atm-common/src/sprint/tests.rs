@@ -1,7 +1,8 @@
 use serde_json::{Value, json};
 
-use super::{ManualOrder, Sprint, SprintReport, SprintState, place_for};
+use super::{Sprint, SprintReport, SprintState};
 use crate::ids::{ReleaseId, SprintId};
+use crate::manual_order::{ManualOrder, ManuallyOrdered, place_for};
 use crate::{Date, Instant};
 
 fn sprint(stored: Value) -> Sprint {
@@ -285,5 +286,5 @@ fn a_sprint_of_an_order_goes_before_the_first_ordered_higher() {
             "{order:?}"
         );
     }
-    assert_eq!(place_for(&[], Some(ManualOrder::new(1.0))), 0);
+    assert_eq!(place_for::<Sprint>(&[], Some(ManualOrder::new(1.0))), 0);
 }

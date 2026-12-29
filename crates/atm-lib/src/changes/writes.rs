@@ -100,6 +100,7 @@ pub enum RecordWrite {
     UpdateProject(ProjectUid, FieldChanges<Project>),
     CreateSprint(Sprint),
     UpdateSprint(SprintId, FieldChanges<Sprint>),
+    RenameSprint(SprintId, Sprint),
     DeleteSprint(SprintId),
     CreateRelease(Release),
     UpdateRelease(ReleaseId, FieldChanges<Release>),
@@ -112,6 +113,7 @@ impl RecordWrite {
             Self::UpdateProject(..) => 0,
             Self::CreateSprint(_)
             | Self::UpdateSprint(..)
+            | Self::RenameSprint(..)
             | Self::CreateRelease(_)
             | Self::UpdateRelease(..) => 1,
             Self::CreateTask(..) => 2,
@@ -143,6 +145,10 @@ impl RecordWrite {
             Self::UpdateProject(id, changes) => update_project(store.project_dao()?, id, changes),
             Self::CreateSprint(sprint) => create(store.sprint_dao()?, sprint.id(), sprint),
             Self::UpdateSprint(id, changes) => update(store.sprint_dao()?, id, changes),
+            Self::RenameSprint(from, sprint) => {
+                delete(store.sprint_dao()?, from)?;
+                create(store.sprint_dao()?, sprint.id(), sprint)
+            }
             Self::DeleteSprint(id) => delete(store.sprint_dao()?, id),
             Self::CreateRelease(release) => create(store.release_dao()?, release.id(), release),
             Self::UpdateRelease(id, changes) => update(store.release_dao()?, id, changes),
@@ -225,22 +231,7 @@ pub fn record_writes(
         }
         writes.push(project);
     }
-    for sprint in after.sprint_entries() {
-        match by_id(read.sprint_entries(), |s| Some(s.id()), sprint.id()) {
-            None => writes.push(RecordWrite::CreateSprint(sprint.clone())),
-            Some(held) if held != sprint => writes.push(RecordWrite::UpdateSprint(
-                sprint.id().clone(),
-                FieldChanges::between(held, sprint),
-            )),
-            Some(_) => {}
-        }
-    }
-    for gone in read
-        .sprint_entries()
-        .filter(|s| by_id(after.sprint_entries(), |a| Some(a.id()), s.id()).is_none())
-    {
-        writes.push(RecordWrite::DeleteSprint(gone.id().clone()));
-    }
+    writes.extend(sprint_writes(read, after));
     for release in after.release_entries() {
         match by_id(read.release_entries(), |r| Some(r.id()), release.id()) {
             None => writes.push(RecordWrite::CreateRelease(release.clone())),
@@ -263,6 +254,42 @@ pub fn record_writes(
         after.tasks(),
     )?);
     Ok(writes)
+}
+
+fn sprint_writes(read: &ProjectRecord, after: &ProjectRecord) -> Vec<RecordWrite> {
+    let mut gone: Vec<&Sprint> = read
+        .sprint_entries()
+        .filter(|s| by_id(after.sprint_entries(), |a| Some(a.id()), s.id()).is_none())
+        .collect();
+    let same_name =
+        |a: &SprintId, b: &SprintId| a.as_str().to_lowercase() == b.as_str().to_lowercase();
+    let mut writes = Vec::new();
+    for sprint in after.sprint_entries() {
+        match by_id(read.sprint_entries(), |s| Some(s.id()), sprint.id()) {
+            None => {
+                let paired = gone
+                    .iter()
+                    .position(|g| same_name(g.id(), sprint.id()))
+                    .or_else(|| (!gone.is_empty()).then_some(0));
+                writes.push(match paired {
+                    Some(at) => {
+                        RecordWrite::RenameSprint(gone.remove(at).id().clone(), sprint.clone())
+                    }
+                    None => RecordWrite::CreateSprint(sprint.clone()),
+                });
+            }
+            Some(held) if held != sprint => writes.push(RecordWrite::UpdateSprint(
+                sprint.id().clone(),
+                FieldChanges::between(held, sprint),
+            )),
+            Some(_) => {}
+        }
+    }
+    writes.extend(
+        gone.into_iter()
+            .map(|g| RecordWrite::DeleteSprint(g.id().clone())),
+    );
+    writes
 }
 
 /// The writes that make the archived tasks `read` into `after`, matched by ID: those made there (moved into the

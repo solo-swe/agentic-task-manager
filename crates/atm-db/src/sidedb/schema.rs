@@ -284,7 +284,11 @@ fn sprint_kind() -> KindSchema {
 }
 
 fn listed_kind(kind: &str) -> KindSchema {
-    let mut schema = scalars(KindSchema::new(), &listed_fields(kind))
+    let fields: Vec<String> = listed_fields(kind)
+        .into_iter()
+        .filter(|f| f != MANUAL_ORDER)
+        .collect();
+    let mut schema = scalars(KindSchema::new(), &fields)
         .field(EXTRA, FieldType::Scalar)
         .field(PLACE, FieldType::Scalar)
         .index("id");
@@ -438,7 +442,13 @@ pub fn manual_order_lens() -> Lens {
     Lens::new().add_field(SPRINT, MANUAL_ORDER, FieldType::Scalar, None)
 }
 
-const VERSIONS: usize = 7;
+/// The eighth version, from the sprints' manual order's (ATM-1388): a release's manual order.
+#[must_use]
+pub fn release_order_lens() -> Lens {
+    Lens::new().add_field(RELEASE, MANUAL_ORDER, FieldType::Scalar, None)
+}
+
+const VERSIONS: usize = 8;
 
 /// `db`'s schema brought to atm's latest version: each lens from the version before it, from the database's first,
 /// which names it the same on every replica, so a version the database keeps already adds nothing. A database with
@@ -471,8 +481,11 @@ pub fn upgrade(db: &Database) -> sidedb::Result<()> {
         let commits = db
             .schema()
             .update(&SchemaChange::new(commits_lens()).parent(aliases))?;
-        db.schema()
+        let manual_order = db
+            .schema()
             .update(&SchemaChange::new(manual_order_lens()).parent(commits))?;
+        db.schema()
+            .update(&SchemaChange::new(release_order_lens()).parent(manual_order))?;
     }
     Ok(())
 }
