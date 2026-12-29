@@ -303,7 +303,14 @@ Click a task for everything about it: its description, what it depends on and wh
 - **Who** — who created it, started it and completed it, and who worked on it before (from their handoffs);
 - **Notes** — newest first: handoffs from an agent that had to stop, the outcome, review requests and rejections,
   your answers, and failures;
-- **Commit** — the commit that holds the task's work.
+- **Conversation** — comments in threads, yours and the agents'. Mark a thread as an issue when it needs an answer or
+  a change, and resolve it once that's settled;
+- **Commit** — the commits that hold the task's work, and where they are now: on a branch, in a pull request, merged,
+  released;
+- **History** — on a project kept in sidedb, who changed the task and which fields, when. **Undo** takes back your
+  last change to it (an edit, a start or a block), and **Redo** makes it again.
+
+**Edit** changes a task's name, description, type, priority, labels, dependencies and files in place.
 
 Descriptions, notes and questions are written in [CompMD](https://compmd.dev/), Markdown with components,
 and render as (this Help and What's new render with CompMD too):
@@ -384,9 +391,23 @@ A done task can be further along: **In PR** (its pull request is open; the card 
 pull-request project the Done column is split into these stages. Stages never hold anything up: the tasks that
 depend on a task can start as soon as it is done.
 
+## Where a project's tasks are kept
+
+A project keeps its tasks, inbox and reviews in one of two places, which **About** names:
+
+- **Task files** — `tasks.json` and its neighbors in `.agentic-task-manager/`, committed with the code. Sharing a
+  change means a commit, a pull and a push.
+- **sidedb** — a database that travels with the repository's remote on a ref of its own, never on your branch. Nothing
+  to commit, and agents can't edit it by hand. Your changes reach others when you run `atm sync`, or on their own
+  while the dashboard's service runs; the sync line in the footer says when it last worked and whether changes wait to
+  go out.
+
+`atm db convert --to sidedb` moves a project to sidedb, and `--to json-git` back, with nothing lost, in one commit.
+New projects start on the task files.
+
 ## The archive
 
-Finished tasks pile up. `atm db archive` moves old ones to `tasks-archive.json`, so `tasks.json` stays small and quick
+Finished tasks pile up on the task files (a project on sidedb needs no archive). `atm db archive` moves old ones to `tasks-archive.json`, so `tasks.json` stays small and quick
 to read; agents do it when `atm` suggests it, and the footer says when the file has grown big enough. The header
 counts the archived tasks.
 

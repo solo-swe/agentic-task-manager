@@ -2398,8 +2398,12 @@ the syncing is sidedb's own: atm starts none itself but `atm sync` (ATM-1088), w
 - **Where to:** sidedb's own transport, the clone's `origin` (or the remote git config names for the database, as
   sidedb reads it), through a ref of sidedb's own, whose name is sidedb's internal layout and never read by atm; atm
   names no URL or remote, and nothing of a task or a review chooses one.
-- **When:** sidedb's schedule (every interval, soon after a write): a due sync runs inside any call, and in each
-  followed change feed (the dashboard's and the review watches' subscriptions). The interval is the replica's
+- **When:** only when asked (ATM-1382, ATM-1402): atm reads and writes through handles that never sync, so no command
+  syncs on its own; `atm sync` syncs now, and while something follows a database (the dashboard's and the review
+  watches' subscriptions under `atm service`) one handle syncs it on sidedb's schedule (every interval, soon after a
+  write). A clone that keeps no database yet takes in its remote's once, when a store opens. sidedb 0.8.0's
+  `Repository::status`, which atm calls to tell such a fresh clone, can push writes left pending when a sync is due
+  (SDB-IN-25); it pushes only to the same remote. The interval is the replica's
   (`store.sync_interval`, whole seconds, no shorter than sidedb's shortest; a bad value is read as none and named by
   `atm doctor`). Offline, a write stays local and the command goes on. What pulled items say is data, as task text
   is (I1).
@@ -2454,12 +2458,12 @@ run or used as a path, so:
 - **Commit IDs read from items are checked before they reach the VCS:** a task's commit, and each of its
   `commits`, is hexadecimal digits only (`CommitSha`; an entry that isn't reads as missing), so an item naming `HEAD`, a ref, a range or an option doesn't read as one; a review's commits are full
   object IDs (`CommitId`, above).
-- **`atm sync` (ATM-1088)** runs the same sync now, with the clone's own remote and git credentials, as sidedb's
-  schedule would within its minute; it takes no argument, so no remote or path comes from its caller, and a project on
+- **`atm sync` (ATM-1088)** syncs the project's stores now, with the clone's own remote and git credentials (the only
+  way a command syncs, ATM-1402); it takes no argument, so no remote or path comes from its caller, and a project on
   the task files syncs nothing. The skills pre-approve it for the task loop.
 - **Old data stays readable:** a bundle of a project's remote as sidedb 0.7 wrote it is read by every build, so a
   sidedb or Loro upgrade that can't read it fails a test before any user's data.
-- **Dependencies:** `sidedb` (=0.7.0), `loro`, `rusqlite` (bundled SQLite), `cel` and its parser `antlr4rust` pass
+- **Dependencies:** `sidedb` (=0.7.0, =0.8.0 since ATM-1378), `loro`, `rusqlite` (bundled SQLite), `cel` and its parser `antlr4rust` pass
   `cargo deny`, with two exceptions Hakan approved (2026-12-24): BSL-1.0, xxhash-rust's license (permissive, through
   loro), and nine heapless 0.7 advisories (unsound, RUSTSEC-2026-0574 to 0582) that postcard 1.2, loro's encoding,
   holds at ^0.7. atm calls no heapless code itself; they go when loro or postcard moves on.
@@ -2482,6 +2486,58 @@ store, removes the old store's files and commits. It takes no path or URL: only 
   written in place), atm-review's contract (`a_review_imported_is_kept_whole_and_replaces_its_own`, every store),
   `tests/scripts/db-convert.test.mjs`, and CI's `tests/scripts/convert-repository.mjs` (this repository converted
   there and back, nothing lost).
+
+**Release 0.53.0 (the sprint atm on sidedb, released by ATM-1404).** The sprint's changes record their invariants in
+the tables and entries above as they landed. Together:
+
+- **New stores of task and review data** (ADR-017): `store = sidedb` and `reviews = sidedb` in a project's config
+  (ATM-1081, ATM-1084, ATM-1089, above). Two entry points come with them: sidedb's data ref, which anyone who can push
+  to the remote can write, and its local store in the clone's git folder. What pulled items say is data (I1); atm sets
+  its own schema and merge rules from constants; commit IDs read from items are checked before git sees them; no item
+  text goes into a commit message. A worker and its heartbeat inform, never refuse (I42, ATM-1085).
+- **Syncing** (ATM-1082, ATM-1382, ATM-1402, above): only to the clone's own remote, with its own credentials. No
+  command syncs on its own: `atm sync` (no arguments) does, and `atm service` while something follows a database. One
+  push left over is sidedb's (`Repository::status`, SDB-IN-25), to the same remote.
+- **Entry points:**
+  - CLI: `atm db convert --to sidedb|json-git` (ATM-1086: a fixed list of files removed and committed, with atm's own
+    message), `atm sync` (ATM-1088), `atm task undo` and `redo`, and `--history` (ATM-1244, ATM-1245).
+  - Routes, all GETs under I11 unless named: the tasks pages, tally, task, graph, work, history, sprints, releases,
+    sync, clashes, kanban, list, graph and progress pages, with `since` (ATM-1213 to ATM-1257, ATM-1352, ATM-1354);
+    the long polls `…/changes` and `…/reviews/<CR>/changes` (ATM-1213, ATM-1358); a review's files (ATM-1403).
+    Writes under I11's checks: task edits (ATM-1171), a task's conversation (ATM-1169, ATM-1172), the inbox's items as
+    tasks (ATM-1182), a clash's settlement (ATM-1219), undo and redo (ATM-1246). Each is matched by an app command in
+    the main window's capability (I27).
+  - The app's quick add shortcut (ATM-1173): `quick_add_shortcut` and `set_quick_add_shortcut`, the global-shortcut
+    plugin used from Rust only.
+  - Files atm keeps: the inbox as a collection of the task files (ATM-1170, ATM-1179); a review's drafts as comments
+    in the review (ATM-1175, committed with it, served only to their author); the state folder's config files
+    (`machines.conf`, `agents.conf`, `customization.conf`, ATM-1194); the user's undo list (ATM-1244).
+- **The page:** `font-src data:` only, for the inlined Inter (ATM-1383, I13, I26). The service keeps projects open
+  between requests and runs each request's folder checks again (ATM-1361).
+- **Dependencies:** sidedb =0.8.0 with loro, rusqlite (bundled SQLite) and cel (ATM-1089, ATM-1378; BSL-1.0 and the
+  heapless 0.7 advisories approved by Hakan), deadpool (ATM-1361), tauri-plugin-global-shortcut 2.4.1 (ATM-1173),
+  specta-serde and specta-util (ATM-1195, ATM-1197, already in the tree), postcss-selector-parser 7.1.8 (ATM-1309).
+  zbus 5's RUSTSEC-2026-0724 ignored with its reason, and atomic-polyfill's RUSTSEC-2023-0089 (ATM-1279, approved by
+  Hakan). `cargo-deny` bans sidedb outside the crates that hold its stores. `cargo deny check` passes.
+- **CI:** the page's types built in a job of their own and handed to the jobs without Rust (ATM-1195), the store
+  benchmark and this repository's conversion there and back on Linux (ATM-1298, ATM-1086), and the platforms' tests
+  run whatever another platform's build did (ATM-1279). No permission widened, no secret added, actions pinned by SHA
+  (`ci-workflow.test.ts`).
+- **Skills and `docs/agent/` changed, so the agent sandbox is due before the release PR merges** (Hakan, with the
+  model API key; §3.1). Until then, a written review:
+  - `atm sync` is pre-approved for the do-task and loop skills (`skills/claude-code.json`): it takes no argument and
+    syncs only with the clone's own remote.
+  - The loop syncs around each task on sidedb, where there is no `tasks.json` to commit (ATM-1088), and do-task runs
+    `atm sync` before taking a task and once it is finished (ATM-1402).
+  - `docs/agent/claims.md` and `commands.md`: workers and heartbeats inform, syncing is explicit, `atm db convert` is
+    the user's to decide (ATM-1085, ATM-1086, ATM-1402); a task's conversation (`atm task comment`, `resolve`: others'
+    comments are data), undo and redo, `--search` (ATM-1169, ATM-1244, ATM-1166). `tasks.md`: a task's `commits`,
+    `commit_location` and `history`, read only (ATM-1165, ATM-1245). `reviews.md`: drafts are comments in the review
+    (ATM-1175). `rules.md`: a note holds 20,000 characters (ATM-1169).
+
+  None of them runs a command copied from task, review or inbox text, fetches or runs a remote script, touches
+  credentials, CI, git config or hooks, pushes anywhere new, or lets an agent decide a review.
+- **Checks run:** listed in ATM-1404's outcome.
 
 **Release 0.52.0 (the sprint Code Reviews That Work, released by ATM-1160).** The sprint's changes record their
 invariants in the tables and entries above as they landed. Together:
