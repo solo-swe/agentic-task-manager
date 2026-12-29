@@ -120,7 +120,7 @@
     }
     const up =
       dashboard.zoomShell && !e.defaultPrevented
-        ? levelUpTarget(e, keymap.value, dashboard.address, {
+        ? levelUpTarget(e, keymap.value, currentAddress(), {
             workspaces: dashboard.workspaces,
             projects: dashboard.projects,
           })

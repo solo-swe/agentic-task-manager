@@ -1,0 +1,116 @@
+import type { Page } from '@playwright/test';
+import { addressOf, ALL_FEATURES, EVERYTHING, expect, test, type TasksServer } from './helpers';
+
+const ZOOM = {
+  ...EVERYTHING,
+  features: ALL_FEATURES.map((f) => (f.feature === 'zoom_shell' ? { ...f, on: true } : f)),
+};
+
+async function inTheApp(tasksServer: TasksServer, zoom = true) {
+  await tasksServer.asApp();
+  if (zoom) await tasksServer.customize(ZOOM);
+  tasksServer.use('standard');
+}
+
+const pathOf = (page: Page) => addressOf(page).split('?')[0];
+const crumbs = (page: Page) => page.locator('#crumb-bar .crumb');
+const crumb = (page: Page, level: string) => page.locator(`#crumb-bar a.crumb[data-level="${level}"]`);
+
+test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
+  test('from a Kanban: the crumbs in place of the sidebar and tabs; each opens its level, a tile and a card what they name', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Kanban']);
+    await expect(page.locator('#app-sidebar')).toHaveCount(0);
+    await expect(page.locator('#tab-kanban')).toHaveCount(0);
+    await expect(page.locator('#panel-kanban')).toBeVisible();
+
+    await crumb(page, 'project').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await expect(page.locator('#project-level .level-tile[data-view="kanban"]')).toBeVisible();
+    await page.locator('#project-level .level-tile[data-view="list"]').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/list`);
+    await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Task List']);
+
+    await crumb(page, 'workspace').click();
+    await expect.poll(() => pathOf(page)).toBe('/projects');
+    await expect(page.locator('#workspace-level #workspace-level-all')).toBeVisible();
+    await page.locator('#workspace-level .project-card[data-id="second"] .project-card-open').click();
+    await expect.poll(() => pathOf(page)).toBe('/projects/second');
+    await expect(crumbs(page)).toHaveText(['atm', 'Minimal Project']);
+  });
+
+  test('a task’s and a review’s page: the item’s crumb, the view’s the way back', async ({ page, tasksServer }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/tasks/T-001`);
+    await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Kanban', 'T-001']);
+    await crumb(page, 'view').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/kanban`);
+
+    await page.goto(`/projects/${id}/reviews/CR-2`);
+    await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Code Reviews', 'CR-2']);
+    await crumb(page, 'view').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/reviews`);
+  });
+
+  test('no project: the mark alone and Add your first project', async ({ page, tasksServer }) => {
+    await inTheApp(tasksServer);
+    tasksServer.noProjects();
+    await page.goto('/');
+    await expect(crumbs(page)).toHaveText(['atm']);
+    await expect(page.locator('#workspace-level-first')).toContainText('Add your first project');
+  });
+
+  test('several workspaces: the mark opens Workspaces, the workspace’s crumb its page', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.workspaces(['work']);
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    await expect(crumbs(page)).toHaveText(['atm', 'default', 'Standard Project', 'Kanban']);
+    await crumb(page, 'workspaces').click();
+    await expect.poll(() => pathOf(page)).toBe('/workspaces');
+    await page.locator('#workspaces-list .workspace-row', { hasText: 'work' }).click();
+    await expect.poll(() => pathOf(page)).toBe('/w/work/projects');
+  });
+
+  test('Backspace goes up a level at a time, not at the top; Back and Forward walk the levels', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/tasks/T-001`);
+    await expect(crumbs(page)).toHaveCount(4);
+    for (const up of [`/projects/${id}/kanban`, `/projects/${id}`, '/projects']) {
+      await page.keyboard.press('Backspace');
+      await expect.poll(() => pathOf(page)).toBe(up);
+    }
+    await page.keyboard.press('Backspace');
+    await expect.poll(() => pathOf(page)).toBe('/projects');
+
+    await page.locator('#app-back').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await expect(page.locator('#project-level')).toBeVisible();
+    await page.locator('#app-forward').click();
+    await expect.poll(() => pathOf(page)).toBe('/projects');
+    await expect(page.locator('#workspace-level')).toBeVisible();
+  });
+
+  test('with the switch off: the sidebar and the tabs as before, no crumbs', async ({ page, tasksServer }) => {
+    await inTheApp(tasksServer, false);
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    await expect(page.locator('#app-sidebar')).toBeVisible();
+    await expect(page.locator('#tab-kanban')).toBeVisible();
+    await expect(page.locator('#crumb-bar')).toHaveCount(0);
+  });
+});

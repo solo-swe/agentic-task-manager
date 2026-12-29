@@ -38,6 +38,11 @@ describe('a tile’s line: what its view holds (ATM-1393)', () => {
     expect(tileLine(view, summaries)).toBe(line);
   });
 
+  it('the tasks’ views count the active sprint’s board when there is one, as the project’s card does', () => {
+    const sprint = summary({ board: board(9, 9, 9), board_active_sprint: board(1, 2, 0) });
+    expect(tileLine('kanban', [sprint])).toBe('1 to do · 2 in progress · 0 in review');
+  });
+
   it('none for a view the summaries don’t say anything of', () => {
     expect(tileLine('documents', [A])).toBeNull();
   });

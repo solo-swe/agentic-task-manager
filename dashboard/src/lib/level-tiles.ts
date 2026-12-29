@@ -17,15 +17,16 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** What view `view` holds, in a line, from the summaries of the projects it shows; none for a view they don't say */
 export function tileLine(view: string, summaries: readonly ProjectSummary[]): string | null {
   const sum = (pick: (s: ProjectSummary) => number) => summaries.reduce((n, s) => n + pick(s), 0);
+  const board = (s: ProjectSummary) => s.board_active_sprint ?? s.board;
   switch (view) {
     case 'kanban':
     case 'board':
     case 'list':
     case 'graph':
       return [
-        `${sum((s) => s.board.todo.count)} to do`,
-        `${sum((s) => s.board.active.count)} in progress`,
-        `${sum((s) => s.board.review.count)} in review`,
+        `${sum((s) => board(s).todo.count)} to do`,
+        `${sum((s) => board(s).active.count)} in progress`,
+        `${sum((s) => board(s).review.count)} in review`,
       ].join(' · ');
     case 'project':
     case 'projects': {
