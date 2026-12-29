@@ -134,6 +134,8 @@ export interface FeatureGroup {
   /** The review modes new projects can start with (ATM-1119): Code reviews' choice, under its switch */
   modes?: readonly ReviewModeChoice[];
   coming?: readonly ComingFeature[];
+  /** Shown in the app's Settings only: a feature of the app the browser's dashboard doesn't have */
+  appOnly?: boolean;
 }
 
 /** A review mode a project the user creates can start with, and what it means */
@@ -313,7 +315,29 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
       },
     ],
   },
+  {
+    id: 'app-shell',
+    title: 'Layout',
+    icon: 'layout-dashboard',
+    note: 'How the atm app is laid out.',
+    switch: null,
+    appOnly: true,
+    rows: [
+      {
+        feature: 'zoom_shell',
+        label: 'Zoom shell',
+        detail:
+          'One bar of crumbs, atm › workspace › project › view, in place of the sidebar and the title bar: a crumb opens its level as a page. An experiment.',
+        icon: 'layout-grid',
+      },
+    ],
+  },
 ];
+
+/** The Features groups Settings shows: the app's own only in the app */
+export function featureGroupsFor(app: boolean): readonly FeatureGroup[] {
+  return FEATURE_GROUPS.filter((group) => app || !group.appOnly);
+}
 
 /** A Features row's icon: the icon of the tab it shows (a project's, else All Projects'), the same as in the tab bars;
  * its own for a feature that has no tab */

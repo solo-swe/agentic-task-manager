@@ -104,8 +104,9 @@ fn check_card_chips(chips: &[CardChip]) -> Result<()> {
 /// on. What is always on (a project's Kanban, All Projects' Overview) has no switch, and neither does a tab that is
 /// only a tab (Task List, Omniboard, Dependencies, …): Settings ▸ Tabs shows or hides it. A record keeping a feature
 /// no longer here reads without it ([`features_from`]). `frozen_tabs` (ATM-1153): the app's frozen tabs, off unless
-/// turned on.
-pub const FEATURES: [&str; 13] = [
+/// turned on. `zoom_shell` (ATM-1390, docs/zoom-shell-design.md): the app's crumb bar in place of its sidebar, off
+/// unless turned on.
+pub const FEATURES: [&str; 14] = [
     "sprints",
     "releases",
     "components",
@@ -119,6 +120,7 @@ pub const FEATURES: [&str; 13] = [
     "activity",
     "workspaces",
     "frozen_tabs",
+    "zoom_shell",
 ];
 
 /// A feature, and whether its switch is on.
@@ -128,12 +130,14 @@ pub struct FeatureSwitch {
     pub on: bool,
 }
 
+const ONLY_TURNED_ON: [&str; 1] = ["zoom_shell"];
+
 fn features_all(on: bool) -> Vec<FeatureSwitch> {
     FEATURES
         .iter()
         .map(|feature| FeatureSwitch {
             feature: (*feature).to_string(),
-            on,
+            on: on && !ONLY_TURNED_ON.contains(feature),
         })
         .collect()
 }

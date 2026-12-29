@@ -58,6 +58,7 @@ export const FEATURES = [
   'activity',
   'workspaces',
   'frozen_tabs',
+  'zoom_shell',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
@@ -100,7 +101,9 @@ export const ALL_TAB_FEATURE: Record<OverviewTab, Feature | null> = {
   agents: null,
 };
 
-const featuresAll = (on: boolean): FeatureSwitch[] => FEATURES.map((feature) => ({ feature, on }));
+const ONLY_TURNED_ON: readonly Feature[] = ['zoom_shell'];
+const featuresAll = (on: boolean): FeatureSwitch[] =>
+  FEATURES.map((feature) => ({ feature, on: on && !ONLY_TURNED_ON.includes(feature) }));
 
 export interface Customization {
   /** The tabs every project shows */

@@ -78,10 +78,18 @@ describe('the features', () => {
   });
   const onNames = (c: Customization) => c.features.filter((f) => f.on).map((f) => f.feature);
 
-  it('a new user’s are all off, everything’s all on, both every feature in Settings’ order', () => {
+  const allButZoom = FEATURES.filter((f) => f !== 'zoom_shell');
+
+  it('a new user’s are all off, everything’s all on but the zoom shell, both every feature in Settings’ order', () => {
     expect(defaultCustomization().features.map((f) => f.feature)).toEqual(FEATURES);
     expect(onNames(defaultCustomization())).toEqual([]);
-    expect(onNames(everything())).toEqual(FEATURES);
+    expect(onNames(everything())).toEqual(allButZoom);
+  });
+
+  it('the zoom shell only once turned on, and kept on (ATM-1390)', () => {
+    expect(featureOn(readCustomization({ pills: 'hidden' }), 'zoom_shell')).toBe(false);
+    const turned = readCustomization({ features: [{ feature: 'zoom_shell', on: true }] });
+    expect(onNames(turned)).toEqual(['reviews', 'zoom_shell']);
   });
 
   it('read by name, the first entry for a feature; one unknown left out; missing ones off; none kept, on with anything else kept', () => {
@@ -97,7 +105,7 @@ describe('the features', () => {
     });
     expect(onNames(read)).toEqual(['reviews', 'inbox']);
     expect(read.features.map((f) => f.feature)).toEqual(FEATURES);
-    expect(onNames(readCustomization({ pills: 'hidden' }))).toEqual(FEATURES);
+    expect(onNames(readCustomization({ pills: 'hidden' }))).toEqual(allButZoom);
     expect(onNames(readCustomization({}))).toEqual([]);
     expect(onNames(readCustomization({ features: [{ feature: 'reviews', on: false }] }))).toEqual([]);
   });

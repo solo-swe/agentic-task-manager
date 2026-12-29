@@ -95,7 +95,7 @@ fn features_not_kept_are_off_for_a_new_user_and_on_for_one_who_kept_a_customizat
     let new = CustomizationRecord::default().customization();
     assert_eq!(on(&new.features), [] as [&str; 0]);
     let before = record("project_view.0 = kanban\nproject_view.0.shown = true\n").customization();
-    assert_eq!(on(&before.features), FEATURES);
+    assert_eq!(on(&before.features), &FEATURES[..FEATURES.len() - 1]);
     let mut kept = CustomizationRecord::default();
     kept.set(&Customization::default()).unwrap();
     assert_eq!(on(&kept.customization().features), [] as [&str; 0]);
@@ -114,7 +114,26 @@ fn the_features_are_read_by_name_each_as_its_first_entry_says_the_rest_off() {
     );
     assert_eq!(customization.features.len(), FEATURES.len());
     let customization = record("features = inbox\n").customization();
-    assert_eq!(on(&customization.features), FEATURES);
+    assert_eq!(on(&customization.features), &FEATURES[..FEATURES.len() - 1]);
+}
+
+#[test]
+fn the_zoom_shell_is_off_for_every_user_until_turned_on_and_kept_on() {
+    let off = |c: &Customization| !on(&c.features).contains(&"zoom_shell");
+    assert!(off(&CustomizationRecord::default().customization()));
+    assert!(off(&record(
+        "project_view.0 = kanban\nproject_view.0.shown = true\n"
+    )
+    .customization()));
+    assert!(off(&record("features.inbox = true\n").customization()));
+    let mut kept = CustomizationRecord::default();
+    kept.set(&Customization {
+        features: vec![switch("zoom_shell", true)],
+        ..Customization::default()
+    })
+    .unwrap();
+    assert_eq!(on(&kept.customization().features), ["zoom_shell"]);
+    assert!(kept.to_text().contains("features.zoom_shell = true\n"));
 }
 
 #[test]

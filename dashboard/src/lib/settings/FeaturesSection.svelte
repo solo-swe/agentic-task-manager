@@ -2,7 +2,8 @@
   import { newProjectReview, switchOn, withFeatureSwitched, type Feature } from '../customization';
   import { customization } from '../customization.svelte';
   import type { ReviewMode } from '../review';
-  import { FEATURE_GROUPS, featureIcon } from '../settings-sections';
+  import { inApp } from '../api/http';
+  import { featureGroupsFor, featureIcon } from '../settings-sections';
   import { tabEntry } from '../tabs';
   import Icon, { type IconName } from '../ui/Icon.svelte';
 
@@ -49,7 +50,7 @@
   </div>
 
   <div class="feature-cards">
-    {#each FEATURE_GROUPS as group (group.id)}
+    {#each featureGroupsFor(inApp) as group (group.id)}
       {@const groupOff = group.switch !== null && !switchOn(c, group.switch)}
       <div class="feature-group" class:off={groupOff} id="features-{group.id}">
         <!-- The group's head: its switch is the whole group's -->

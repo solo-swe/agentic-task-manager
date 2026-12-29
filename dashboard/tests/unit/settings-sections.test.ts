@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { SETTINGS_SECTIONS } from '../../src/lib/address';
 import { ALL_TAB_FEATURE, FEATURES, PROJECT_TAB_FEATURE } from '../../src/lib/customization';
-import { FEATURE_GROUPS, featureIcon, SECTION_LABELS, sectionsMatching } from '../../src/lib/settings-sections';
+import {
+  FEATURE_GROUPS,
+  featureGroupsFor,
+  featureIcon,
+  SECTION_LABELS,
+  sectionsMatching,
+} from '../../src/lib/settings-sections';
 import { tabEntry } from '../../src/lib/tabs';
 
 describe('sectionsMatching', () => {
@@ -67,6 +73,18 @@ describe('the Features section’s groups', () => {
       const hasTab = [...Object.values(PROJECT_TAB_FEATURE), ...Object.values(ALL_TAB_FEATURE)].includes(r.feature);
       if (hasTab) expect(r.icon, r.feature).toBeUndefined();
     }
+  });
+
+  it('the app’s Layout group, with the zoom shell, in the app only (ATM-1390)', () => {
+    const ids = (app: boolean) => featureGroupsFor(app).map((g) => g.id);
+    expect(ids(true)).toEqual(FEATURE_GROUPS.map((g) => g.id));
+    expect(ids(true).at(-1)).toBe('app-shell');
+    expect(ids(false)).toEqual(FEATURE_GROUPS.map((g) => g.id).filter((id) => id !== 'app-shell'));
+    expect(
+      featureGroupsFor(true)
+        .at(-1)
+        ?.rows.map((r) => r.feature),
+    ).toEqual(['zoom_shell']);
   });
 
   it('a feature without a tab and without an icon is a mistake the page shows at once', () => {

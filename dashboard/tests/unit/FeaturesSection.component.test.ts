@@ -14,6 +14,13 @@ import {
 const api = vi.hoisted(() => ({
   saved: [] as unknown[],
   answer: null as null | { ok: false; conflict: boolean; message: string },
+  inApp: false,
+}));
+vi.mock('../../src/lib/api/http', async (original) => ({
+  ...(await original<object>()),
+  get inApp() {
+    return api.inApp;
+  },
 }));
 vi.mock('../../src/lib/api/customization', () => ({
   loadCustomization: async () => null,
@@ -35,6 +42,7 @@ const box = (container: HTMLElement, feature: string) =>
 beforeEach(() => {
   api.saved = [];
   api.answer = null;
+  api.inApp = false;
   customization.value = defaultCustomization();
   customization.problem = null;
 });
@@ -63,6 +71,23 @@ describe('FeaturesSection', () => {
     await settle();
     expect(featureOn(customization.value, 'frozen_tabs')).toBe(true);
     expect(switchOn(api.saved.at(-1) as Customization, 'frozen_tabs')).toBe(true);
+  });
+
+  it('the zoom shell: not in the browser’s Settings; in the app’s, under Layout, off, turned on and kept (ATM-1390)', async () => {
+    const browser = render(FeaturesSection);
+    expect(browser.container.querySelector('#features-app-shell')).toBeNull();
+    expect(box(browser.container, 'zoom_shell')).toBeNull();
+    browser.unmount();
+    api.inApp = true;
+    const { container } = render(FeaturesSection);
+    const groups = [...container.querySelectorAll('.feature-group-title')].map((h) => h.textContent);
+    expect(groups.at(-1)).toBe('Layout');
+    expect(box(container, 'zoom_shell').closest('#features-app-shell')).not.toBeNull();
+    expect(box(container, 'zoom_shell').checked).toBe(false);
+    await fireEvent.click(box(container, 'zoom_shell'));
+    await settle();
+    expect(featureOn(customization.value, 'zoom_shell')).toBe(true);
+    expect(switchOn(api.saved.at(-1) as Customization, 'zoom_shell')).toBe(true);
   });
 
   describe('the review mode for new projects', () => {
