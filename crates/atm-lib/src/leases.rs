@@ -5,7 +5,7 @@ use atm_common::{
     Actor, BranchName, Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result,
     Task, TaskId, Vocabulary, WorktreePath,
 };
-use atm_db::working::{ChangeData, WorkLocation};
+use atm_db::working::WorkLocation;
 
 /// When a lease taken at `now` runs out: the project's lease length (positive, at most a year) later, to the second.
 #[must_use]
@@ -24,7 +24,11 @@ fn task_at<'a>(record: &'a mut ProjectRecord, task_id: &TaskId) -> Option<&'a mu
         .find(|t| t.id() == Some(task_id))
 }
 
-pub(crate) fn expire(work: &mut ChangeData, vocab: &Vocabulary, now: Instant) -> Vec<Claim> {
+pub(crate) fn expire(
+    work: &mut crate::changes::local_work::LocalWork,
+    vocab: &Vocabulary,
+    now: Instant,
+) -> Vec<Claim> {
     let here = work.here().clone();
     drop_overtaken_claims(&work.record, &mut work.coordination, &here, vocab);
     drop_expired_claims(&mut work.record, &mut work.coordination, vocab, now)

@@ -1,6 +1,7 @@
 mod conversation;
 mod decide;
 mod follow_ups;
+pub(crate) mod local_work;
 mod next;
 mod note;
 mod records;
@@ -27,6 +28,7 @@ use atm_common::{
 use atm_db::working::ChangeData;
 
 use follow_ups::{archive_hint_once, newly_ready, stranded};
+use local_work::LocalWork;
 
 use crate::leases::{expire, overtaken};
 use crate::project::Project;
@@ -102,10 +104,6 @@ fn snapshot(record: &ProjectRecord, task_id: &TaskId) -> (Vec<Task>, Option<usiz
     (tasks, at)
 }
 
-fn archived_tasks(work: &mut ChangeData) -> Result<Vec<Task>> {
-    Ok(work.archive()?.tasks().to_vec())
-}
-
 /// One status command on a task, as the project's actor, into `status` when the kind it goes to has several
 /// (`--status`).
 ///
@@ -164,14 +162,15 @@ pub(crate) fn change_holding<T>(
     )
 }
 
-pub(crate) fn change_named<T>(
+pub(crate) fn decide_named<T>(
     project: &mut Project,
     named: &[TaskId],
-    rule: impl FnMut(&mut ChangeData) -> Result<T>,
+    rule: impl FnMut(&mut LocalWork) -> Result<T>,
 ) -> Result<T> {
-    change_scoped(
-        project,
-        |project| scope::TaskScope::read(project, named, &project.local_record().read()),
+    project.decide_with_local(
+        |project| {
+            Ok(scope::TaskScope::read(project, named, &project.local_record().read())?.into_read())
+        },
         rule,
     )
 }
@@ -229,15 +228,17 @@ pub(crate) fn move_task_status(
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
     let mut named = vec![task_id.clone()];
     named.extend(change.duplicate_of().cloned());
-    let (outcome, deferred) = retried(|| {
-        let reading = phase("status: the tasks it reads");
-        let scope = scope::TaskScope::read(project, &named, &project.local_record().read())?;
-        drop(reading);
-        let hints = scope.is_whole() && crate::archive::keeps_an_archive(project).is_ok();
-        project.write_changes(|coordination| {
-            let mut work = scope.change_data(std::mem::take(coordination));
-            let ruled = status_rules(
-                &mut work,
+    let hints = std::cell::Cell::new(false);
+    let outcome = project.decide_with_local(
+        |p| {
+            let _reading = phase("status: the tasks it reads");
+            let scope = scope::TaskScope::read(p, &named, &p.local_record().read())?;
+            hints.set(scope.is_whole() && crate::archive::keeps_an_archive(p).is_ok());
+            Ok(scope.into_read())
+        },
+        |work| {
+            status_rules(
+                work,
                 &StatusAsk {
                     change,
                     task_id,
@@ -245,22 +246,12 @@ pub(crate) fn move_task_status(
                     actor: actor.as_ref(),
                     person: person.as_ref(),
                     now,
-                    hints,
+                    hints: hints.get(),
                 },
                 &foreign,
-            );
-            *coordination = std::mem::take(&mut work.coordination);
-            let (outcome, touched) = ruled?;
-            let _writing = phase("status: the change set");
-            Ok((
-                scope.changes(&work.record, &touched),
-                (outcome, work.take_deferred()),
-            ))
-        })
-    })?;
-    if let Some(error) = deferred {
-        return Err(error);
-    }
+            )
+        },
+    )?;
     outcome.ok_or_else(|| Error::failed(format!("no change to {task_id}")))
 }
 
@@ -276,10 +267,10 @@ struct StatusAsk<'a> {
 
 #[allow(clippy::too_many_lines, reason = "one change, one step per rule")]
 fn status_rules(
-    work: &mut ChangeData,
+    work: &mut LocalWork,
     ask: &StatusAsk,
     foreign: &dyn Fn(&ForeignReference) -> Option<atm_common::rules::ForeignDependency>,
-) -> Result<(Option<StatusChange>, Vec<TaskId>)> {
+) -> Result<Option<StatusChange>> {
     let StatusAsk {
         change,
         task_id,
@@ -295,20 +286,13 @@ fn status_rules(
     {
         let reading = phase("status: vocabulary and archive");
         let vocab = Vocabulary::of_record(&work.record)?;
-        let archive = archived_tasks(work)?;
+        let archive = work.archived().to_vec();
         drop(reading);
         let archived_of = |id: &TaskId| Ok(last_archived(&archive, id));
         let in_archive = |id: &TaskId| -> Result<bool> { Ok(archived_of(id)?.is_some()) };
         let expiring = phase("status: expire claims, apply resolutions");
         let expired = expire(work, &vocab, now);
-        let mut touched: Vec<TaskId> = expired.iter().filter_map(|c| c.task().cloned()).collect();
-        touched.extend(worktrees::apply_resolutions(
-            work,
-            &vocab,
-            &archived_of,
-            foreign,
-            now,
-        ));
+        worktrees::apply_resolutions(work, &vocab, &archived_of, foreign, now);
         drop(expiring);
         let here = work.here().clone();
         let snapshotting = phase("status: snapshot the tasks");
@@ -322,9 +306,8 @@ fn status_rules(
             && let Some(theirs) = overtaken(&work.record, &vocab, task_id, agent)
         {
             work.defer(theirs);
-            return Ok((None, touched));
+            return Ok(None);
         }
-        touched.push(task_id.clone());
         if let Some(dup) = change.duplicate_of()
             && !tasks.iter().any(|t| t.id() == Some(dup))
             && !in_archive(dup)?
@@ -424,19 +407,16 @@ fn status_rules(
         let view = view_task(&all[at], false, &all_refs, &lookup, foreign, &vocab)?;
         let claim = work.coordination.claim(task_id);
         let task = atm_common::keys::with_key(work.record.info(), &task);
-        Ok((
-            Some(StatusChange {
-                task,
-                previous,
-                claim,
-                unblocked,
-                hint,
-                stranded,
-                expired,
-                view: Some(view),
-            }),
-            touched,
-        ))
+        Ok(Some(StatusChange {
+            task,
+            previous,
+            claim,
+            unblocked,
+            hint,
+            stranded,
+            expired,
+            view: Some(view),
+        }))
     }
 }
 

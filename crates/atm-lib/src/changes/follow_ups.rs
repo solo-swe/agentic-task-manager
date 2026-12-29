@@ -1,8 +1,8 @@
+use super::local_work::LocalWork;
 use atm_common::archive::{ArchiveHint, archive_hint};
 use atm_common::quote::quoted;
 use atm_common::rules::{ArchivedTask, ForeignDependency, unfinished_dependencies};
 use atm_common::{ForeignReference, Instant, Kind, Result, Task, TaskId, Vocabulary};
-use atm_db::working::ChangeData;
 
 pub(super) fn newly_ready(
     vocab: &Vocabulary,
@@ -38,7 +38,7 @@ pub(super) fn stranded(vocab: &Vocabulary, task: &Task, task_id: &TaskId) -> Opt
 }
 
 pub(super) fn archive_hint_once(
-    work: &mut ChangeData,
+    work: &mut LocalWork,
     vocab: &Vocabulary,
     now: Instant,
 ) -> Option<ArchiveHint> {

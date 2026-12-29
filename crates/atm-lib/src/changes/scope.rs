@@ -138,6 +138,10 @@ impl TaskScope {
         self.whole
     }
 
+    pub(crate) fn into_read(self) -> (ProjectRecord, Vec<Task>) {
+        (self.record, self.archive.tasks().to_vec())
+    }
+
     pub(crate) fn change_data(&self, coordination: CoordinationRecord) -> ChangeData {
         let archive = self.archive.clone();
         let mut work = ChangeData::new(
@@ -148,16 +152,6 @@ impl TaskScope {
         );
         work.coordination = coordination;
         work
-    }
-
-    pub(crate) fn changes(&self, after: &ProjectRecord, touched: &[TaskId]) -> ChangeSet {
-        let mut changes = ChangeSet::default();
-        for id in touched {
-            if let (Some(before), Some(now)) = (self.record.task(id), after.task(id)) {
-                changes.update(before.clone(), now.clone());
-            }
-        }
-        changes
     }
 
     pub(crate) fn changes_of(&self, work: &ChangeData) -> ChangeSet {

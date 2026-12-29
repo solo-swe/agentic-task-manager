@@ -98,27 +98,16 @@ fn every_task_holds_them_all_and_says_so() {
 }
 
 #[test]
-fn the_change_set_holds_the_touched_tasks_that_changed_each_from_its_value_in_the_scope() {
-    let p = by_name(&json!([
-        task("T-1", "todo"),
-        task("T-2", "todo"),
-        task("T-3", "todo")
-    ]));
-    let scope = TaskScope::every_task(&p).unwrap();
-    let mut work = scope.change_data(CoordinationRecord::default());
-    let at = work
-        .record
+fn what_a_scope_read_is_its_record_and_the_archived_tasks() {
+    let p = by_name(&json!([task("T-1", "todo"), task("T-2", "todo")]));
+    let (record, archived) = TaskScope::every_task(&p).unwrap().into_read();
+    let ids: Vec<String> = record
         .tasks()
         .iter()
-        .position(|t| t.id() == Some(&tid("T-1")))
-        .unwrap();
-    work.tasks()[at].set_name("renamed");
-    let changes = scope.changes(&work.record, &[tid("T-1"), tid("T-2"), tid("T-7")]);
-    let updates = changes.updates();
-    assert_eq!(updates.len(), 1);
-    assert_eq!(updates[0].id(), Some(&tid("T-1")));
-    assert_eq!(json!(updates[0].before)["name"], "T-1");
-    assert_eq!(json!(updates[0].after)["name"], "renamed");
+        .filter_map(|t| t.id().map(ToString::to_string))
+        .collect();
+    assert_eq!(ids, ["T-1", "T-2"]);
+    assert_eq!(archived.len(), 0);
 }
 
 fn removals(changes: &atm_db::ChangeSet) -> Vec<(String, atm_db::TaskPlace, bool)> {

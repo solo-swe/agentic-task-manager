@@ -1,12 +1,11 @@
+use super::local_work::LocalWork;
+use super::snapshot;
+use crate::state::{Command, SkipResolution, StatusCommand, change_status};
 use atm_common::coordination::{Resolution, WaitingEntry};
 use atm_common::rules::{ArchivedTask, ForeignDependency};
 use atm_common::{
     CoordinationRecord, ForeignReference, Instant, Kind, Task, TaskId, Vocabulary, WorktreePath,
 };
-use atm_db::working::ChangeData;
-
-use super::snapshot;
-use crate::state::{Command, SkipResolution, StatusCommand, change_status};
 
 fn remote_kinds(command: Command) -> Option<&'static [Kind]> {
     match command {
@@ -46,7 +45,7 @@ fn decided(command: Command, record: &Resolution) -> Option<StatusCommand> {
 }
 
 pub(super) fn apply_resolutions(
-    work: &mut ChangeData,
+    work: &mut LocalWork,
     vocab: &Vocabulary,
     archived: &ArchivedTask,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,

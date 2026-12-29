@@ -46,7 +46,7 @@ pub(super) fn link(
         return Ok(());
     }
     let entry = CodeReviewLink::new(&header.id, &header.reference);
-    crate::changes::change_named(project, ids, |work| {
+    crate::changes::decide_named(project, ids, |work| {
         for task in work.tasks().iter_mut() {
             if !task.id().is_some_and(|id| ids.contains(id)) {
                 continue;

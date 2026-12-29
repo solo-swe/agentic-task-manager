@@ -487,6 +487,32 @@ impl Project {
         })
     }
 
+    pub(crate) fn decide_with_local<T>(
+        &mut self,
+        mut read: impl FnMut(&Self) -> Result<(atm_common::ProjectRecord, Vec<atm_common::Task>)>,
+        mut rule: impl FnMut(&mut crate::changes::local_work::LocalWork) -> Result<T>,
+    ) -> Result<T> {
+        let (out, deferred) = crate::changes::retried(|| {
+            let (held, archived) = read(self)?;
+            let local = Arc::clone(&self.parts.local);
+            let mut kept = local.hold()?;
+            let mut work = crate::changes::local_work::LocalWork::new(
+                held.clone(),
+                std::mem::take(&mut kept.record),
+                self.here(),
+                self.store().stored_size().working,
+                archived,
+            );
+            let out = rule(&mut work)?;
+            let writes = crate::changes::record_writes(&held, &work.record, self.collection)?;
+            self.write_records(&writes, &[])?;
+            kept.record = std::mem::take(&mut work.coordination);
+            local.write(kept)?;
+            Ok((out, work.take_deferred()))
+        })?;
+        deferred.map_or(Ok(out), Err)
+    }
+
     pub(crate) fn settings_with_every_task(&self) -> Result<atm_common::ProjectRecord> {
         self.settings_with(self.data().tasks(&atm_db::Query::new())?)
     }

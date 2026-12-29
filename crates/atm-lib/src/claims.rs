@@ -5,9 +5,9 @@ use atm_common::{
     Actor, Claim, CoordinationRecord, Error, Instant, Kind, ProjectRecord, Result, Task, TaskId,
     Vocabulary,
 };
-use atm_db::working::ChangeData;
 use atm_db::{Field, FieldValue, Query};
 
+use crate::changes::local_work::LocalWork;
 use crate::leases::{check_holder, expire, lease_until, overtaken, own_lease_expired};
 use crate::project::Project;
 
@@ -54,7 +54,7 @@ pub fn renew_lease(project: &mut Project, id: &TaskId, expire: bool) -> Result<C
     let agent = agent.as_ref();
     let now = project.now();
     let named = [id.clone()];
-    let outcome = crate::changes::change_named(project, &named, |work: &mut ChangeData| {
+    let outcome = crate::changes::decide_named(project, &named, |work: &mut LocalWork| {
         if !expire {
             if !work
                 .coordination
@@ -122,7 +122,7 @@ pub(crate) fn beat_due(
 }
 
 fn beat(
-    work: &mut ChangeData,
+    work: &mut LocalWork,
     beating: &[TaskId],
     agent: Option<&Actor>,
     now: Instant,
@@ -155,14 +155,14 @@ pub fn renew_due_claims(project: &mut Project) -> Result<Vec<Claim>> {
     if beating.is_empty() && due(&project.local_record().read(), agent, now).is_empty() {
         return Ok(Vec::new());
     }
-    let rule = |work: &mut ChangeData| {
+    let rule = |work: &mut LocalWork| {
         beat(work, &beating, agent, now, HeartbeatSource::Command);
         Ok(due(&work.coordination, agent, now)
             .into_iter()
             .filter_map(|task| renew(&mut work.coordination, &task, &work.record, now))
             .collect())
     };
-    crate::changes::change_named(project, &beating, rule)
+    crate::changes::decide_named(project, &beating, rule)
 }
 
 pub(crate) fn active_tasks(project: &Project) -> Result<Vec<Task>> {
@@ -191,7 +191,7 @@ pub struct LiveClaims {
 /// A store error.
 pub fn expire_claims(project: &mut Project) -> Result<LiveClaims> {
     let now = project.now();
-    crate::changes::change_named(project, &[], |work: &mut ChangeData| {
+    crate::changes::decide_named(project, &[], |work: &mut LocalWork| {
         let vocab = Vocabulary::of_record(&work.record)?;
         let expired = expire(work, &vocab, now);
         let mut live = work.coordination.claims();

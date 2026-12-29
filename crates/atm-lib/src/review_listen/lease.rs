@@ -87,7 +87,7 @@ impl<'a> ListeningHeartbeat<'a> {
             .filter_map(|t| t.id().cloned())
             .collect();
         if !due.is_empty() {
-            let _ = crate::changes::change_named(&mut now_open, &due, |work| {
+            let _ = crate::changes::decide_named(&mut now_open, &due, |work| {
                 for task in work.record.tasks_mut() {
                     if task.id().is_some_and(|id| due.contains(id)) && due_now(task) {
                         task.beat(Heartbeat::new(now, from));

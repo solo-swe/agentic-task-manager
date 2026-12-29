@@ -1,17 +1,16 @@
-use atm_common::rules::ForeignDependency;
-use atm_common::{
-    Actor, Claim, Error, ForeignReference, Instant, Person, Result, Task, TaskId, Vocabulary,
-};
-use atm_db::working::ChangeData;
-
+use super::local_work::LocalWork;
 use super::records::record_start;
 use super::scope::TaskScope;
 use super::worktrees::apply_resolutions;
-use super::{archived_tasks, last_archived, record_person};
+use super::{last_archived, record_person};
 use crate::leases::expire;
 use crate::loop_rules::{Selection, next_task};
 use crate::project::Project;
 use crate::state::{Command, StatusCommand, change_status};
+use atm_common::rules::ForeignDependency;
+use atm_common::{
+    Actor, Claim, Error, ForeignReference, Instant, Person, Result, Task, TaskId, Vocabulary,
+};
 
 /// What `atm loop next` found: the task (after its start, with `--claim`), its new claim, why there is none, and the
 /// claims that expired on the way.
@@ -47,12 +46,11 @@ pub fn next_task_for(
         .flatten();
     let runtime = project.shared_runtime();
     let foreign = |other: &ForeignReference| crate::foreign::status(&*runtime, other);
-    let next = super::retried(|| {
-        let scope = TaskScope::every_task(project)?;
-        project.write_changes(|coordination| {
-            let mut work = scope.change_data(std::mem::take(coordination));
-            let chosen = choose(
-                &mut work,
+    let next = project.decide_with_local(
+        |p| Ok(TaskScope::every_task(p)?.into_read()),
+        |work| {
+            choose(
+                work,
                 sel,
                 with_user,
                 claim,
@@ -63,12 +61,9 @@ pub fn next_task_for(
                     now,
                 },
                 &foreign,
-            );
-            *coordination = std::mem::take(&mut work.coordination);
-            let (next, touched) = chosen?;
-            Ok((scope.changes(&work.record, &touched), next))
-        })
-    })?;
+            )
+        },
+    )?;
     if let Some(task) = next.claim.as_ref().and_then(Claim::task) {
         crate::reviews::take_reviews(project, task)?;
     }
@@ -82,22 +77,21 @@ struct Asker<'a> {
 }
 
 fn choose(
-    work: &mut ChangeData,
+    work: &mut LocalWork,
     sel: &Selection,
     with_user: bool,
     claim: bool,
     status: Option<&str>,
     asker: &Asker,
     foreign: &dyn Fn(&ForeignReference) -> Option<ForeignDependency>,
-) -> Result<(NextTask, Vec<TaskId>)> {
+) -> Result<NextTask> {
     let Asker { actor, person, now } = *asker;
     let agent = actor;
     let vocab = Vocabulary::of_record(&work.record)?;
-    let archive = archived_tasks(work)?;
+    let archive = work.archived().to_vec();
     let in_archive = |id: &TaskId| Ok(last_archived(&archive, id));
     let expired = expire(work, &vocab, now);
-    let mut touched: Vec<TaskId> = expired.iter().filter_map(|c| c.task().cloned()).collect();
-    touched.extend(apply_resolutions(work, &vocab, &in_archive, foreign, now));
+    apply_resolutions(work, &vocab, &in_archive, foreign, now);
     let tasks = work.record.tasks().to_vec();
     let refs: Vec<&Task> = tasks.iter().collect();
     let here = work.here().clone();
@@ -150,17 +144,13 @@ fn choose(
             agent,
             now,
         ));
-        touched.push(task_id);
     }
-    Ok((
-        NextTask {
-            task: task.map(|t| atm_common::keys::with_key(work.record.info(), &t)),
-            claim: new,
-            reason,
-            expired,
-        },
-        touched,
-    ))
+    Ok(NextTask {
+        task: task.map(|t| atm_common::keys::with_key(work.record.info(), &t)),
+        claim: new,
+        reason,
+        expired,
+    })
 }
 
 #[cfg(test)]
