@@ -17,6 +17,8 @@ const NEW_TAB = 'new';
 const WORKSPACES = 'workspaces';
 const SETTINGS = 'settings';
 const HELP = 'help';
+/** All projects' level in the zoom shell (docs/zoom-shell-design.md §2): its views as tiles */
+const ALL_LEVEL = 'all';
 /** The Settings page's sections (docs/settings-page-design.md §3), in the order its list has them */
 export const SETTINGS_SECTIONS = [
   'look',
@@ -45,6 +47,7 @@ const PATH_KEYS = [
   WORKSPACES,
   SETTINGS,
   HELP,
+  ALL_LEVEL,
 ];
 const REVIEWS = 'reviews';
 const TASKS = 'tasks';
@@ -119,6 +122,8 @@ export function addressParams(address: string): URLSearchParams {
       params.set(SETTINGS, segments.length === 2 && id !== 'look' ? id : '');
     } else if (segments.length === 1 && first === HELP) {
       params.set(HELP, '');
+    } else if (segments.length === 1 && first === ALL_LEVEL) {
+      params.set(ALL_LEVEL, '');
     }
   }
   for (const [key, value] of new URLSearchParams(query)) {
@@ -167,6 +172,8 @@ export function formatAddress(params: URLSearchParams): string {
     path = `${prefix}/${SETTINGS}` + (isSettingsSection(section) && section !== 'look' ? `/${section}` : '');
   } else if (params.has(HELP)) {
     path = `${prefix}/${HELP}`;
+  } else if (params.has(ALL_LEVEL)) {
+    path = `${prefix}/${ALL_LEVEL}`;
   }
   const parts = [...params]
     .filter(
@@ -179,6 +186,7 @@ export function formatAddress(params: URLSearchParams): string {
           key === WORKSPACES ||
           key === SETTINGS ||
           key === HELP ||
+          key === ALL_LEVEL ||
           (key === 'view' && pathView) ||
           key === 'review' ||
           key === 'section' ||
@@ -325,6 +333,11 @@ export function namesHelp(address: string): boolean {
 /** The topic the Help page `address` shows (`?topic=`), if it names one */
 export function helpTopicOf(address: string): string | null {
   return addressParams(address).get('topic') || null;
+}
+
+/** Whether `address` is All projects' level (`/all`, ATM-1391) */
+export function namesAllLevel(address: string): boolean {
+  return addressParams(address).has(ALL_LEVEL);
 }
 
 /** Whether `address` is the app's new tab (`/new`) */
