@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { placeOf } from '../../address';
   import { crumbsOf } from '../../crumbs';
+  import { knownDocumentTitle } from '../../known-documents.svelte';
   import { navigate } from '../../navigation';
   import { projectOf, withProject } from '../../routes';
   import { dashboard } from '../../state.svelte';
@@ -15,10 +17,17 @@
       ? withView(withProject(shown, route.id), dashboard.tab)
       : shown;
   });
+  const documentTitle = $derived.by(() => {
+    const place = placeOf(address);
+    return place.level === 'item' && place.item.kind === 'document'
+      ? knownDocumentTitle(place.project, place.item.path)
+      : null;
+  });
   const crumbs = $derived(
     crumbsOf(address, {
       workspaces: dashboard.workspaces,
       projects: dashboard.projects.map((p) => ({ id: p.id, name: dashboard.nameOf(p.id) ?? p.name })),
+      documentTitle,
     }),
   );
 

@@ -1,5 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { learnDocuments } from '../../src/lib/known-documents.svelte';
 import CrumbBar from '../../src/lib/shell/zoom/CrumbBar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
@@ -42,6 +44,19 @@ describe('CrumbBar (ATM-1392)', () => {
     await fireEvent.click(container.querySelector('#crumb-bar a[data-level="view"]')!);
     expect(navigate).toHaveBeenCalledWith('/projects/fixture/reviews');
     expect(container.querySelector('#crumb-bar .crumb.current')).toHaveTextContent('CR-7');
+  });
+
+  it('a document’s page (ATM-1410): its file’s name until its title is known, then its title', async () => {
+    dashboard.address = '/projects/fixture/documents/docs/crumb-test.md';
+    const { container } = render(CrumbBar);
+    expect(container.querySelector('#crumb-bar .crumb.current')).toHaveTextContent('crumb-test.md');
+    learnDocuments('fixture', [{ path: 'docs/crumb-test.md', title: 'The crumb design' }]);
+    await tick();
+    expect(container.querySelector('#crumb-bar .crumb.current')).toHaveTextContent('The crumb design');
+    learnDocuments('elsewhere', [{ path: 'docs/other.md', title: 'Another project’s' }]);
+    dashboard.address = '/projects/fixture/documents/docs/other.md';
+    await tick();
+    expect(container.querySelector('#crumb-bar .crumb.current')).toHaveTextContent('other.md');
   });
 
   it('the landing page showing the one project: its crumbs, as its own address would have them', () => {

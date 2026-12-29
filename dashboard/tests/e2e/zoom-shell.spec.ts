@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { addressOf, ALL_FEATURES, EVERYTHING, expect, test, type TasksServer } from './helpers';
+import { addressOf, ALL_FEATURES, EVERYTHING, expect, projectDocument, test, type TasksServer } from './helpers';
 
 const ZOOM = {
   ...EVERYTHING,
@@ -78,6 +78,10 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Code Reviews', 'CR-2']);
     await crumb(page, 'view').click();
     await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/reviews`);
+
+    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nOne part.\n'));
+    await page.goto(`/projects/${id}/documents/docs/design.md`);
+    await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Documents', 'The design']);
   });
 
   test('no project: the mark alone and Add your first project', async ({ page, tasksServer }) => {
