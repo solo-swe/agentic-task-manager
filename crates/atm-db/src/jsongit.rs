@@ -29,6 +29,7 @@ use serde_json::Value;
 use crate::git::Git;
 use crate::interface::{Problems, StorageReport, Store, StoredSize};
 use crate::subscription::{OnChange, Subscription};
+#[cfg(test)]
 use crate::working::ChangeData;
 use files::read_json;
 use paths::Paths;
@@ -183,23 +184,11 @@ impl Store for JsonGitStore {
         Ok(entry_dao::JsonGitEntryDao::new(&self.files))
     }
 
-    fn archive_record(&self) -> Result<ProjectRecord> {
-        task_files::merged_archive(&self.files.paths)
-    }
-
     fn stored_size(&self) -> StoredSize {
         StoredSize {
             working: atm_common::ByteCount::of_file(&self.files.paths.tasks),
             archive: atm_common::ByteCount::of_file(&self.files.paths.archive()),
         }
-    }
-
-    fn write_changes(
-        &mut self,
-        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
-    ) -> Result<()> {
-        self.files
-            .apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
     }
 
     fn exists(&self) -> bool {
@@ -281,6 +270,21 @@ impl JsonGitStore {
         folders.dedup();
         folders.retain(|f| f.is_dir());
         folders
+    }
+}
+
+#[cfg(test)]
+impl crate::test_support::ChangeSetStore for JsonGitStore {
+    fn write_changes(
+        &mut self,
+        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
+    ) -> Result<()> {
+        self.files
+            .apply(&mut |work: &mut ChangeData| changes()?.apply_to_data(work))
+    }
+
+    fn archive_record(&self) -> Result<ProjectRecord> {
+        task_files::merged_archive(&self.files.paths)
     }
 }
 

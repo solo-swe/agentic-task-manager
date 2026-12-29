@@ -87,8 +87,8 @@ pub mod work;
 pub mod workspaces;
 pub mod worktrees;
 
-/// What a write changes (ADR-021), as [`Project::write_task_changes`] takes it.
-pub use atm_db::ChangeSet;
+/// Where a task is kept, working or archived, as a [`changes::RecordWrite`] names it.
+pub use atm_db::TaskPlace;
 /// Being told of changes (a workspace's, a project's): the store's subscriptions, how it hears of them its own.
 pub use atm_db::subscription::{OnChange, Subscription};
 pub use config::AtmConfig;

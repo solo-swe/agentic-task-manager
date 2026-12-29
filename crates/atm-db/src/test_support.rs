@@ -121,7 +121,13 @@ pub(crate) fn held_record<S: Store>(store: &S) -> ProjectRecord {
         .with_tasks(held_tasks(store))
 }
 
-pub(crate) fn change<S: Store>(
+pub(crate) trait ChangeSetStore: Store {
+    fn write_changes(&mut self, changes: &mut dyn FnMut() -> Result<ChangeSet>) -> Result<()>;
+
+    fn archive_record(&self) -> Result<ProjectRecord>;
+}
+
+pub(crate) fn change<S: ChangeSetStore>(
     store: &mut S,
     change: &mut dyn FnMut(&mut ChangeData) -> Result<()>,
 ) -> Result<()> {
@@ -136,8 +142,93 @@ pub(crate) fn change<S: Store>(
     );
     change(&mut work)?;
     let deferred = work.take_deferred();
-    store.write_changes(&mut || Ok(ChangeSet::of_work(&record, &archive, &work)))?;
+    store.write_changes(&mut || Ok(change_set_of(&record, &archive, &work)))?;
     deferred.map_or(Ok(()), Err)
+}
+
+fn first_copies(record: &ProjectRecord) -> Vec<&Task> {
+    let mut seen = std::collections::HashSet::new();
+    record
+        .tasks()
+        .iter()
+        .filter(|t| t.id().is_some_and(|id| seen.insert(id)))
+        .collect()
+}
+
+fn departures(
+    from_before: &ProjectRecord,
+    from_after: &ProjectRecord,
+    other_before: &ProjectRecord,
+    other_after: &ProjectRecord,
+) -> Vec<(Task, Option<Task>)> {
+    let mut leaving: Vec<(usize, Task, Option<Task>)> = first_copies(from_before)
+        .into_iter()
+        .filter_map(|before| {
+            let id = before.id()?;
+            if from_after.task(id).is_some() {
+                return None;
+            }
+            let moved = other_after
+                .tasks()
+                .iter()
+                .position(|t| t.id() == Some(id))
+                .filter(|_| other_before.task(id).is_none());
+            let into = moved.map(|at| other_after.tasks()[at].clone());
+            Some((moved.unwrap_or(usize::MAX), before.clone(), into))
+        })
+        .collect();
+    leaving.sort_by_key(|(at, _, _)| *at);
+    leaving
+        .into_iter()
+        .map(|(_, before, into)| (before, into))
+        .collect()
+}
+
+fn change_set_of(record: &ProjectRecord, archive: &ProjectRecord, work: &ChangeData) -> ChangeSet {
+    use crate::TaskPlace::{Archive, Working};
+    let after = &work.record;
+    let mut changes = ChangeSet::default();
+    for before in first_copies(record) {
+        if let Some(changed) = before.id().and_then(|id| after.task(id)) {
+            changes.update(before.clone(), changed.clone());
+        }
+    }
+    let archive_after = work.changed_archive();
+    let came_back = |id: &TaskId| {
+        archive.task(id).is_some() && archive_after.is_some_and(|a| a.task(id).is_none())
+    };
+    for made in first_copies(after) {
+        if let Some(id) = made.id()
+            && record.task(id).is_none()
+            && !came_back(id)
+        {
+            let mut made = made.clone();
+            if after.collection() != atm_common::Collection::Tasks {
+                made.set_collection(after.collection());
+            }
+            changes.create(made);
+        }
+    }
+    if after.collection() == atm_common::Collection::Tasks {
+        changes.change_settings(record, after);
+    }
+    let no_archive = archive.with_tasks(Vec::new());
+    let archive_now = archive_after.unwrap_or(&no_archive);
+    for (before, moved) in departures(record, after, archive, archive_now) {
+        changes.remove(Working, before, moved);
+    }
+    let Some(archive_after) = archive_after else {
+        return changes;
+    };
+    for before in first_copies(archive) {
+        if let Some(changed) = before.id().and_then(|id| archive_after.task(id)) {
+            changes.update_archived(before.clone(), changed.clone());
+        }
+    }
+    for (before, moved) in departures(archive, archive_after, record, after) {
+        changes.remove(Archive, before, moved);
+    }
+    changes
 }
 
 pub(crate) fn outside_git() -> Git {

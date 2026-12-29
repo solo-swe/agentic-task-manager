@@ -11,7 +11,8 @@ use crate::memory::MemoryStoreOpening;
 use crate::record_query::{Change, Direction, Field, FieldValue, Page, Query};
 use crate::task_store::TaskStore;
 use crate::test_support::{
-    archived_of, archived_task_of, change, held_settings, held_tasks, outside_git, working_task,
+    ChangeSetStore, archived_of, archived_task_of, change, held_settings, held_tasks, outside_git,
+    working_task,
 };
 use crate::{JsonGitStore, MemoryStore, SharedMemoryStore};
 use atm_common::test_dir::TestDir;
@@ -469,7 +470,7 @@ fn it_reads_the_tasks_the_archive_and_the_settings_it_holds(store: &mut impl Sto
     assert_eq!(names, [Some("Contract")]);
 }
 
-fn a_change_is_kept_and_read_back(store: &mut impl Store) {
+fn a_change_is_kept_and_read_back(store: &mut impl ChangeSetStore) {
     change(store, &mut |work| {
         work.tasks().push(task("T-3"));
         Ok(())
@@ -479,7 +480,7 @@ fn a_change_is_kept_and_read_back(store: &mut impl Store) {
     assert!(working_task(&*store, &tid("T-3")).unwrap().is_some());
 }
 
-fn a_failed_change_keeps_nothing(store: &mut impl Store) {
+fn a_failed_change_keeps_nothing(store: &mut impl ChangeSetStore) {
     let before = store.cursor().unwrap();
     let error = change(store, &mut |work| {
         work.tasks().push(task("T-3"));
@@ -491,7 +492,7 @@ fn a_failed_change_keeps_nothing(store: &mut impl Store) {
     assert_eq!(store.cursor().unwrap(), before, "nothing written");
 }
 
-fn a_deferred_error_comes_after_the_write(store: &mut impl Store) {
+fn a_deferred_error_comes_after_the_write(store: &mut impl ChangeSetStore) {
     let error = change(store, &mut |work| {
         work.tasks().push(task("T-3"));
         work.defer(Error::failed("later"));
@@ -502,14 +503,14 @@ fn a_deferred_error_comes_after_the_write(store: &mut impl Store) {
     assert_eq!(listed(store), ["T-1", "T-2", "T-3"]);
 }
 
-fn a_change_that_changes_nothing_moves_no_part(store: &mut impl Store) {
+fn a_change_that_changes_nothing_moves_no_part(store: &mut impl ChangeSetStore) {
     let before = store.cursor().unwrap();
     change(store, &mut |_| Ok(())).unwrap();
     assert_eq!(store.cursor().unwrap(), before);
     assert_eq!(listed(store), ["T-1", "T-2"]);
 }
 
-fn each_parts_revision_moves_with_its_own_writes_only(store: &mut impl Store) {
+fn each_parts_revision_moves_with_its_own_writes_only(store: &mut impl ChangeSetStore) {
     let first = store.cursor().unwrap();
     change(store, &mut |work| {
         work.coordination.set_claim(&tid("T-2"), &Claim::default());
@@ -529,7 +530,7 @@ fn each_parts_revision_moves_with_its_own_writes_only(store: &mut impl Store) {
     assert_ne!(store.cursor().unwrap(), first, "a task moves it");
 }
 
-fn a_task_moved_into_the_archive_is_read_there(store: &mut impl Store) {
+fn a_task_moved_into_the_archive_is_read_there(store: &mut impl ChangeSetStore) {
     let before = store.cursor().unwrap();
     change(store, &mut |work| {
         let done = work.tasks().remove(0);

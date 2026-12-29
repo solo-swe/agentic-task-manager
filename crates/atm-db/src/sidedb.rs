@@ -545,28 +545,8 @@ impl<R: Repository> Store for SidedbStore<R> {
         crate::ReplicaSupport::Kept(self)
     }
 
-    fn archive_record(&self) -> Result<ProjectRecord> {
-        Ok(ProjectRecord::new())
-    }
-
     fn stored_size(&self) -> StoredSize {
         StoredSize::default()
-    }
-
-    fn write_changes(
-        &mut self,
-        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
-    ) -> Result<()> {
-        in_one_batch(self.data()?, |db| {
-            let set = {
-                let _t = phase("sidedb changes: the rule's change set");
-                changes()?
-            };
-            if set.touches_archive() {
-                return Err(Error::failed(NO_ARCHIVE));
-            }
-            updates::write(db, &set)
-        })
     }
 
     fn exists(&self) -> bool {
@@ -659,6 +639,26 @@ impl<R: Repository> Store for SidedbStore<R> {
             settle_keys_followed,
         )?;
         feed::subscribe(db, syncer, start, on_change, "atm-sidedb-feed")
+    }
+}
+
+#[cfg(test)]
+impl<R: Repository> crate::test_support::ChangeSetStore for SidedbStore<R> {
+    fn write_changes(
+        &mut self,
+        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
+    ) -> Result<()> {
+        in_one_batch(self.data()?, |db| {
+            let set = changes()?;
+            if set.touches_archive() {
+                return Err(Error::failed(NO_ARCHIVE));
+            }
+            updates::write(db, &set)
+        })
+    }
+
+    fn archive_record(&self) -> Result<ProjectRecord> {
+        Ok(ProjectRecord::new())
     }
 }
 

@@ -228,25 +228,6 @@ fn a_removal_deletes_a_task_or_moves_it_into_the_other_place_archive_first() {
         Some(&record(&[task("T-2", "done")]))
     );
     assert!(held.archive_first());
-    let mut stamped = ChangeSet::default();
-    stamped.change_archive_settings(numbered(1, &[]), numbered(2, &[]));
-    assert!(stamped.touches_archive());
-    let mut archive_held = data(&[], &[task("T-9", "done")]);
-    stamped.apply_to_data(&mut archive_held).unwrap_err();
-    let mut archive_held = crate::working::ChangeData::new(
-        record(&[]),
-        crate::working::WorkLocation {
-            worktree: None,
-            branch: None,
-        },
-        atm_common::ByteCount::default(),
-        Box::new(|| Ok(numbered(1, &[task("T-9", "done")]))),
-    );
-    stamped.apply_to_data(&mut archive_held).unwrap();
-    assert_eq!(
-        archive_held.changed_archive(),
-        Some(&numbered(2, &[task("T-9", "done")]))
-    );
     let mut delete_only = ChangeSet::default();
     delete_only.remove(Working, task("T-1", "todo"), None);
     assert!(!delete_only.touches_archive());

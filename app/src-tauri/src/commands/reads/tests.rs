@@ -312,9 +312,9 @@ fn a_projects_tasks_are_atm_libs_for_the_filters_and_a_reload_nothing_until_they
     let before = atm_lib::test_reads::whole_record(&project);
     let mut after = before.clone();
     after.tasks_mut().pop();
-    project
-        .write_task_changes(|| Ok((atm_lib::ChangeSet::making(&before, &after), ())))
-        .expect("a change");
+    let writes =
+        atm_lib::changes::record_writes(&before, &after, Collection::Tasks).expect("the writes");
+    project.write_records(&writes, &[]).expect("a change");
     let changed = block_on(project_tasks(
         app.state(),
         default(),

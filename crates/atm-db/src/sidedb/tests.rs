@@ -9,6 +9,7 @@ use sidedb::{
 
 use super::*;
 use crate::Replica as _;
+use crate::test_support::ChangeSetStore;
 use crate::test_support::{
     change, held_record, held_settings, held_tasks, held_vocabulary, ready_of, sprint_kinds,
     tasks_of, told, working_task,

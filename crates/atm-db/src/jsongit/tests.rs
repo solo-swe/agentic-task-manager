@@ -7,7 +7,8 @@ use super::{JsonGitStore, paths};
 use crate::Store;
 use crate::interface::Problems;
 use crate::test_support::{
-    archived_of, archived_task_of, change, outside_git, tasks_of, working_task, working_task_of,
+    ChangeSetStore, archived_of, archived_task_of, change, outside_git, tasks_of, working_task,
+    working_task_of,
 };
 use atm_common::test_dir::TestDir;
 
@@ -593,27 +594,20 @@ fn a_task_moves_into_the_archive_and_back() {
 }
 
 #[test]
-fn a_change_set_moves_a_task_into_the_archive_with_its_settings_and_back() {
+fn a_change_set_moves_a_task_into_the_archive_and_back() {
     use crate::TaskPlace::{Archive, Working};
     let (_dir, mut store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}]}");
     let one = working_task(&store, &tid("T-1")).unwrap().unwrap().clone();
-    let kept = store.archive_record().unwrap();
-    assert_eq!(kept.tasks(), []);
-    let stamped: atm_common::ProjectRecord = serde_json::from_value(
-        json!({"meta": {"archived_at": "2026-05-01T00:00:00Z"}, "tasks": []}),
-    )
-    .unwrap();
+    assert_eq!(store.archive_record().unwrap().tasks(), []);
     store
         .write_changes(&mut || {
             let mut changes = crate::ChangeSet::default();
             changes.remove(Working, one.clone(), Some(one.clone()));
-            changes.change_archive_settings(kept.with_tasks(Vec::new()), stamped.clone());
             Ok(changes)
         })
         .unwrap();
     assert!(working_task(&store, &tid("T-1")).unwrap().is_none());
-    let archive = store.archive_record().unwrap();
-    assert_eq!(archive, stamped.with_tasks(vec![one.clone()]));
+    assert_eq!(store.archive_record().unwrap().tasks(), std::slice::from_ref(&one));
     store
         .write_changes(&mut || {
             let mut changes = crate::ChangeSet::default();

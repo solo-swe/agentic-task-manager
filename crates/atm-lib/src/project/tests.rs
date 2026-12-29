@@ -2,11 +2,12 @@ use std::sync::{Arc, Mutex};
 
 use atm_common::project_config::STORE_KEY;
 use atm_common::{Actor, Error, FakeEnvironment};
-use atm_db::{ChangeSet, MemoryStore};
+use atm_db::MemoryStore;
 use atm_vcs::Vcs;
 use serde_json::{Map, json};
 
 use super::Project;
+use crate::changes::{ClaimChange, RecordWrite};
 use crate::runtime::MemoryRuntime;
 use crate::schemes::MEMORY_SCHEME;
 
@@ -151,22 +152,26 @@ fn a_project_keeps_the_review_store_it_was_given() {
     assert!(Arc::ptr_eq(&project.review_store(), &reviews));
 }
 
-fn made(text: &str) -> ChangeSet {
-    let mut changes = ChangeSet::default();
-    changes.create(serde_json::from_value::<atm_common::Task>(json!({"id": text})).unwrap());
-    changes
+fn made(text: &str) -> RecordWrite {
+    made_as(text, "made")
+}
+
+fn made_as(text: &str, name: &str) -> RecordWrite {
+    RecordWrite::CreateTask(
+        atm_db::TaskPlace::Working,
+        Box::new(
+            serde_json::from_value::<atm_common::Task>(json!({"id": text, "name": name})).unwrap(),
+        ),
+    )
 }
 
 fn default_priority_set(project: &mut Project, priority: &str) {
-    let before = crate::test_reads::whole_record(project);
-    let mut after = json!(before);
-    after["meta"]["default_priority"] = json!(priority);
-    let after: atm_common::ProjectRecord = serde_json::from_value(after).unwrap();
     project
-        .write_task_changes(|| {
-            let mut changes = ChangeSet::default();
-            changes.change_settings(&before, &after);
-            Ok((changes, ()))
+        .change_settings(|settings| {
+            let mut stored = json!(settings);
+            stored["meta"]["default_priority"] = json!(priority);
+            *settings = serde_json::from_value(stored).unwrap();
+            Ok(())
         })
         .unwrap();
 }
@@ -183,7 +188,7 @@ fn its_vocabulary_is_read_once_until_it_writes_or_is_renewed() {
     reader.renewed().unwrap();
     assert_eq!(priority(&reader), "P1", "read again once renewed");
     default_priority_set(&mut writer, "P3");
-    reader.write_task_changes(|| Ok((made("T-1"), ()))).unwrap();
+    reader.write_records(&[made("T-1")], &[]).unwrap();
     assert_eq!(priority(&reader), "P3", "read again after a write");
     let inbox = reader
         .collection_data(atm_common::Collection::Inbox)
@@ -196,39 +201,20 @@ fn its_vocabulary_is_read_once_until_it_writes_or_is_renewed() {
 }
 
 #[test]
-fn a_change_set_written_gives_back_its_value_and_a_failed_one_writes_nothing() {
-    let mut project = bare();
-    let added = project.write_task_changes(|| Ok((made("T-1"), 7))).unwrap();
-    assert_eq!(added, 7);
-    let id = |text: &str| atm_common::TaskId::parse(text).unwrap();
-    assert!(project.data().task(&id("T-1")).unwrap().is_some());
-    let refused = project.write_task_changes(|| -> atm_common::Result<(ChangeSet, ())> {
-        Err(Error::Invalid("no".into()))
-    });
-    assert_eq!(refused, Err(Error::Invalid("no".into())));
-    assert!(project.data().task(&id("T-2")).unwrap().is_none());
-}
-
-#[test]
-fn a_change_set_writes_the_local_record_with_the_tasks_or_neither() {
+fn the_records_are_written_then_the_claims_and_a_refused_write_writes_no_claim() {
     let mut project = bare();
     let id = |text: &str| atm_common::TaskId::parse(text).unwrap();
     let before = project.stamp();
+    let claim = |text: &str| ClaimChange::Set(id(text), atm_common::Claim::default());
     project
-        .write_changes(|coordination| {
-            coordination.set_claim(&id("T-1"), &atm_common::Claim::default());
-            Ok((made("T-1"), ()))
-        })
+        .write_records(&[made("T-1")], &[claim("T-1")])
         .unwrap();
     assert!(project.local_record().read().claim(&id("T-1")).is_some());
     assert!(project.data().task(&id("T-1")).unwrap().is_some());
     let claimed = project.stamp();
     assert_ne!(claimed.claims, before.claims, "a claim moves the claims");
-    let refused = project.write_changes(|coordination| -> atm_common::Result<(ChangeSet, ())> {
-        coordination.set_claim(&id("T-2"), &atm_common::Claim::default());
-        Err(Error::Invalid("no".into()))
-    });
-    assert_eq!(refused, Err(Error::Invalid("no".into())));
+    let refused = project.write_records(&[made_as("T-1", "another")], &[claim("T-2")]);
+    assert!(matches!(refused, Err(Error::Conflict(_))), "{refused:?}");
     assert!(project.local_record().read().claim(&id("T-2")).is_none());
     assert_eq!(project.stamp(), claimed, "nothing written");
 }
@@ -266,9 +252,7 @@ fn its_stamp_is_its_stores_cursor_its_branch_and_each_working_copys_own_writes()
             ("/wt/a".to_owned(), Some(atm_common::Revision::counted(0)))
         ]
     );
-    project
-        .write_task_changes(|| Ok((made("T-1"), ())))
-        .unwrap();
+    project.write_records(&[made("T-1")], &[]).unwrap();
     assert_ne!(project.stamp().tasks, first.tasks, "a write moves the data");
 }
 
@@ -284,10 +268,10 @@ fn a_projects_subscription_is_told_of_its_local_records_changes() {
         .unwrap();
     let id = atm_common::TaskId::parse("T-1").unwrap();
     project
-        .write_changes(|coordination| {
-            coordination.set_claim(&id, &atm_common::Claim::default());
-            Ok((ChangeSet::default(), ()))
-        })
+        .write_records(
+            &[],
+            &[ClaimChange::Set(id.clone(), atm_common::Claim::default())],
+        )
         .unwrap();
     assert!(told.load(std::sync::atomic::Ordering::Relaxed) >= 1);
     drop(subscription);

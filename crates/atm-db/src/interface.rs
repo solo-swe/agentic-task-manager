@@ -9,7 +9,6 @@ use atm_common::{
     Sprint, SprintId, Task, TaskId,
 };
 
-use crate::change_set::ChangeSet;
 use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 use crate::subscription::{OnChange, Subscription};
 
@@ -51,25 +50,9 @@ pub trait Store {
     where
         Self: Sized;
 
-    /// The archive as it is kept, for a change that writes it: its own settings and the archived tasks. A store that
-    /// keeps none of its settings answers with no settings, and one that keeps no archive with no tasks.
-    ///
-    /// # Errors
-    /// When the archive exists but can't be read.
-    fn archive_record(&self) -> Result<ProjectRecord>;
-
     /// How much room the task data takes where this store keeps it: what the archive hint weighs and the reports
     /// show. Each store measures its own storage; one that keeps nothing measurable answers none.
     fn stored_size(&self) -> StoredSize;
-
-    /// Write the change set `changes` gives, run under the store's isolation (ADR-021): each update and removal only
-    /// while its task still holds the value it names; nothing when one doesn't, or `changes` fails. A store that reads
-    /// its data whole applies it to its record in one change; one that reads an item alone reads and writes only the
-    /// items it names.
-    ///
-    /// # Errors
-    /// `Conflict` when a task changed since it was read; the data can't be read or written; `changes` fails.
-    fn write_changes(&mut self, changes: &mut dyn FnMut() -> Result<ChangeSet>) -> Result<()>;
 
     /// Whether the project has task data yet.
     fn exists(&self) -> bool;

@@ -145,16 +145,15 @@ pub fn project_of(root: &Path, actor: &str, tasks: &Value, claims: &Value) -> Pr
 /// hours with no renewal leave it, and the next atm command applies the lapse (here `atm claim list`'s): the task back
 /// in to do, with its "lease expired" note.
 pub fn lapse(project: &mut Project, id: &str) {
-    project
-        .write_changes(|coordination| {
-            let mut stored = json!(coordination);
-            if stored["claims"].get(id).is_some() {
-                stored["claims"][id]["lease_expires_at"] = LAPSED.into();
-            }
-            *coordination = serde_json::from_value(stored).expect("a coordination record");
-            Ok((atm_lib::ChangeSet::default(), ()))
-        })
-        .unwrap();
+    let task = tid(id);
+    if let Some(held) = project.local_record().read().claim(&task) {
+        let mut stored = json!(held);
+        stored["lease_expires_at"] = LAPSED.into();
+        let lapsed = serde_json::from_value(stored).expect("a claim");
+        project
+            .write_records(&[], &[atm_lib::changes::ClaimChange::Set(task, lapsed)])
+            .unwrap();
+    }
     atm_lib::claims::expire_claims(project).unwrap();
 }
 
@@ -167,13 +166,12 @@ pub fn renumber(project: &mut Project, id: &str, to: u64) {
     stored["number"] = to.into();
     stored["aliases"] = json!([key]);
     let after: atm_common::Task = serde_json::from_value(stored).expect("a task");
-    project
-        .write_task_changes(|| {
-            let mut changes = atm_lib::ChangeSet::default();
-            changes.update(before.clone(), after.clone());
-            Ok((changes, ()))
-        })
-        .unwrap();
+    let update = atm_lib::changes::RecordWrite::UpdateTask(
+        atm_lib::TaskPlace::Working,
+        id,
+        atm_lib::changes::FieldChanges::between(&before, &after),
+    );
+    project.write_records(&[update], &[]).unwrap();
 }
 
 /// Task `id` gone from the project's task file, as another branch's merge or a hand edit can leave it.
@@ -197,9 +195,9 @@ pub fn drop_task(project: &mut Project, id: &str) {
             .cloned()
             .collect(),
     );
-    project
-        .write_task_changes(|| Ok((atm_lib::ChangeSet::making(&before, &after), ())))
-        .unwrap();
+    let writes =
+        atm_lib::changes::record_writes(&before, &after, atm_common::Collection::Tasks).unwrap();
+    project.write_records(&writes, &[]).unwrap();
 }
 
 pub fn claim(task: &str, agent: &str, until: &str) -> Value {

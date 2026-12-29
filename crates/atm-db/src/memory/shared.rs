@@ -105,27 +105,12 @@ impl Store for MemoryStoreOpening {
         Ok(MemoryEntryDao::new(self.shared.clone()))
     }
 
-    fn archive_record(&self) -> Result<ProjectRecord> {
-        Ok(ProjectRecord::of(
-            atm_common::Project::default(),
-            self.snapshot.archive.clone(),
-        ))
-    }
-
     fn capabilities(&self) -> crate::StoreCapabilities {
         self.snapshot.capabilities()
     }
 
     fn stored_size(&self) -> crate::interface::StoredSize {
         crate::interface::StoredSize::default()
-    }
-
-    fn write_changes(
-        &mut self,
-        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
-    ) -> Result<()> {
-        let shared = self.shared.clone();
-        shared.write(&mut self.snapshot, |data| data.write_changes(changes))
     }
 
     fn exists(&self) -> bool {
@@ -198,6 +183,24 @@ impl crate::Replica for MemoryStoreOpening {
 
     fn settle(&self, clash: &ClashId, _value: Option<&ClashValue>) -> Result<()> {
         self.shared.write_data(|data| data.settle(clash))
+    }
+}
+
+#[cfg(test)]
+impl crate::test_support::ChangeSetStore for MemoryStoreOpening {
+    fn write_changes(
+        &mut self,
+        changes: &mut dyn FnMut() -> Result<crate::ChangeSet>,
+    ) -> Result<()> {
+        let shared = self.shared.clone();
+        shared.write(&mut self.snapshot, |data| data.write_changes(changes))
+    }
+
+    fn archive_record(&self) -> Result<ProjectRecord> {
+        Ok(ProjectRecord::of(
+            atm_common::Project::default(),
+            self.snapshot.archive.clone(),
+        ))
     }
 }
 

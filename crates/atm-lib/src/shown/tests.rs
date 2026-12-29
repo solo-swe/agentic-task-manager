@@ -25,10 +25,13 @@ fn claim(atm: &MemoryRuntime, agent: &str, until: &str) {
     }))
     .expect("a claim");
     atm.open("p1")
-        .write_changes(|coordination| {
-            coordination.set_claim(&atm_common::TaskId::parse("T-1").unwrap(), &claim);
-            Ok((atm_db::ChangeSet::default(), ()))
-        })
+        .write_records(
+            &[],
+            &[crate::changes::ClaimChange::Set(
+                atm_common::TaskId::parse("T-1").unwrap(),
+                claim,
+            )],
+        )
         .unwrap();
 }
 
@@ -56,14 +59,15 @@ fn a_lease_renewed_tells_nothing_a_new_holder_or_a_task_changed_tells_once_each(
     shown();
     shown();
     assert_eq!(count.load(Ordering::SeqCst), 1);
+    let two = serde_json::from_value::<Task>(json!({"id": "T-2", "name": "Two"})).unwrap();
     atm.open("p1")
-        .write_task_changes(|| {
-            let mut changes = atm_db::ChangeSet::default();
-            changes.create(
-                serde_json::from_value::<Task>(json!({"id": "T-2", "name": "Two"})).unwrap(),
-            );
-            Ok((changes, ()))
-        })
+        .write_records(
+            &[crate::changes::RecordWrite::CreateTask(
+                atm_db::TaskPlace::Working,
+                Box::new(two),
+            )],
+            &[],
+        )
         .unwrap();
     shown();
     assert_eq!(count.load(Ordering::SeqCst), 2);

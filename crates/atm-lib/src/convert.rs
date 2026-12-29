@@ -6,11 +6,12 @@ use atm_common::project_config::{REVIEWS_KEY, STORE_KEY};
 use atm_common::sync_status::SyncOutcome;
 use atm_common::timings::phase;
 use atm_common::{Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Result, Task};
-use atm_db::{ArchiveSupport, ChangeSet, Query, Store, StoreRegistry, TaskPlace, TaskStore};
+use atm_db::{ArchiveSupport, Query, Store, StoreRegistry, TaskPlace, TaskStore};
 use atm_review::open::{DEFAULT_REVIEW_STORE, review_store_key, review_store_keys};
 use atm_review::store::UnreadableReview;
 use atm_review::{ReviewFilter, ReviewStore, RewriteRecording};
 
+use crate::changes::{RecordWrite, record_writes, write_records};
 use crate::project::Project;
 
 type SharedReviewStore = Arc<Mutex<dyn ReviewStore + Send>>;
@@ -160,21 +161,20 @@ pub fn carry_tasks(
     told: &mut dyn FnMut(ConversionProgress),
 ) -> Result<(usize, usize)> {
     if !target.store().exists() {
-        let store = target.store_mut();
-        store.create(&record.with_tasks(Vec::new()))?;
+        target.store_mut().create(&record.with_tasks(Vec::new()))?;
         let (inbox, tasks) = by_collection(record.tasks());
         for (part, items) in [
             (ConvertedPart::Tasks, &tasks),
             (ConvertedPart::InboxItems, &inbox),
         ] {
             in_batches(part, items, told, &mut |batch| {
-                store.write_changes(&mut || {
-                    let mut changes = ChangeSet::default();
-                    for task in batch {
-                        changes.create((*task).clone());
-                    }
-                    Ok(changes)
-                })
+                let made: Vec<RecordWrite> = batch
+                    .iter()
+                    .map(|task| {
+                        RecordWrite::CreateTask(TaskPlace::Working, Box::new((*task).clone()))
+                    })
+                    .collect();
+                write_records(target, &made)
             })?;
         }
         return Ok((tasks.len(), inbox.len()));
@@ -198,9 +198,7 @@ pub fn carry_tasks(
             total,
         });
     }
-    target
-        .store_mut()
-        .write_changes(&mut || Ok(ChangeSet::making(&held, &carried)))?;
+    write_records(target, &record_writes(&held, &carried, Collection::Tasks)?)?;
     for (part, total) in parts {
         told(ConversionProgress {
             part,

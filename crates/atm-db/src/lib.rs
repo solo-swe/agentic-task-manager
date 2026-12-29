@@ -8,7 +8,7 @@
 )]
 
 pub use atm_fs::git;
-pub mod change_set;
+pub(crate) mod change_set;
 pub mod collection_parts;
 pub mod customization_store;
 pub mod folder;
@@ -52,7 +52,8 @@ pub mod watch_store;
 pub mod working;
 pub mod workspace_store;
 
-pub use change_set::{ChangeSet, TaskPlace, TaskRemoval, TaskUpdate};
+pub(crate) use change_set::ChangeSet;
+pub use change_set::TaskPlace;
 pub use customization_store::{
     CustomizationStore, FileCustomizationStore, MemoryCustomizationStore,
 };

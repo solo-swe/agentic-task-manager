@@ -15,8 +15,7 @@ use atm_common::{
     ProjectConfig, Result,
 };
 use atm_db::{
-    ChangeSet, CopyStamp, LocalRecord, ReplicaSupport, Store, StoreRegistry, StoreStamp, StoreView,
-    TaskStore,
+    CopyStamp, LocalRecord, ReplicaSupport, Store, StoreRegistry, StoreStamp, StoreView, TaskStore,
 };
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
@@ -420,33 +419,6 @@ impl Project {
         Ok(Subscription::merged(vec![tasks, local]))
     }
 
-    /// Write the change set `rule` makes (ADR-021) with the local record, and give back what `rule` returned beside it.
-    /// `rule` runs under the store's isolation with the local record held, after the store's lock; the store writes
-    /// first, then the local record. Nothing is written when `rule` fails, or a task its change set updates changed
-    /// since it was read.
-    ///
-    /// # Errors
-    /// As the store's `write_changes` and the local record's: the locks, a task changed since (`Conflict`), `rule`'s
-    /// own error.
-    pub fn write_changes<T>(
-        &mut self,
-        mut rule: impl FnMut(&mut atm_common::CoordinationRecord) -> Result<(ChangeSet, T)>,
-    ) -> Result<T> {
-        let local = Arc::clone(&self.parts.local);
-        let mut out = None;
-        let mut held = None;
-        self.store_mut().write_changes(&mut || {
-            let mut record = local.hold()?;
-            let (changes, value) = rule(&mut record.record)?;
-            out = Some(value);
-            held = Some(record);
-            Ok(changes)
-        })?;
-        held.map_or(Ok(()), |record| local.write(record))?;
-        let skipped = "the task data wasn't changed: the store didn't run the change";
-        out.ok_or_else(|| Error::failed(skipped))
-    }
-
     /// Change the working task `id` alone: read by itself, changed by `rule`, and the fields `rule` changed written
     /// ([`Self::write_records`]); read and changed again when another write set one of them in between. None when there
     /// is no such working task.
@@ -586,25 +558,6 @@ impl Project {
             }
             Ok(out)
         })
-    }
-
-    /// Write the change set `rule` makes (ADR-021) to the task store alone, for a change that leaves the clone's local
-    /// record as it is, and give back what `rule` returned beside it.
-    ///
-    /// # Errors
-    /// As the store's `write_changes`: the lock, a task changed since (`Conflict`), `rule`'s own error.
-    pub fn write_task_changes<T>(
-        &mut self,
-        mut rule: impl FnMut() -> Result<(ChangeSet, T)>,
-    ) -> Result<T> {
-        let mut out = None;
-        self.store_mut().write_changes(&mut || {
-            let (changes, value) = rule()?;
-            out = Some(value);
-            Ok(changes)
-        })?;
-        let skipped = "the task data wasn't changed: the store didn't run the change";
-        out.ok_or_else(|| Error::failed(skipped))
     }
 
     /// Write what a decision decided: `writes` to its store in one batch ([`crate::changes::write_records`]), then

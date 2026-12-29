@@ -27,17 +27,17 @@ fn project() -> MemoryStore {
 }
 
 fn add_task(atm: &MemoryRuntime, project: &str, task: &str) {
+    let made =
+        serde_json::from_value::<Task>(json!({"id": task, "name": "added", "status": "todo"}))
+            .unwrap();
     atm.open(project)
-        .write_task_changes(|| {
-            let mut changes = atm_lib::ChangeSet::default();
-            changes.create(
-                serde_json::from_value::<Task>(
-                    json!({"id": task, "name": "added", "status": "todo"}),
-                )
-                .unwrap(),
-            );
-            Ok((changes, ()))
-        })
+        .write_records(
+            &[atm_lib::changes::RecordWrite::CreateTask(
+                atm_lib::TaskPlace::Working,
+                Box::new(made),
+            )],
+            &[],
+        )
         .unwrap();
 }
 
