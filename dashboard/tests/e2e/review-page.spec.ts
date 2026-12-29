@@ -328,6 +328,52 @@ test.describe('where a comment lands (§3.2)', () => {
     });
 });
 
+test.describe('selecting lines (ATM-1425)', { tag: '@webkit' }, () => {
+  const lineButton = (page: Page, n: number) =>
+    diffOf(page, 'src/app.rs')
+      .getByRole('button', { name: `Line ${n}`, exact: true })
+      .first();
+
+  async function whole(page: Page) {
+    await page.locator('#review-layout').click();
+    await page.locator('#review-layout-menu [data-layout="final"]').click();
+    if (await page.locator('#review-layout-menu').isVisible()) await page.keyboard.press('Escape');
+    await expect(diffOf(page, 'src/app.rs')).toHaveAttribute('data-mode', 'final');
+  }
+
+  async function drag(page: Page, from: number, to: number, scroll = 0) {
+    await lineButton(page, from).hover();
+    await page.mouse.down();
+    if (scroll) {
+      const before = (await lineButton(page, to).boundingBox())!.y;
+      await page.mouse.wheel(0, scroll);
+      await expect.poll(async () => Math.round(before - (await lineButton(page, to).boundingBox())!.y)).toBe(scroll);
+    }
+    const end = (await lineButton(page, to).boundingBox())!;
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 5 });
+    await page.mouse.up();
+  }
+
+  for (const [name, second] of [
+    ['above', [20, 23]],
+    ['below', [60, 63]],
+  ] as const)
+    test(`a second selection ${name} a scrolled one stays put and takes its comment`, async ({ page, tasksServer }) => {
+      const fake = new ReviewFake(page, tasksServer);
+      await fake.open('?file=src/app.rs');
+      await whole(page);
+      await drag(page, 40, 48, 120);
+      await expect(page.locator('.diff-composer-where')).toHaveText(/40.+48/);
+      await drag(page, second[0], second[1]);
+      await expect(page.locator('.diff-composer-where')).toHaveText(new RegExp(`${second[0]}.+${second[1]}`));
+      await box(page).fill('Second.');
+      await page.locator('.diff-composer .composer-now').click();
+      await expect
+        .poll(() => tasksServer.reviewChanges.at(-1))
+        .toMatchObject({ method: 'POST', path: '/CR-7/comments', body: { lines: [...second], body: 'Second.' } });
+    });
+});
+
 test.describe('your own actions (§3.4)', () => {
   test('a comment shows at once, before atm answers', async ({ page, tasksServer }) => {
     test.fail(true, 'ATM-982: a comment shows only once atm has answered and the page asked for the review again');

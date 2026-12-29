@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { ProjectDocument } from '$generated/api';
   import { textOf, type DocumentSource } from '../documents/source';
   import type { FileAnnotator } from './annotations';
@@ -259,11 +259,22 @@
     if (extend && p && p.block === block && p.side === s) {
       picked = { ...p, from: Math.min(p.from, row), to: Math.max(p.to, row) };
     } else {
+      const top = () => root?.querySelector(`[data-row="${block}-${row}"]`)?.getBoundingClientRect().top ?? 0;
+      const before = top();
       keepAsDraft();
       picked = { block, side: s, at: row, from: row, to: row };
+      void tick().then(() => (scrollerOf(root).scrollTop += top() - before));
     }
     dragging = true;
   }
+
+  const scrollerOf = (el?: Element | null): Element =>
+    !el?.parentElement
+      ? document.documentElement
+      : el.parentElement.scrollHeight > el.parentElement.clientHeight &&
+          /auto|scroll/.test(getComputedStyle(el.parentElement).overflowY)
+        ? el.parentElement
+        : scrollerOf(el.parentElement);
 
   function over(block: number, s: Side, row: number) {
     const p = picked;
