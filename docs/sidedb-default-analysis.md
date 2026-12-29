@@ -2,35 +2,45 @@
 
 Question 8 of [atm on sidedb](git-ref-store-design.md#6-open-questions-for-review), settled by Hakan on 2026-12-15:
 decide once the integration is done, with an analysis; with no issues found, new projects get sidedb
-(`store = sidedb`, `reviews = sidedb`). Written on 2026-12-27, atm 0.52.0 with sidedb 0.7.0.
+(`store = sidedb`, `reviews = sidedb`). Written on 2026-12-27, atm 0.52.0 with sidedb 0.7.0; updated on 2026-12-29,
+sidedb 0.8.0, after the sprint's store work (the DAOs, writes through the writer, the archive's own DAO).
 
 ## The answer
 
-**Not yet.** sidedb is faster where a person or an agent waits (a command about one task, a search), it removes
-what the task files cost every project (§6), its merges are covered case by case, and this repository and sidedb's
-own have run on it with nothing lost. But the analysis
-found issues, each now a task: one is fixed (ATM-1371), and the default waits for the others (§8).
+**Yes, with the switch checking the remote first (§7).** sidedb is faster where a person or an agent waits (a
+command about one task, a search), it removes what the task files cost every project (§6), its merges are covered
+case by case, and this repository and sidedb's own have run on it with nothing lost. Of the issues the analysis found
+(§8), those that were sidedb's are fixed: `atm doctor` on inbox items (ATM-1371), a remote refusing the data told
+apart from being offline (ATM-1372), the conversion's progress (ATM-1374). Two are open, both the same on either
+store, so neither is a reason to keep the task files the default: a tab's page answering only what changed
+(ATM-1354), and writes slower since they go through the writer (ATM-1402, found by this update).
 
 ## 1. Speed
 
-From [the benchmark](sidedb-benchmark.md) (ATM-1090, ATM-1301, ATM-1329), the whole `atm` process, at 10,000 tasks:
+From [the benchmark](sidedb-benchmark.md) (`cargo make bench-stores --sizes 10000`), the whole `atm` process, at
+10,000 tasks, on 2026-12-29 (two runs alike) and on 2026-12-25 before the sprint's store work:
 
-| | sidedb | Task files |
-|---|---|---|
-| Status change | 0.05 s | 0.65 s |
-| A task's details | 0.03 s | 0.22 s |
-| An edit | 0.03 s | 0.62 s |
-| A search | 0.04 s | 0.56 s |
-| Every task listed | 0.92 s | 0.51 s |
-| A change shared | 0.75 s | 0.81 s |
+| | sidedb | Task files | sidedb, 12-25 | Task files, 12-25 |
+|---|---|---|---|---|
+| Status change | 0.20 s | 1.16 s | 0.05 s | 0.65 s |
+| A task's details | 0.05 s | 0.34 s | 0.03 s | 0.22 s |
+| An edit | 0.11 s | 0.79 s | 0.03 s | 0.62 s |
+| A search | 0.05 s | 0.40 s | 0.04 s | 0.56 s |
+| Every task listed | 1.16 s | 0.49 s | 0.92 s | 0.51 s |
+| A change shared | 0.23 s | 0.99 s | 0.75 s | 0.81 s |
 
-- **One task and a search are sidedb's,** and its time hardly grows with the project: a status change takes
-  0.10 s at 50,000 tasks, against 3.24 s on the files.
-- **Reading every task is the files':** 0.92 s against 0.51 s at 10,000 tasks. The lean-commands target is 300 ms.
+- **One task and a search are sidedb's,** about six times faster than the files, and its time hardly grows with the
+  project: on 2026-12-25 a status change took 0.10 s at 50,000 tasks, against 3.24 s on the files.
+- **Writes got slower on both stores** since they go through the writer (read, decide, write): a status change four
+  times on sidedb, nearly twice on the files. Now ATM-1402.
+- **Sharing is now sidedb's:** 0.23 s against 0.99 s.
+- **Reading every task is the files':** 1.16 s against 0.49 s at 10,000 tasks. The lean-commands target is 300 ms.
 - **The dashboard, on this repository** (1,330 tasks, 555 reviews), was where it showed. The Timeline took 0.55 s
   and Agents about 1 s until ATM-1364 and ATM-1366 brought them to 16–18 ms and 10–16 ms. The first Timeline after
-  the service starts still takes about 350 ms, while the review store fills its copy of the items. A page's first
-  load is still several requests (ATM-1352, ATM-1354, open in this sprint).
+  the service starts still takes about 350 ms, while the review store fills its copy of the items. Each of the
+  Kanban, List, Graph and Progress tabs is now one request (ATM-1352): warm, 114–122 ms for the Kanban tab, whose
+  columns are read one after another, 68 ms for the List, about 20 ms for the Graph and Progress tabs. Asking only
+  what changed after is ATM-1354.
 
 ## 2. Merges
 
@@ -58,7 +68,7 @@ Converting there and back with nothing lost is checked on a copy of this reposit
 there and back" step (`tests/scripts/convert-repository.mjs`).
 
 Since then the rest of the sprint has run on it: its tasks started, reviewed and finished through atm, with
-`atm sync` after each. sidedb's own repository runs its tasks on sidedb too (Hakan, 2026-12-27), a second project
+`atm sync` after each, through 2026-12-29 and the rework of how the stores read and write. sidedb's own repository runs its tasks on sidedb too (Hakan, 2026-12-27), a second project
 with other people's habits and another history.
 
 What it found:
@@ -77,7 +87,10 @@ Hakan judged that dogfooding enough (2026-12-27).
 ## 4. Platforms
 
 - **Linux, macOS and Windows:** CI runs the Rust tests and the CLI suite, which covers the sidedb store, the sync
-  and the conversion, on all three. All pass.
+  and the conversion, on all three, and all passed. In CI's runs of 2026-12-28 and 2026-12-29 GitHub found no
+  macOS runner for the macOS build, and the tests on every platform waited for it, so none ran. Since 2026-12-29
+  each platform's tests wait for their own build only (ATM-1279); the sprint's last changes are yet to run on
+  macOS.
 - **The sync in the background:** the service's watch syncs on the store's interval, and a command syncs when one is
   due (A4, ATM-1082).
 - **Offline:** commands read and write the local store as usual; the change goes out at the next sync that works. A
@@ -88,12 +101,13 @@ Hakan judged that dogfooding enough (2026-12-27).
 
 ## 5. Hosts that refuse custom refs
 
-sidedb keeps its data on `refs/sidedb/db/atm`. A remote that refuses custom refs fails every push of it:
+sidedb keeps its data on a ref of its own. A remote that refuses custom refs fails every push of it:
 - the project works on each machine alone, and nothing is shared;
-- the dashboard's sync line says "Offline", as for no network, since `SyncState` has only Synced, Offline and
-  NeverSynced. The refusal is in the failure's message, but nothing says to move the project.
+- the sync status names the refusal apart from being offline, and the dashboard's sync line and `atm sync` say to
+  move the project to the task files (ATM-1372; before it, the line said "Offline", as for no network).
 
-`atm db init` doesn't try the remote first, so a new project would find out only at its first sync (§8, issue 2).
+`atm db init` doesn't try the remote first, so a new project would find out only at its first sync. The switch must
+do so (§7).
 What a project there should get is the task files (`store = json-git`), which travel on the branch.
 
 Nothing written meanwhile is lost: two clones that each started the store while the remote couldn't take it, each
@@ -121,23 +135,24 @@ What they lose:
 - **What covers it:** `atm task details`, `atm task history` and the dashboard read it, and sidedb's command line
   reads and queries it without atm. `atm db convert --to json-git` writes everything back as task files, with
   nothing lost.
-- **Space:** a sidedb clone takes about five times the task files' (101 MB against 18 MB at 10,000 tasks), but
-  most of it is the clone's local store, which is never pushed. What is shared is three times the files' (12.4 MB
+- **Space:** a sidedb clone takes about five times the task files' (100 MB against 18 MB at 10,000 tasks), but
+  most of it is the clone's local store, which is never pushed. What is shared is three times the files' (11.6 MB
   of git objects against 4.0 MB):
 
   | 10,000 tasks | Git objects (pushed) | Local store | Task folder | Clone |
   |---|---|---|---|---|
   | Task files | 4.0 MB | – | 14.3 MB (`tasks.json`) | 18.4 MB |
-  | sidedb | 12.4 MB | 88.9 MB | – | 101.3 MB |
+  | sidedb | 11.6 MB | 88.3 MB | – | 99.9 MB |
 
-  (`cargo make bench-stores --sizes 10000`, its last three columns.)
-- **A one-time conversion** for a large project: 13 s at 10,000 tasks, 65 s at 50,000. That is fine once it shows
-  its progress, which it doesn't yet (ATM-1374).
+  (`cargo make bench-stores --sizes 10000`, its last three columns, 2026-12-29.)
+- **A one-time conversion** for a large project: 17 s at 10,000 tasks (13 s on 2026-12-25), 65 s at 50,000 then. It
+  shows its progress as it goes (ATM-1374).
 
-## 7. The change, once the issues are settled
+## 7. The change
 
 - `atm db init` writes `store = sidedb` and `reviews = sidedb` into a new project's configuration, after checking the
-  remote takes the data ref (§8, issue 2); one that refuses it gets the task files, and is told why.
+  remote takes the data ref (§5); one that refuses it gets the task files, and is told why. A project without a
+  remote gets sidedb: it shares nothing either way until it has one.
 - **Not `DEFAULT_STORE`:** it is also what an existing project that names no store opens with (`stores::store_key`).
   Changing it would move every such project to sidedb without a conversion. Existing projects stay on what they use,
   and `atm db convert` moves them.
@@ -146,8 +161,11 @@ What they lose:
 
 1. **`atm doctor` checked inbox items against the tasks' vocabulary** on sidedb: each item was reported without a
    type, its status unknown. Fixed: it checks the tasks only (ATM-1371).
-2. **A remote that refuses the data ref** looks like being offline, and `atm db init` doesn't check for it. The sync
-   status must name a refusal apart from offline and say what to do (ATM-1372). With sidedb as the default, init
-   must try the remote first and fall back to the task files.
-3. **A page's first load:** ATM-1352 and ATM-1354, already in this sprint.
-4. **The conversion's progress:** `atm db convert` shows none (ATM-1374).
+2. **A remote that refuses the data ref** looked like being offline. Fixed: the sync status names a refusal apart
+   from offline and says what to do (ATM-1372). With sidedb as the default, init tries the remote first and falls
+   back to the task files (§7).
+3. **A page's first load** was several requests one after another. Each tab is now one request (ATM-1352); asking
+   only what changed after is open (ATM-1354), the same on either store.
+4. **The conversion's progress:** `atm db convert` showed none. Fixed (ATM-1374).
+5. **Writes slower since they go through the writer** (§1): a status change at 10,000 tasks from 0.05 s to 0.20 s
+   on sidedb, and from 0.65 s to 1.16 s on the files. Open (ATM-1402), the same on either store.

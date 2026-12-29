@@ -40,6 +40,17 @@ The table is from ATM-1329. It was measured after these changes:
   store answers them, and the tasks a command names, on their own. That took a search from 0.65 s to 0.04 s at
   10,000 tasks, and from 3.23 s to 0.15 s at 50,000.
 
+On 2026-12-29, sidedb 0.8.0, after the sprint's store work (the DAOs, the writes through the writer, the archive's
+own DAO), at 10,000 tasks only, two runs alike:
+
+| Tasks | Store | Convert | Status change | List | Search | One task | Edit | Share | Clone | Remote |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 10,000 | files | – | 1.16 s | 0.49 s | 0.40 s | 0.34 s | 0.79 s | 0.99 s | 18.4 MB | 4.0 MB |
+| 10,000 | sidedb | 17.05 s | 0.20 s | 1.16 s | 0.05 s | 0.05 s | 0.11 s | 0.23 s | 99.7 MB | 11.6 MB |
+
+Writes got slower on both stores (a status change four times on sidedb, nearly twice on the files), and sharing
+faster on sidedb: ATM-1402 looks into the writes. What follows is of the 2026-12-25 numbers.
+
 ## What they say
 
 - **A command about one task is sidedb's:** at 10,000 tasks:
