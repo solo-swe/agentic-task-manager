@@ -53,6 +53,8 @@ describe('a page’s place among the zoom shell’s levels (ATM-1391)', () => {
     ['/w/home/all', { level: 'project', workspace: 'home', scope: all }],
     ['/projects/atm/list', { level: 'view', workspace: 'default', scope: project('atm'), view: 'list' }],
     ['/w/home/board', { level: 'view', workspace: 'home', scope: all, view: 'board' }],
+    ['/all/projects', { level: 'view', workspace: 'default', scope: all, view: 'projects' }],
+    ['/w/home/all/projects', { level: 'view', workspace: 'home', scope: all, view: 'projects' }],
     [
       '/projects/atm/tasks/ATM-1',
       { level: 'item', workspace: 'default', project: 'atm', item: { kind: 'task', key: 'ATM-1' } },
@@ -78,6 +80,15 @@ describe('a page’s place among the zoom shell’s levels (ATM-1391)', () => {
     expect(placeOf('/projects/atm/reviews/CR-4/diffs?round=2')).toEqual(placeOf('/projects/atm/reviews/CR-4'));
     expect(placeOf('/settings/keys')).toEqual(placeOf('/settings'));
     expect(formatAddress(addressParams('/w/home/all?x=1'))).toBe('/w/home/all?x=1');
+  });
+
+  it('All projects’ Overview under its level (ATM-1409): kept through a query, the Overview’s page, a page path', () => {
+    expect(formatAddress(addressParams('/all/projects?sprint=active'))).toBe('/all/projects?sprint=active');
+    expect(addressParams('/all/projects').get('view')).toBe('projects');
+    expect(addressParams('/all/projects').has('overview')).toBe(true);
+    expect(isPagePath('/all/projects')).toBe(true);
+    expect(isPagePath('/w/home/all/projects/')).toBe(true);
+    expect(isPagePath('/all/board')).toBe(false);
   });
 });
 

@@ -53,6 +53,19 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(crumbs(page)).toHaveText(['atm', 'Minimal Project']);
   });
 
+  test('All projects’ Overview tile zooms in, to an address of its own (ATM-1409)', async ({ page, tasksServer }) => {
+    await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    await page.goto('/all');
+    await page.locator('#project-level .level-tile[data-view="projects"]').click();
+    await expect.poll(() => pathOf(page)).toBe('/all/projects');
+    await expect(crumbs(page)).toHaveText(['atm', 'All projects', 'Overview']);
+    await expect(page.locator('#workspace-level')).toHaveCount(0);
+    await expect(page.locator('#overview-panel .project-card[data-id="second"]')).toBeVisible();
+    await crumb(page, 'project').click();
+    await expect.poll(() => pathOf(page)).toBe('/all');
+  });
+
   test('a task’s and a review’s page: the item’s crumb, the view’s the way back', async ({ page, tasksServer }) => {
     await inTheApp(tasksServer);
     const id = tasksServer.projectId;

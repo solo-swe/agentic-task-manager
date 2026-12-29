@@ -61,9 +61,9 @@ describe('a level’s tiles', () => {
     expect(views).toContain('kanban');
   });
 
-  it('All projects’: its tabs, in a workspace’s addresses', () => {
+  it('All projects’: its tabs, in a workspace’s addresses, the Overview’s its own under the level (ATM-1409)', () => {
     const tiles = levelTiles('home', { kind: 'all' }, everything(), [A, B]);
-    expect(tiles[0]).toMatchObject({ view: 'projects', address: '/w/home/projects', line: '50% done' });
+    expect(tiles[0]).toMatchObject({ view: 'projects', address: '/w/home/all/projects', line: '50% done' });
     expect(tiles.find((t) => t.view === 'board')?.address).toBe('/w/home/board');
   });
 });

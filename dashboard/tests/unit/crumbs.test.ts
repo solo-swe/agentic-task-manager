@@ -106,6 +106,10 @@ describe('the crumbs of an address', () => {
       ['project', 'All projects', '/w/home/all'],
       ['view', 'Code Reviews', '/w/home/reviews'],
     ]);
+    expect(shown('/all/projects', MANY).slice(1)).toEqual([
+      ['project', 'All projects', '/all'],
+      ['view', 'Overview', '/all/projects'],
+    ]);
   });
 
   it.each([
@@ -158,6 +162,7 @@ describe('one level up', () => {
     ['an item: its view', '/projects/atm/reviews/CR-41', ONE, '/projects/atm/reviews'],
     ['a view: its project’s level', '/projects/atm/list', ONE, '/projects/atm'],
     ['an All projects view: All projects’ level', '/board', ONE, '/all'],
+    ['All projects’ Overview: All projects’ level', '/all/projects', ONE, '/all'],
     ['a project’s level, one workspace: the workspace’s page', '/projects/atm', ONE, '/projects'],
     ['All projects’ level: the workspace’s page', '/w/home/all', WORKSPACES, '/w/home/projects'],
     ['the workspace’s page, several workspaces: Workspaces', '/projects', WORKSPACES, '/workspaces'],

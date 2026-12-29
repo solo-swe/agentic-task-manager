@@ -102,6 +102,11 @@ const ROUTES: { [R in BaseRoute]: Route<R> } = {
     named: {},
     place: (_, workspace) => ({ level: 'project', workspace, scope: ALL }),
   },
+  '/all/projects': {
+    fixed: { overview: '', view: PROJECTS, [ALL_LEVEL]: '' },
+    named: {},
+    place: (_, workspace) => ({ level: 'view', workspace, scope: ALL, view: PROJECTS }),
+  },
   '/projects/[id]': {
     fixed: {},
     named: { project: 'id' },
@@ -323,13 +328,14 @@ export function formatAddress(params: URLSearchParams): string {
  * `…/<CR>/diffs` and `…/<CR>/comments`, ATM-697), `/projects/<id>/tasks/<key>` (a task's page, ATM-805),
  * `/projects/<id>/documents/<path>` (a document's page, ATM-806: its segments, never `.` or `..`), `/board`, `/list`,
  * `/progress`, `/agents`, `/timeline` (ATM-818), `/reviews` (ATM-575), `/new` (ATM-751), `/workspaces` (ATM-844),
- * `/settings` (and `/settings/<section>`, one of `SETTINGS_SECTIONS`) and `/help` (ATM-964), each also under `/w/<w>`
+ * `/settings` (and `/settings/<section>`, one of `SETTINGS_SECTIONS`), `/help` (ATM-964), `/all` and `/all/projects`
+ * (the zoom shell's All projects level and its Overview, ATM-1393, ATM-1409), each also under `/w/<w>`
  * (and `/w/<w>` itself). A remote project's `<id>` is `<id>@<machine>` (ATM-1040, docs/remote-projects-design.md §5.3),
  * its machine's ID as atm takes one: `@` nowhere else */
 export const PAGE_PATH = new RegExp(
   String.raw`^(?:\/w\/[^/]+)?(?:\/(?:projects(?:\/[^/@]+(?:@[A-Za-z0-9][A-Za-z0-9-]{0,31})?(?:\/[a-z]+|\/reviews\/[A-Za-z0-9.-]{1,64}(?:\/(?:diffs|comments))?|\/tasks\/[A-Za-z0-9.-]{1,64}|\/documents(?:\/(?!\.\.?(?:\/|$))[^/]+)+)?)?|board|list|progress|agents|timeline|reviews|new|workspaces|settings(?:\/(?:` +
     SETTINGS_SECTIONS.join('|') +
-    String.raw`))?|help|all)?\/?)?$`,
+    String.raw`))?|help|all(?:\/projects)?)?\/?)?$`,
 );
 
 /** The sidebar's items (docs/sidebar-overhaul-design.md §1, ATM-751): each page belongs to one */
@@ -712,6 +718,7 @@ export function placeAddress(place: Place): string {
         ? pathOf(place.workspace, '/all', {})
         : pathOf(place.workspace, '/projects/[id]', { id: place.scope.id });
     case 'view':
+      if (place.scope.kind === 'all' && place.view === PROJECTS) return pathOf(place.workspace, '/all/projects', {});
       return place.scope.kind === 'all'
         ? pathOf(place.workspace, '/[tab=overview]', { tab: place.view })
         : pathOf(place.workspace, '/projects/[id]/[tab=view]', { id: place.scope.id, tab: place.view });
