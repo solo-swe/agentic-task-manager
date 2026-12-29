@@ -33,6 +33,7 @@ describe('WorkspaceLevel (ATM-1394)', () => {
     dashboard.layout = 'tab';
     customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
     dashboard.workspace = 'default';
+    dashboard.projectsLoaded = true;
     dashboard.workspaces = [{ id: 'default', projects: 2, name: 'Solo SWE' }];
     dashboard.projects = [project('a', 'Alpha'), project('b', 'Beta')] as unknown as typeof dashboard.projects;
     api.members = [
@@ -43,6 +44,7 @@ describe('WorkspaceLevel (ATM-1394)', () => {
   afterEach(() => {
     customization.value = defaultCustomization();
     dashboard.projects = [];
+    dashboard.projectsLoaded = false;
     dashboard.workspaces = [{ id: 'default', projects: 0 }];
   });
 
@@ -73,6 +75,29 @@ describe('WorkspaceLevel (ATM-1394)', () => {
     expect(navigate).toHaveBeenLastCalledWith('/all');
     await fireEvent.click(grid.querySelector('.project-card[data-id="b"] .project-card-open')!);
     expect(navigate).toHaveBeenLastCalledWith('/projects/b');
+  });
+
+  describe('the first run (ATM-1396)', () => {
+    it('no project: Add your first project, what a project is, and the button that opens Add project', async () => {
+      dashboard.projects = [];
+      const { container } = render(WorkspaceLevel, { workspace: 'default' });
+      expect(container.querySelector('#workspace-level-first')).toHaveTextContent('Add your first project');
+      expect(container.querySelector('#workspace-level-grid')).toBeNull();
+      await fireEvent.click(container.querySelector('#workspace-level-first-add')!);
+      expect(container.querySelector('#workspace-level-first')).toBeNull();
+      await waitFor(() => expect(api.loadMembers).toHaveBeenCalled());
+    });
+
+    it('the first project added opens its Kanban at once; a second stays here', async () => {
+      dashboard.projects = [];
+      render(WorkspaceLevel, { workspace: 'default' });
+      dashboard.projects = [project('a', 'Alpha')] as unknown as typeof dashboard.projects;
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith('/projects/a/kanban'));
+      navigate.mockClear();
+      dashboard.projects = [project('a', 'Alpha'), project('b', 'Beta')] as unknown as typeof dashboard.projects;
+      await new Promise((r) => setTimeout(r));
+      expect(navigate).not.toHaveBeenCalled();
+    });
   });
 
   it('Edit workspace opens the editor in place, Done closes it; Add a project opens it on its Add project', async () => {

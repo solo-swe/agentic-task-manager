@@ -44,7 +44,8 @@
     const place = placeOf(addressOf(page.url));
     if (!dashboard.zoomShell) return null;
     if (place.level === 'project') return place;
-    return place.level === 'workspace' && dashboard.route.page === 'overview' ? place : null;
+    const routed = dashboard.route.page;
+    return place.level === 'workspace' && (routed === 'overview' || routed === 'none') ? place : null;
   });
   const sidePageTitle = $derived(dashboard.route.page === 'settings' ? 'Settings' : 'Help');
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);

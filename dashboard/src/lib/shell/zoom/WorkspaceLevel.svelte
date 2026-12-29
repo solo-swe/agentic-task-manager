@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { placeAddress } from '../../address';
   import { navigate } from '../../navigation';
   import ProjectCard from '../../overview/ProjectCard.svelte';
@@ -16,6 +17,16 @@
   const projects = $derived(orderProjects(dashboard.present));
   const allProjects = $derived(placeAddress({ level: 'project', workspace, scope: { kind: 'all' } }));
   let editing = $state<'edit' | 'add' | null>(null);
+
+  let none = untrack(() => dashboard.projectsLoaded && !projects.length);
+  $effect(() => {
+    if (!dashboard.projectsLoaded) return;
+    if (none && projects.length === 1) {
+      const scope = { kind: 'project', id: projects[0].id } as const;
+      untrack(() => navigate(placeAddress({ level: 'view', workspace, scope, view: 'kanban' })));
+    }
+    none = !projects.length;
+  });
 
   function follow(e: MouseEvent, href: string) {
     e.preventDefault();
@@ -43,6 +54,14 @@
   </header>
   {#if editing && entry}
     {#key entry.id}<WorkspaceEditor workspace={entry} adding={editing === 'add'} />{/key}
+  {:else if dashboard.projectsLoaded && !projects.length}
+    <div class="workspace-level-first" id="workspace-level-first">
+      <h3>Add your first project</h3>
+      <p>A project is a folder atm keeps tasks for: your agents work through them, and you see them here.</p>
+      <button class="workspace-level-button" id="workspace-level-first-add" onclick={() => (editing = 'add')}
+        ><Icon name="plus" size={14} /> Add a project</button
+      >
+    </div>
   {:else}
     <div class="workspace-level-grid" id="workspace-level-grid">
       <a
@@ -87,6 +106,20 @@
     display: inline-flex;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-4);
+  }
+  .workspace-level-first {
+    align-items: flex-start;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    max-width: 480px;
+  }
+  .workspace-level-first h3,
+  .workspace-level-first p {
+    margin: 0;
+  }
+  .workspace-level-first p {
+    color: var(--text-muted);
   }
   .workspace-level-grid {
     display: grid;
