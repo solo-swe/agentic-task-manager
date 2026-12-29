@@ -165,6 +165,29 @@ fn a_task_made_in_the_archive_is_stamped_counted_and_keeps_its_number_from_being
 }
 
 #[test]
+fn an_archived_copy_is_changed_or_removed_whichever_copy_of_the_task_it_is() {
+    use super::TaskPlace::Archive;
+    let copies = [task("T-1", "done"), task("T-1", "todo")];
+    let mut changed = ChangeSet::default();
+    changed.update_archived(task("T-1", "todo"), task("T-1", "skipped"));
+    let mut held = data(&[], &copies);
+    changed.apply_to_data(&mut held).unwrap();
+    assert_eq!(
+        held.changed_archive(),
+        Some(&record(&[task("T-1", "done"), task("T-1", "skipped")]))
+    );
+    let mut removed = ChangeSet::default();
+    removed.remove(Archive, task("T-1", "todo"), None);
+    let mut held = data(&[], &copies);
+    removed.apply_to_data(&mut held).unwrap();
+    assert_eq!(held.changed_archive(), Some(&record(&[])), "every copy");
+    let mut stale = ChangeSet::default();
+    stale.remove(Archive, task("T-1", "blocked"), None);
+    let refused = stale.apply_to_data(&mut data(&[], &copies)).unwrap_err();
+    assert!(matches!(refused, Error::Conflict(_)), "{refused}");
+}
+
+#[test]
 fn a_keyed_task_made_in_the_archive_raises_the_next_number_past_it() {
     let mut made = task("01a00000-0000-7000-8000-000000000009", "done");
     made.set_number(9);

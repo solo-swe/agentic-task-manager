@@ -6,13 +6,10 @@ pub use unarchive::{UnarchiveReport, unarchive_tasks};
 use std::collections::HashSet;
 
 use atm_common::archive::{ArchiveMode, archivable_by};
-use atm_common::keys::{keys_format, next_task_number};
 use atm_common::{Error, Instant, ProjectRecord, Result, SprintId, Task, TaskId, Vocabulary};
 use atm_db::ArchiveSupport;
-use atm_db::working::ChangeData;
 use serde::Serialize;
 
-use crate::edit::next_free_number;
 use crate::project::Project;
 use kept::kept_finished;
 
@@ -142,30 +139,6 @@ fn plan_archive(
     })
 }
 
-fn write_archive(
-    work: &mut ChangeData,
-    mut archive: ProjectRecord,
-    moving: Vec<Task>,
-    now: Instant,
-) -> Result<()> {
-    let ids: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
-    work.moving_into_archive();
-    if keys_format(work.record.info()) {
-        let next = next_task_number(&work.record, archive.tasks())?;
-        work.record.set_next_number(next);
-    } else {
-        let next = next_free_number(&work.record);
-        work.record.set_next_id(next);
-    }
-    archive.set_archived_at(now);
-    archive.tasks_mut().extend(moving);
-    let count = archive.tasks().len() as u64;
-    work.tasks().retain(|t| !ids.contains(&id_of(t)));
-    work.record.set_archived_count(count);
-    *work.archive()? = archive;
-    Ok(())
-}
-
 pub(crate) fn keeps_an_archive(project: &Project) -> Result<()> {
     match project.store().capabilities().archive {
         ArchiveSupport::Kept => Ok(()),
@@ -212,13 +185,18 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
             sizes: data.store().stored_size(),
         });
     }
-    let (moved, duplicates_dropped, kept) =
-        crate::changes::change_every_task(project, |work: &mut ChangeData| {
-            let record = work.record.clone();
-            let mut archive = work.archive()?.clone();
+    let (moved, duplicates_dropped, kept) = project.decide_with_archive(
+        |project| {
+            Ok((
+                project.settings_with_every_task()?,
+                project.data().archived_tasks()?,
+            ))
+        },
+        |record, archived| {
+            let mut archive = ProjectRecord::of(atm_common::Project::default(), archived.clone());
             let source = ArchiveSource {
                 settings: record.info(),
-                vocab: &Vocabulary::of_record(&record)?,
+                vocab: &Vocabulary::of_record(record)?,
                 tasks: record.tasks(),
             };
             let ArchivePlan {
@@ -227,11 +205,12 @@ pub fn archive_finished(project: &mut Project, request: &ArchiveRequest) -> Resu
                 kept,
             } = plan_archive(&source, &mut archive, request, before, now)?;
             let ids: Vec<Option<TaskId>> = moving.iter().map(id_of).collect();
-            if !moving.is_empty() || !dropped.is_empty() {
-                write_archive(work, archive, moving, now)?;
-            }
+            record.tasks_mut().retain(|t| !ids.contains(&id_of(t)));
+            *archived = archive.tasks().to_vec();
+            archived.extend(moving);
             Ok((ids, dropped, kept))
-        })?;
+        },
+    )?;
     Ok(ArchiveReport {
         moved,
         duplicates_dropped,

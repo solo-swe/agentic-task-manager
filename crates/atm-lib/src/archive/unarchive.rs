@@ -2,7 +2,6 @@ use std::collections::HashSet;
 
 use atm_common::archive::archivable_by;
 use atm_common::{Error, Result, Task, TaskId, Vocabulary};
-use atm_db::working::ChangeData;
 
 use super::{drop_duplicates, id_of};
 use crate::project::Project;
@@ -40,46 +39,49 @@ pub fn unarchive_tasks(project: &mut Project, ids: &[TaskId]) -> Result<Unarchiv
     let mut seen = HashSet::new();
     let ids: Vec<TaskId> = ids.iter().filter(|id| seen.insert(*id)).cloned().collect();
     let now = project.now();
-    let moves_back = crate::changes::change_every_task(project, |work: &mut ChangeData| {
-        let mut archive = work.archive()?.clone();
-        drop_duplicates(work.record.tasks(), &mut archive);
-        let found = |id: &TaskId| {
-            archive
+    let moves_back = project.decide_with_archive(
+        |project| {
+            Ok((
+                project.settings_with_every_task()?,
+                project.data().archived_tasks()?,
+            ))
+        },
+        |record, archived| {
+            let mut archive =
+                atm_common::ProjectRecord::of(atm_common::Project::default(), archived.clone());
+            drop_duplicates(record.tasks(), &mut archive);
+            let found = |id: &TaskId| {
+                archive
+                    .tasks()
+                    .iter()
+                    .rev()
+                    .find(|t| t.id() == Some(id))
+                    .cloned()
+            };
+            let missing: Vec<&TaskId> = ids.iter().filter(|i| found(i).is_none()).collect();
+            if !missing.is_empty() {
+                let live: Vec<Option<TaskId>> = record.tasks().iter().map(id_of).collect();
+                return Err(not_archived(&missing, &live));
+            }
+            let back: Vec<Task> = ids.iter().filter_map(found).collect();
+            record.tasks_mut().extend(back);
+            let vocab = Vocabulary::of_record(record)?;
+            let again: Vec<TaskId> =
+                archivable_by(record.info(), record.tasks(), &vocab, None, None, now)
+                    .into_iter()
+                    .filter_map(Task::id)
+                    .filter(|id| ids.contains(id))
+                    .cloned()
+                    .collect();
+            *archived = archive
                 .tasks()
                 .iter()
-                .rev()
-                .find(|t| t.id() == Some(id))
+                .filter(|t| !t.id().is_some_and(|id| ids.contains(id)))
                 .cloned()
-        };
-        let missing: Vec<&TaskId> = ids.iter().filter(|i| found(i).is_none()).collect();
-        if !missing.is_empty() {
-            let live: Vec<Option<TaskId>> = work.record.tasks().iter().map(id_of).collect();
-            return Err(not_archived(&missing, &live));
-        }
-        let back: Vec<Task> = ids.iter().filter_map(found).collect();
-        work.tasks().extend(back);
-        let vocab = Vocabulary::of_record(&work.record)?;
-        let again: Vec<TaskId> = archivable_by(
-            work.record.info(),
-            work.record.tasks(),
-            &vocab,
-            None,
-            None,
-            now,
-        )
-        .into_iter()
-        .filter_map(Task::id)
-        .filter(|id| ids.contains(id))
-        .cloned()
-        .collect();
-        archive
-            .tasks_mut()
-            .retain(|t| !t.id().is_some_and(|id| ids.contains(id)));
-        let left = archive.tasks().len() as u64;
-        work.record.set_archived_count(left);
-        *work.archive()? = archive;
-        Ok(again)
-    })?;
+                .collect();
+            Ok(again)
+        },
+    )?;
     Ok(UnarchiveReport {
         restored: ids,
         moves_back,

@@ -51,11 +51,6 @@ fn next_number(record: &ProjectRecord, prefix: &str) -> i64 {
     record.next_id().map_or(floor, |given| given.max(floor))
 }
 
-pub(crate) fn next_free_number(record: &ProjectRecord) -> i64 {
-    let (prefix, _) = id_format(record);
-    next_number(record, &prefix)
-}
-
 fn allocate_ids(record: &mut ProjectRecord, count: usize) -> Result<Vec<TaskId>> {
     let (prefix, width) = id_format(record);
     let first = next_number(record, &prefix);

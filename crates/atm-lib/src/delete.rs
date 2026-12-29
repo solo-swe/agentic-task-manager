@@ -4,7 +4,6 @@ use atm_common::ids::task_key;
 use atm_common::{
     Actor, Error, ForeignReference, Instant, Kind, Result, Task, TaskId, TaskReference, Vocabulary,
 };
-use atm_db::working::ChangeData;
 use atm_db::{Query, TaskPlace};
 use serde::Serialize;
 
@@ -78,22 +77,39 @@ pub fn delete_tasks(project: &mut Project, ids: &[TaskId], force: bool) -> Resul
     let foreign = foreign_dependents(project, &ids)?;
     let by = project.review_actor();
     let now = project.now();
-    crate::changes::change_every_task(project, |work: &mut ChangeData| {
-        let archive = work.archive()?.clone();
-        let live: Vec<Task> = work.tasks().clone();
-        let found = ProjectTasks {
-            live: &live,
-            archived: archive.tasks(),
-        };
-        let gone = refused_or_gone(work, &found, &ids, &foreign, force, now)?;
-        bury(work, &gone, &by, now)?;
-        Ok(DeletionReport {
-            deleted: gone
-                .iter()
-                .map(|(t, key, archived)| TaskRemoval::of(t, key, *archived))
-                .collect(),
-        })
-    })
+    let claims = std::cell::RefCell::new(atm_common::CoordinationRecord::default());
+    project.decide_with_archive(
+        |project| {
+            *claims.borrow_mut() = project.local_record().read();
+            Ok((
+                project.settings_with_every_task()?,
+                project.data().archived_tasks()?,
+            ))
+        },
+        |record, archived| {
+            let found = ProjectTasks {
+                live: record.tasks(),
+                archived: archived.as_slice(),
+            };
+            let snapshot = ProjectSnapshot {
+                record,
+                claims: &claims.borrow(),
+            };
+            let gone = refused_or_gone(&snapshot, &found, &ids, &foreign, force, now)?;
+            bury(record, archived, &gone, &by, now);
+            Ok(DeletionReport {
+                deleted: gone
+                    .iter()
+                    .map(|(t, key, archived)| TaskRemoval::of(t, key, *archived))
+                    .collect(),
+            })
+        },
+    )
+}
+
+struct ProjectSnapshot<'a> {
+    record: &'a atm_common::ProjectRecord,
+    claims: &'a atm_common::CoordinationRecord,
 }
 
 struct ProjectTasks<'a> {
@@ -140,7 +156,7 @@ fn foreign_dependents(project: &Project, ids: &[TaskId]) -> Result<Vec<(TaskId, 
 }
 
 fn refused_or_gone(
-    work: &ChangeData,
+    work: &ProjectSnapshot,
     found: &ProjectTasks,
     ids: &[TaskId],
     foreign: &[(TaskId, String)],
@@ -155,7 +171,7 @@ fn refused_or_gone(
     if !unknown.is_empty() {
         return Err(Error::NotFound(format!("no task {}", unknown.join(", "))));
     }
-    let vocabulary = Vocabulary::of_record(&work.record)?;
+    let vocabulary = Vocabulary::of_record(work.record)?;
     let mut refusals = Vec::new();
     let mut gone = Vec::new();
     for (id, (task, in_archive)) in ids.iter().filter_map(|id| Some((id, found.get(id)?))) {
@@ -163,7 +179,7 @@ fn refused_or_gone(
         if !in_archive && task.kind(&vocabulary) == Some(Kind::Active) {
             refusals.push(format!("{key} is in progress"));
         }
-        if let Some(claim) = work.coordination.claim(id)
+        if let Some(claim) = work.claims.claim(id)
             && let Some(agent) = claim.holder(now)
         {
             refusals.push(format!("{key} is claimed by {agent}"));
@@ -207,27 +223,19 @@ fn refused_or_gone(
 }
 
 fn bury(
-    work: &mut ChangeData,
+    record: &mut atm_common::ProjectRecord,
+    archived: &mut Vec<Task>,
     gone: &[(Task, String, bool)],
     by: &Actor,
     now: Instant,
-) -> Result<()> {
+) {
     let gone_ids: Vec<Option<&TaskId>> = gone.iter().map(|(t, _, _)| t.id()).collect();
     let without = |t: &Task| !gone_ids.contains(&t.id());
-    work.tasks().retain(without);
-    if gone.iter().any(|(_, _, archived)| *archived) {
-        work.archive()?.tasks_mut().retain(without);
-    }
-    let highest = gone.iter().filter_map(|(t, _, _)| t.number()).max();
-    if let Some(highest) = highest
-        && work.record.next_number().unwrap_or(0) <= highest
-    {
-        work.record.set_next_number(highest + 1);
-    }
+    record.tasks_mut().retain(without);
+    archived.retain(without);
     for (task, key, _) in gone {
-        work.record.bury(task.id(), key, now, by);
+        record.bury(task.id(), key, now, by);
     }
-    Ok(())
 }
 
 #[cfg(test)]

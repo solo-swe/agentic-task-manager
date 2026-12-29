@@ -491,6 +491,22 @@ impl Project {
         })
     }
 
+    pub(crate) fn decide_with_archive<T>(
+        &mut self,
+        mut read: impl FnMut(&Self) -> Result<(atm_common::ProjectRecord, Vec<atm_common::Task>)>,
+        mut rule: impl FnMut(&mut atm_common::ProjectRecord, &mut Vec<atm_common::Task>) -> Result<T>,
+    ) -> Result<T> {
+        crate::changes::retried(|| {
+            let (held, archived) = read(self)?;
+            let mut decided = held.clone();
+            let mut decided_archive = archived.clone();
+            let out = rule(&mut decided, &mut decided_archive)?;
+            let mut writes = crate::changes::record_writes(&held, &decided, self.collection)?;
+            writes.extend(crate::changes::archive_writes(&archived, &decided_archive)?);
+            self.write_decision(crate::changes::Decision::writing(out, writes))
+        })
+    }
+
     pub(crate) fn decide_with_local<T>(
         &mut self,
         mut read: impl FnMut(&Self) -> Result<(atm_common::ProjectRecord, Vec<atm_common::Task>)>,

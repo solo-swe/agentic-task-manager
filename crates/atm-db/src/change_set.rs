@@ -116,6 +116,29 @@ fn check(updates: &[TaskUpdate], record: &ProjectRecord) -> Result<()> {
     Ok(())
 }
 
+fn holds_copy(record: &ProjectRecord, before: &Task) -> bool {
+    record.tasks().iter().any(|held| held == before)
+}
+
+fn check_copies(updates: &[TaskUpdate], archive: &ProjectRecord) -> Result<()> {
+    match updates.iter().find(|u| !holds_copy(archive, &u.before)) {
+        Some(update) => Err(changed_since(update)),
+        None => Ok(()),
+    }
+}
+
+fn replace_copies(updates: &[TaskUpdate], archive: &mut ProjectRecord) {
+    for update in updates {
+        if let Some(task) = archive
+            .tasks_mut()
+            .iter_mut()
+            .find(|held| **held == update.before)
+        {
+            *task = update.after.clone();
+        }
+    }
+}
+
 fn replace(updates: &[TaskUpdate], record: &mut ProjectRecord) {
     for update in updates {
         if let Some(task) = record
@@ -349,7 +372,7 @@ impl ChangeSet {
         check(&self.updates, &data.record)?;
         let archived_before = if self.touches_archive() {
             let archive = data.archive()?;
-            check(&self.archived, archive)?;
+            check_copies(&self.archived, archive)?;
             if let Some(settings) = &self.archive_settings
                 && archive.with_tasks(Vec::new()) != settings.before
             {
@@ -371,10 +394,10 @@ impl ChangeSet {
         };
         for removal in &self.removals {
             let held = match removal.before.id() {
-                Some(id) => place(data, removal.from)?.task(id).cloned(),
-                None => None,
+                Some(_) => holds_copy(place(data, removal.from)?, &removal.before),
+                None => false,
             };
-            if held.as_ref() != Some(&removal.before) {
+            if !held {
                 return Err(gone_since(removal));
             }
             if let Some(moved) = &removal.into_other
@@ -386,7 +409,7 @@ impl ChangeSet {
         }
         replace(&self.updates, &mut data.record);
         if !self.archived.is_empty() {
-            replace(&self.archived, data.archive()?);
+            replace_copies(&self.archived, data.archive()?);
         }
         for removal in &self.removals {
             let id = removal.before.id();
@@ -434,17 +457,23 @@ impl ChangeSet {
         archived_before: Option<usize>,
     ) -> Result<()> {
         for collection in Collection::ALL {
-            let archived: Vec<Task> = self
-                .archived_creations
+            let of = |tasks: &mut dyn Iterator<Item = &Task>| -> Vec<Task> {
+                tasks
+                    .filter(|t| t.collection() == collection)
+                    .cloned()
+                    .collect()
+            };
+            let archived = of(&mut self.archived_creations.iter());
+            let removed = of(&mut self
+                .removals
                 .iter()
-                .filter(|t| t.collection() == collection)
-                .cloned()
-                .collect();
-            if archived.is_empty() {
+                .filter(|r| r.from == TaskPlace::Working)
+                .map(|r| &r.before));
+            if archived.is_empty() && removed.is_empty() {
                 continue;
             }
             let mut part = data.part(collection);
-            keep_counter_past(&mut part.record, &archived)?;
+            keep_counter_past(&mut part.record, &archived, &removed)?;
             data.absorb(part, collection)?;
         }
         if let Some(before) = archived_before {
@@ -529,12 +558,20 @@ fn keep_counter(record: &mut ProjectRecord, made: &[Task]) -> Result<()> {
     Ok(())
 }
 
-fn keep_counter_past(record: &mut ProjectRecord, archived: &[Task]) -> Result<()> {
+fn keep_counter_past(
+    record: &mut ProjectRecord,
+    archived: &[Task],
+    removed: &[Task],
+) -> Result<()> {
     if record.keys_format() {
-        let next = atm_common::keys::next_task_number(record, archived)?;
+        let gone: Vec<Task> = archived.iter().chain(removed).cloned().collect();
+        let next = atm_common::keys::next_task_number(record, &gone)?;
         if record.next_number() != Some(next) {
             record.set_next_number(next);
         }
+        return Ok(());
+    }
+    if archived.is_empty() {
         return Ok(());
     }
     let highest = record
