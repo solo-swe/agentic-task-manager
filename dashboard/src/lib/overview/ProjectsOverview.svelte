@@ -58,18 +58,18 @@
 
 <!-- On the board, the page doesn't scroll: the board takes the window's height and its columns scroll (T-265) -->
 <section class="projects-overview" class:on-board={tab === 'board'} id="projects-overview">
-  <!-- Every layout: one row (ATM-902) -->
-  <ViewTabs
-    views={tabs}
-    current={tab}
-    onselect={(next) => next !== tab && dashboard.selectOverviewTab(next)}
-    visiting={row.visiting}
-    onadd={keepTab}
-    visitingOff={row.visiting !== null && !featureOn(customization.value, tabFeature('all', row.visiting))}
-    idPrefix="overview-tab-"
-    panel={() => 'overview-panel'}
-    label="All projects"
-  />
+  <!-- Every layout: one row (ATM-902); none under the zoom shell (ATM-1395) -->
+  {#if !dashboard.zoomShell}<ViewTabs
+      views={tabs}
+      current={tab}
+      onselect={(next) => next !== tab && dashboard.selectOverviewTab(next)}
+      visiting={row.visiting}
+      onadd={keepTab}
+      visitingOff={row.visiting !== null && !featureOn(customization.value, tabFeature('all', row.visiting))}
+      idPrefix="overview-tab-"
+      panel={() => 'overview-panel'}
+      label="All projects"
+    />{/if}
   <div class="projects-toolbar">
     {#if onTasks}
       <!-- The search over every project's tasks is up in the title bar, where a project's is (ATM-737: Header) -->

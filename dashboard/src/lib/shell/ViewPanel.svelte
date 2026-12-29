@@ -63,23 +63,24 @@
 </script>
 
 <div class="graph-section" id="graph-section">
-  <!-- Every layout: one row, whatever the window (ATM-902) -->
-  <div class="view-header">
-    <ViewTabs
-      views={tabs}
-      current={view}
-      onselect={selectView}
-      {badges}
-      visiting={row.visiting}
-      onadd={keepTab}
-      visitingOff={row.visiting !== null && !featureOn(customization.value, tabFeature('project', row.visiting))}
-      {keys}
-      keysShown={heldHints.shown === 'tabs'}
-      idPrefix="tab-"
-      panel={(id) => `panel-${id}`}
-      label="Project"
-    />
-  </div>
+  <!-- Every layout: one row, whatever the window (ATM-902); none under the zoom shell, whose project level chooses the
+       view (ATM-1395) -->
+  {#if !dashboard.zoomShell}<div class="view-header">
+      <ViewTabs
+        views={tabs}
+        current={view}
+        onselect={selectView}
+        {badges}
+        visiting={row.visiting}
+        onadd={keepTab}
+        visitingOff={row.visiting !== null && !featureOn(customization.value, tabFeature('project', row.visiting))}
+        {keys}
+        keysShown={heldHints.shown === 'tabs'}
+        idPrefix="tab-"
+        panel={(id) => `panel-${id}`}
+        label="Project"
+      />
+    </div>{/if}
   <div class="view-panels">
     {#if view === 'kanban' || view === 'list' || view === 'graph'}<ScopeBar />{/if}
     <!-- Inactive panels stay mounted (hidden) so each view keeps its state, e.g. the graph's pan/zoom (FR-2.4) -->
