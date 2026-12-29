@@ -113,6 +113,29 @@ pub(super) fn one_file(lines: &[&str]) -> Option<FilePatch> {
     })
 }
 
+pub(super) fn line_counts(patch: &str) -> (u32, u32) {
+    let (mut added, mut removed, mut in_hunk) = (0, 0, false);
+    for line in patch.split('\n') {
+        if line.starts_with("@@") {
+            in_hunk = true;
+        } else if line.starts_with("diff --git ") {
+            in_hunk = false;
+        } else if in_hunk && line.starts_with('+') {
+            added += 1;
+        } else if in_hunk && line.starts_with('-') {
+            removed += 1;
+        }
+    }
+    (added, removed)
+}
+
+pub(super) fn fingerprint(patch: &str) -> String {
+    let hash = patch.encode_utf16().fold(0x811c_9dc5_u32, |hash, unit| {
+        (hash ^ u32::from(unit)).wrapping_mul(0x0100_0193)
+    });
+    format!("{hash:x}")
+}
+
 pub(super) fn with_links(
     repo: &atm_vcs::Vcs,
     patches: Vec<FilePatch>,
@@ -128,7 +151,7 @@ pub(super) fn with_links(
         .into_iter()
         .map(|mut file| {
             let no_lines = !file.patch.contains("\n@@");
-            if file.submodule.is_none() && no_lines {
+            if file.submodule.is_none() && no_lines && !file.binary {
                 let (old, new) = (
                     linked(before, &file.old_path),
                     linked(Some(after), &file.path),

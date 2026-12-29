@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Fetch } from '../../src/lib/api/http';
 import {
   ANNOTATIONS_CAP,
+  ASKED_FILES_CAP,
+  askReviewEarly,
+  loadReviewFiles,
+  withPatches,
   LOADS_AT_ONCE,
   SOURCES_CAP,
   WORKING_ANNOTATION_MS,
@@ -45,13 +49,16 @@ function fetching(status: number, body: string) {
 
 const urlOf = (fetch: ReturnType<typeof fetching>) => (fetch.mock.calls[0] as [string])[0];
 
-const file = (path: string, patch = '@@ -1 +1 @@\n-a\n+b\n'): ViewFile => ({
+const file = (path: string, patch: string | null = '@@ -1 +1 @@\n-a\n+b\n', change = 'c1'): ViewFile => ({
   path,
   old_path: path,
   status: 'modified',
   binary: false,
   submodule: null,
   patch,
+  added: 1,
+  removed: 1,
+  change,
   before: 'b',
   after: 'a',
 });
@@ -71,6 +78,46 @@ describe('the reads', () => {
     const page = fetching(200, JSON.stringify({ review: { reference: 'CR-7' } }));
     expect(await loadReview('p1', 'CR-7', 2, 1, page)).toEqual({ review: { reference: 'CR-7' } });
     expect(urlOf(page)).toBe('/api/v1/projects/p1/reviews/CR-7?round=2&against=1');
+  });
+
+  it('a page asked for early is the one its first load takes; a later load asks again', async () => {
+    const page = fetching(200, JSON.stringify({ review: { reference: 'CR-7' } }));
+    askReviewEarly('p1', 'CR-7', null, null, page);
+    expect(await loadReview('p1', 'CR-7', null, null, page)).toEqual({ review: { reference: 'CR-7' } });
+    expect(page).toHaveBeenCalledOnce();
+    await loadReview('p1', 'CR-7', null, null, page);
+    expect(page).toHaveBeenCalledTimes(2);
+    askReviewEarly('p1', 'CR-7', null, null, page);
+    await loadReview('p1', 'CR-7', 2, null, page);
+    expect(page).toHaveBeenCalledTimes(4);
+    await loadReview('p1', 'CR-7', null, null, page);
+    expect(page).toHaveBeenCalledTimes(5);
+  });
+
+  it('a review’s files are asked by path, a renamed one by its old path too, a few hundred at a time', async () => {
+    const answer = { files: [file('a.rs')] };
+    const fetchFn = fetching(200, JSON.stringify(answer));
+    const renamed = { ...file('new.rs', null), old_path: 'old.rs' };
+    expect(await loadReviewFiles('p1', 'CR-7', 3, 1, [file('a.rs', null), renamed], fetchFn)).toEqual(answer.files);
+    expect(urlOf(fetchFn)).toBe(
+      '/api/v1/projects/p1/reviews/CR-7/files?round=3&against=1&path=a.rs&path=new.rs&path=old.rs',
+    );
+    const many = Array.from({ length: ASKED_FILES_CAP + 1 }, (_, i) => file(`f${i}.rs`, null));
+    const batches = fetching(200, JSON.stringify({ files: [] }));
+    await loadReviewFiles('p1', 'CR-7', null, null, many, batches);
+    expect(batches).toHaveBeenCalledTimes(2);
+    expect(urlOf(batches)).not.toContain('round=');
+    await expect(
+      loadReviewFiles('p1', 'CR-7', null, null, [file('a.rs')], fetching(404, '{"error":"gone"}')),
+    ).rejects.toThrow('gone');
+  });
+
+  it('a page takes the patches loaded of its files without one, of the same change only', () => {
+    const page = { view: { files: [file('a.rs', null), file('b.rs', null, 'old'), file('c.rs')] } } as never;
+    const loaded = [file('a.rs', 'A'), file('b.rs', 'B', 'new'), file('c.rs', 'C'), file('z.rs', 'Z')];
+    const merged = withPatches(page, loaded) as unknown as { view: { files: ViewFile[] } };
+    expect(merged.view.files.map((f) => f.patch)).toEqual(['A', null, '@@ -1 +1 @@\n-a\n+b\n']);
+    expect(withPatches(page, [])).toBe(page);
   });
 
   it('a refusal is the server’s message; without one, its status; a failed request, its error', async () => {

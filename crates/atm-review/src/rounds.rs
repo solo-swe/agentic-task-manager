@@ -11,7 +11,7 @@ use crate::model::{Actor, FileChange, FileStatus, Patch, ReviewRef, Round, Round
 /// places ask for the same rounds' trees over and over, and a stored change is applied again for each.
 pub struct RoundTrees<'a> {
     review: &'a CodeReview,
-    trees: std::cell::RefCell<std::collections::BTreeMap<u32, Rev>>,
+    trees: std::sync::Mutex<std::collections::BTreeMap<u32, Rev>>,
 }
 
 impl<'a> RoundTrees<'a> {
@@ -20,8 +20,14 @@ impl<'a> RoundTrees<'a> {
     pub fn new(review: &'a CodeReview) -> Self {
         Self {
             review,
-            trees: std::cell::RefCell::default(),
+            trees: std::sync::Mutex::default(),
         }
+    }
+
+    fn kept(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<u32, Rev>> {
+        self.trees
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// The review whose rounds they are.
@@ -50,7 +56,7 @@ impl<'a> RoundTrees<'a> {
     /// # Errors
     /// No such round; version control's, when it can't make them (a base gone from this clone).
     pub fn tree(&self, repo: &Vcs, number: u32) -> Result<Rev> {
-        if let Some(kept) = self.trees.borrow().get(&number) {
+        if let Some(kept) = self.kept().get(&number) {
             return Ok(kept.clone());
         }
         let tree = match self.round(number)?.content.version.tree(&**repo)? {
@@ -69,7 +75,7 @@ impl<'a> RoundTrees<'a> {
             }
             VersionTree::Tree(tree) => Rev::of(&tree),
         };
-        self.trees.borrow_mut().insert(number, tree.clone());
+        self.kept().insert(number, tree.clone());
         Ok(tree)
     }
 }
@@ -338,6 +344,20 @@ pub struct RoundView {
 /// No such round, a start not before `to`, the review's submodule not checked out here, or a round's tree can't be
 /// had here (its base is gone from this clone).
 pub fn between(vcs: &Vcs, trees: &RoundTrees, since: RoundStart, to: u32) -> Result<RoundView> {
+    between_paths(vcs, trees, since, to, &[])
+}
+
+/// The same view, of `paths` alone when some are given (a page asking for the files it hasn't yet).
+///
+/// # Errors
+/// As [`between`].
+pub fn between_paths(
+    vcs: &Vcs,
+    trees: &RoundTrees,
+    since: RoundStart,
+    to: u32,
+    paths: &[String],
+) -> Result<RoundView> {
     let review = trees.review();
     let b = trees.round(to)?;
     if let RoundStart::Round(m) = since {
@@ -376,6 +396,23 @@ pub fn between(vcs: &Vcs, trees: &RoundTrees, since: RoundStart, to: u32) -> Res
         paths
     } else {
         Vec::new()
+    };
+    let only = if paths.is_empty() {
+        only
+    } else {
+        let asked: Vec<String> = paths
+            .iter()
+            .filter(|p| only.is_empty() || only.contains(p))
+            .cloned()
+            .collect();
+        if asked.is_empty() {
+            return Ok(RoundView {
+                before,
+                after,
+                diff: atm_vcs::Diff::default(),
+            });
+        }
+        asked
     };
     let diff = repo.diff_between(&before, &after, &only, &[TASK_DIR])?;
     Ok(RoundView {

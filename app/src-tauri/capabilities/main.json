@@ -29,6 +29,7 @@
     "allow-logo",
     "allow-project-reviews",
     "allow-project-review",
+    "allow-project-review-files",
     "allow-project-annotations",
     "allow-subscribe-workspace",
     "allow-subscribe-project",

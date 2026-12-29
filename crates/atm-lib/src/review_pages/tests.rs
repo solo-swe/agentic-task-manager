@@ -270,6 +270,133 @@ fn a_patch_is_cut_per_file_each_with_its_paths_and_how_it_changed() {
     );
 }
 
+#[test]
+fn a_patchs_counts_are_its_hunks_lines_added_and_removed_never_its_headers() {
+    use super::patches::line_counts;
+    assert_eq!(line_counts(""), (0, 0));
+    assert_eq!(line_counts(RENAMED), (1, 1));
+    assert_eq!(line_counts(DELETED), (0, 1));
+    assert_eq!(line_counts(BINARY), (0, 0));
+    assert_eq!(line_counts(&[ADDED, DELETED].concat()), (1, 1));
+    assert_eq!(
+        line_counts("--- a/x\n+++ b/x\n@@ -1 +1 @@\n----\n++++\n"),
+        (1, 1),
+        "a line of +++ or --- in a hunk is content"
+    );
+    assert_eq!(line_counts(MODE), (0, 0));
+}
+
+#[test]
+fn a_patchs_fingerprint_is_the_one_the_page_kept_viewed_marks_with() {
+    use super::patches::fingerprint;
+    for (patch, page) in [
+        ("", "811c9dc5"),
+        ("a", "e40c292c"),
+        ("café 😀\n", "18a7eb01"),
+        ("@@ -1 +1 @@\n-a\n+b\n", "2a42dbb4"),
+    ] {
+        assert_eq!(fingerprint(patch), page, "{patch:?}");
+    }
+}
+
+fn view_file(path: &str, diff: &str, own: Option<bool>) -> ViewFile {
+    ViewFile {
+        path: path.into(),
+        old_path: path.into(),
+        status: FileChangeKind::Modified,
+        binary: false,
+        submodule: None,
+        patch: Some(diff.into()),
+        added: 0,
+        removed: 0,
+        change: String::new(),
+        before: None,
+        after: None,
+        review_lines: own.map(|in_review| ReviewLines {
+            in_review,
+            ..ReviewLines::default()
+        }),
+    }
+}
+
+fn kept_paths(view: &ReviewView) -> Vec<&str> {
+    view.files
+        .iter()
+        .filter(|f| f.patch.is_some())
+        .map(|f| f.path.as_str())
+        .collect()
+}
+
+#[test]
+fn a_first_answer_keeps_the_reviews_own_patches_in_the_trees_order_within_its_budget() {
+    let mut view = ReviewView {
+        round: 1,
+        against: None,
+        now: false,
+        files: vec![
+            view_file("z.md", "zzzz", Some(true)),
+            view_file("src/b.rs", "bbbb", Some(true)),
+            view_file("src/a.rs", "aaaa", Some(false)),
+            view_file("src/deep/c.rs", "cccc", None),
+        ],
+    };
+    keep_first_patches(&mut view, 8);
+    assert_eq!(
+        kept_paths(&view),
+        ["src/b.rs", "src/deep/c.rs"],
+        "a folder's folders first, then its files; another task's file never; the budget reached"
+    );
+}
+
+#[test]
+fn a_first_answer_keeps_its_first_patch_whatever_its_size() {
+    let mut view = ReviewView {
+        round: 1,
+        against: None,
+        now: false,
+        files: vec![
+            view_file("a.md", "a long patch", None),
+            view_file("b.md", "b", None),
+        ],
+    };
+    keep_first_patches(&mut view, 4);
+    assert_eq!(kept_paths(&view), ["a.md"]);
+}
+
+#[test]
+fn the_views_kept_are_made_once_each_and_the_oldest_goes_past_four() {
+    let views = ReviewViews::default();
+    let key = |shown| ViewKey {
+        folder: None,
+        review: "r".into(),
+        rounds: 2,
+        shown,
+        against: None,
+    };
+    let calls = std::cell::Cell::new(0);
+    let make = |shown| {
+        calls.set(calls.get() + 1);
+        Ok(ReviewView {
+            round: shown,
+            against: None,
+            now: false,
+            files: Vec::new(),
+        })
+    };
+    for shown in [1, 1, 2, 3, 4, 5, 2, 1] {
+        assert_eq!(views.view(key(shown), || make(shown)).unwrap().round, shown);
+    }
+    assert_eq!(
+        calls.get(),
+        6,
+        "1, 2, 3, 4, 5 once each, then 1 again once 5 pushed it out"
+    );
+    let failed = views.view(key(9), || Err(Error::failed("git failed")));
+    assert!(failed.is_err());
+    views.view(key(9), || make(9)).unwrap();
+    assert_eq!(calls.get(), 7, "a failure is never kept");
+}
+
 type Commits<'a> = Option<(Option<&'a str>, Option<&'a str>)>;
 
 #[test]

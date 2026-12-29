@@ -10,6 +10,7 @@ import type { KeptTabs } from '../../src/lib/api/shell';
 import type { FilterGroup } from '../../src/lib/filters';
 import { PREFS_KEY } from '../../src/lib/prefs';
 import type { ViewId } from '../../src/lib/tabs';
+import { countsOf, fingerprintOf } from '../fixtures/review-page';
 
 export { expect };
 
@@ -48,6 +49,7 @@ const V1_DOCUMENTS = /\/api\/v1\/projects\/([^/]+)\/documents(\?|$)/;
 const V1_FILES = /\/api\/v1\/projects\/([^/]+)\/files\?/;
 const V1_REVIEWS = /\/api\/v1\/projects\/([^/]+)\/reviews(?:\/([^/?]+))?(?:\?.*)?$/;
 const V1_REVIEW_CHANGES = /\/api\/v1\/projects\/([^/]+)\/reviews\/([^/?]+)\/changes(?:\?.*)?$/;
+const V1_REVIEW_FILES = /\/api\/v1\/projects\/([^/]+)\/reviews\/([^/?]+)\/files(?:\?.*)?$/;
 const REVIEW_WAIT_MS = 1000;
 const V2_REVIEW_CHANGES = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/reviews(\/[^?]*)?(?:\?.*)?$/;
 const V2_ANNOTATIONS = /\/api\/v2\/workspaces\/[^/]+\/projects\/([^/]+)\/annotations(?:\?.*)?$/;
@@ -945,7 +947,13 @@ export interface ReviewPageFake {
   you: string;
   chains: { comments: CommentFake[] }[];
   can?: Record<string, Answer>;
+  view?: { files: { patch: string | null; added?: number; change?: string }[] };
 }
+
+const servedFile = <F extends { patch: string | null; added?: number; change?: string }>(file: F): F =>
+  file.change !== undefined || file.patch === null
+    ? file
+    : { ...file, ...countsOf(file.patch), change: fingerprintOf(file.patch) };
 
 function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake {
   const status = page.review.status;
@@ -988,6 +996,7 @@ function withAtmAnswers(reference: string, page: ReviewPageFake): ReviewPageFake
     ...page,
     can: { ...can, ...page.can },
     chains: page.chains.map((ch) => ({ in_view: true, ...ch, comments: ch.comments.map(mark) })),
+    ...(page.view ? { view: { ...page.view, files: page.view.files.map(servedFile) } } : {}),
   };
 }
 
@@ -1245,6 +1254,16 @@ export class TasksServer {
     this.reviewPages.set(`${reference}?round=${round}`, withAtmAnswers(reference, page as ReviewPageFake));
     return this;
   }
+
+  /** Serve review `reference`'s files with their patches (`GET …/reviews/<CR>/files?path=…`), those its page's first
+   * answer left without one (ATM-1403) */
+  setReviewFiles(reference: string, files: { path: string; patch: string | null }[]) {
+    this.reviewFiles.set(reference, files);
+    return this;
+  }
+  private reviewFiles = new Map<string, { path: string; patch: string | null }[]>();
+  /** The paths each ask for a review's files named, in order */
+  reviewFileAsks: string[][] = [];
 
   /** Refuse review `reference`'s page as atm serve does (a reference two reviews share is a 400 naming both) */
   refuseReview(reference: string, status: number, error: string) {
@@ -1801,6 +1820,17 @@ export class TasksServer {
             contentType: 'application/json',
             body: JSON.stringify({ error: `no review ${decodeURIComponent(review)}` }),
           });
+    });
+    await this.page.route(V1_REVIEW_FILES, (route) => {
+      const url = new URL(route.request().url());
+      const [, id, review] = V1_REVIEW_FILES.exec(route.request().url())!;
+      const asked = url.searchParams.getAll('path');
+      this.reviewFileAsks.push(asked);
+      const files = this.reviewFiles.get(decodeURIComponent(review));
+      if (decodeURIComponent(id) !== this.projectId || !files)
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error": "no such review"}' });
+      const answer = { files: files.filter((f) => asked.includes(f.path)).map(servedFile) };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) });
     });
     await this.page.route(V1_REVIEW_CHANGES, async (route) => {
       const [, id, review] = V1_REVIEW_CHANGES.exec(route.request().url())!;

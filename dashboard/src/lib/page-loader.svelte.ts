@@ -1,7 +1,7 @@
 import { browserFetch, inApp } from './api/http';
 import { listRemoteProjects, setRemoteHomes, type RemoteListing } from './api/remote';
 import { apiWorkspace, DEFAULT_WORKSPACE, setApiWorkspace } from './api/workspace';
-import { addressParams, reviewOf, withWorkspace, workspaceOf } from './address';
+import { UNSAVED_LIVE, addressParams, reviewOf, withWorkspace, workspaceOf } from './address';
 import { loadClaims } from './claims';
 import { keepProjects, keptProjects } from './kept-projects';
 import { latest, type Ticket } from './latest';
@@ -36,6 +36,7 @@ import {
 } from './remote-projects';
 import { loadPlan } from './plan';
 import { projectHistory } from './progress/history-source.svelte';
+import { askReviewEarly } from './review-data';
 import type { DashboardState } from './state.svelte';
 import { loadStats } from './stats';
 import { loadSync } from './sync-line';
@@ -217,6 +218,7 @@ export class PageLoader {
   async #fetchAndApplyFor(ticket: Ticket) {
     const page = this.#page;
     this.#askTabEarly();
+    this.#askReviewEarly();
     if (page.projectsLoaded) void this.#refreshWorkspaces();
     else await this.#refreshWorkspaces();
     if (!ticket.current()) return;
@@ -379,6 +381,15 @@ export class PageLoader {
     const query = this.#tabQueryFor(project);
     if (!query) return;
     this.#tabEarly = { project, tab, query: query.toString(), answer: this.#askTab(project, tab, query) };
+  }
+
+  #askReviewEarly() {
+    if (this.#page.projectsLoaded) return;
+    const address = currentAddress();
+    const project = addressParams(address).get('project');
+    const at = reviewOf(address);
+    if (!project || !at.review || at.review === UNSAVED_LIVE || workspaceOf(address) !== apiWorkspace()) return;
+    askReviewEarly(project, at.review, at.round, at.against);
   }
 
   async #loadTabData(project: string, ticket: Ticket): Promise<boolean | null> {

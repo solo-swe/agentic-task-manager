@@ -66,17 +66,22 @@ pub fn review_lines(
     review: &CodeReview,
     (shown, against): (u32, Option<u32>),
 ) -> Option<BTreeMap<String, ReviewLines>> {
+    let tasking = atm_common::timings::phase("review lines: the review's tasks");
     let model = ReviewModel::Code(review.clone());
     let tasks = {
         let store = crate::reviews::store(project).ok()?;
         review_tasks(project, &*store, &model)
     };
+    drop(tasking);
     if tasks.is_empty() {
         return None;
     }
     let (from, to) = view_commits(review, shown, against)?;
     let repo = rounds::review_repository(vcs, review).ok()?;
+    let owning = atm_common::timings::phase("review lines: each commit's task");
     let owners = commit_owners(project);
+    drop(owning);
+    let attributing = atm_common::timings::phase("review lines: each line attributed");
     let recipe = DiffRecipe::new(
         &VersionTree::Commit(from),
         &VersionTree::Commit(to),
@@ -87,11 +92,17 @@ pub fn review_lines(
         None => code_review::attribute(&recipe, &*repo, &owners),
     }
     .ok()?;
+    drop(attributing);
+    let _keying = atm_common::timings::phase("review lines: the owners' keys now");
     let store = crate::reviews::store(project).ok()?;
+    let current: HashSet<&TaskKey> = owners.tasks().collect();
     let ours: HashSet<TaskKey> = owner_keys(&found)
         .into_iter()
         .filter(|key| {
-            key_now(project, &*store, &model, key).is_some_and(|now| tasks.contains(&now))
+            tasks.contains(key)
+                || (!current.contains(key)
+                    && key_now(project, &*store, &model, key)
+                        .is_some_and(|now| tasks.contains(&now)))
         })
         .collect();
     Some(lines_of(&found, &ours))

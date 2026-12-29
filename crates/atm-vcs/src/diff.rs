@@ -206,9 +206,19 @@ impl GitVcs {
         };
         let mut args = vec![END_OF_OPTIONS, from.as_str(), to.as_str()];
         args.extend(spec.iter().map(String::as_str));
+        let (patch, files) = std::thread::scope(|scope| {
+            let files = scope.spawn(|| self.changed_files(&args, &[]));
+            let patch = self.patch(&args, &[]);
+            (
+                patch,
+                files
+                    .join()
+                    .unwrap_or_else(|_| Err(Error::failed("listing the changed files panicked"))),
+            )
+        });
         Ok(Diff {
-            patch: self.patch(&args, &[])?,
-            files: self.changed_files(&args, &[])?,
+            patch: patch?,
+            files: files?,
         })
     }
 

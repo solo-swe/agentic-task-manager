@@ -456,6 +456,19 @@ impl Member {
         crate::review_pages::review_page(&*self.project_as_user()?, review, round, against)
     }
 
+    /// The files at `paths` of a review's view, with their patches, as the user.
+    ///
+    /// # Errors
+    /// As [`crate::review_pages::review_files`].
+    pub fn review_files(
+        &self,
+        review: &crate::reviews::ReviewRef,
+        view: (Option<u32>, Option<u32>),
+        paths: &[String],
+    ) -> Result<crate::review_pages::ReviewFiles> {
+        crate::review_pages::review_files(&*self.project_as_user()?, review, view, paths)
+    }
+
     /// The working copy against `base` as an unsaved live view (ATM-628), as the user.
     ///
     /// # Errors

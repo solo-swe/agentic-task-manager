@@ -36,7 +36,7 @@ fn the_types_are_the_api_version_they_say() {
             API_VERSION.to_string(),
             format!("{:016x}", types_fingerprint())
         ),
-        ("6.3".to_string(), "afbc222c7d0f542e".to_string()),
+        ("7.0".to_string(), "a8a619afa3494e5f".to_string()),
         "a request or answer type changed: move API_VERSION, then update this test's version and fingerprint"
     );
 }

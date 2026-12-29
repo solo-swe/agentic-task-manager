@@ -13,6 +13,7 @@ import {
   type TasksServer,
 } from './helpers';
 import { E2E_SESSION } from './session.mjs';
+import { counted } from '../fixtures/review-page';
 
 const WEBKIT_TOO = { tag: '@webkit' };
 
@@ -4496,6 +4497,69 @@ test.describe('performance', { tag: '@timed' }, () => {
     });
     console.log('review file far down (ms):', JSON.stringify({ ...phases, total: Math.round(phases.total) }));
     expect(phases.total).toBeLessThan(BUDGET_MS);
+  });
+
+  test('a review of 439 files, most of them other tasks’, opens as fast as a small one; a far one’s diff is asked as it nears (ATM-1403)', async ({
+    page,
+    tasksServer,
+  }) => {
+    const patchOf = (path: string) =>
+      `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,3 @@\n line 1\n-line 2\n+LINE 2\n line 3\n`;
+    const fileAt = (path: string, own: boolean, withPatch: boolean) => ({
+      ...counted({
+        path,
+        old_path: path,
+        status: 'modified',
+        binary: false,
+        submodule: null,
+        patch: patchOf(path),
+        before: 'base1',
+        after: 'head3',
+      }),
+      ...(withPatch ? {} : { patch: null }),
+      review_lines: { in_review: own, added: [], deleted: [], others: own ? 'nobody' : 'other_tasks' },
+    });
+    const pathOf = (i: number) =>
+      `src/m${String(Math.floor(i / 20)).padStart(2, '0')}/f${String(i).padStart(3, '0')}.rs`;
+    const big = Array.from({ length: 439 }, (_, i) => fileAt(pathOf(i), i < 2, i < 2));
+    const small = Array.from({ length: 23 }, (_, i) => fileAt(pathOf(i), true, true));
+    await openReviews(page, tasksServer);
+    for (const f of big)
+      tasksServer
+        .setRevisionDocument(
+          'base1',
+          projectDocument(f.path, lines(20), { kind: 'code', language: 'rust', line_offset: 1 }),
+        )
+        .setRevisionDocument(
+          'head3',
+          projectDocument(
+            f.path,
+            lines(20, (i) => (i === 2 ? 'LINE 2' : null)),
+            { kind: 'code', language: 'rust', line_offset: 1 },
+          ),
+        );
+    tasksServer
+      .setReview('CR-2', reviewPage({ chains: [], view: { round: 3, against: null, files: big } }))
+      .setReview('CR-3', reviewPage({ chains: [], view: { round: 3, against: null, files: small } }))
+      .setReviewFiles(
+        'CR-2',
+        big.map((f) => ({ ...f, patch: patchOf(f.path) })),
+      );
+    const firstDiff = async (review: string) => {
+      await page.goto(reviewPath(tasksServer, `/${review}`));
+      await expect(page.locator('.review-file-card .diff-line').first()).toBeVisible();
+      return page.evaluate(() => performance.now());
+    };
+    await firstDiff('CR-3');
+    const [smallMs, bigMs] = [await firstDiff('CR-3'), await firstDiff('CR-2')];
+    console.log('a big review against a small one, its first diff (ms):', JSON.stringify({ smallMs, bigMs }));
+    expect(bigMs).toBeLessThan(smallMs * 1.25 + 50);
+    expect(tasksServer.reviewFileAsks).toEqual([]);
+    await page.locator('#review-scope-range').click();
+    await page.locator('.review-file-name[data-file="src/m20/f400.rs"]').click();
+    await expect(diffOf(page, 'src/m20/f400.rs').locator('.diff-line').first()).toBeVisible();
+    expect(tasksServer.reviewFileAsks.flat()).toContain('src/m20/f400.rs');
+    expect(tasksServer.reviewFileAsks.flat().length).toBeLessThan(80);
   });
 
   test('the + follows the pointer over a long file at once, on either side, wrapped too (measured)', async ({

@@ -3,6 +3,7 @@ import {
   annotationsUrl,
   browserFetch,
   request,
+  reviewFilesUrl,
   reviewUrl,
   reviewsUrl,
   unsavedLiveUrl,
@@ -12,7 +13,7 @@ import { loadDocument } from './documents';
 import type { DocumentSource } from './documents/source';
 import { readStored, writeStored } from './prefs';
 import { viewedKey } from './reviews/page';
-import type { LineAnnotations, ReviewList, ReviewPage, ViewFile } from '$generated/api';
+import type { LineAnnotations, ReviewFiles, ReviewList, ReviewPage, ViewFile } from '$generated/api';
 import type { ListQuery } from './reviews/types';
 
 async function getJson<T>(url: string, fetchFn: Fetch): Promise<T> {
@@ -33,6 +34,23 @@ export const LIVE_MS = 2000;
 
 let tagged: { url: string; tag: string; page: ReviewPage } | null = null;
 
+let early: { url: string; answer: Promise<ReviewPage> } | null = null;
+
+/** Ask for a review's page now, from the page's address, before the project list answers: the first
+ * `loadReview` of the same view takes this answer rather than asking again */
+export function askReviewEarly(
+  project: string,
+  review: string,
+  round: number | null,
+  against: number | null,
+  fetchFn: Fetch = browserFetch,
+) {
+  const url = reviewUrl(project, review, round, against);
+  const answer = loadPage(url, fetchFn);
+  answer.catch(() => {});
+  early = { url, answer };
+}
+
 /** A review's page for one view */
 export async function loadReview(
   project: string,
@@ -41,7 +59,10 @@ export async function loadReview(
   against: number | null,
   fetchFn: Fetch = browserFetch,
 ): Promise<ReviewPage> {
-  return loadPage(reviewUrl(project, review, round, against), fetchFn);
+  const url = reviewUrl(project, review, round, against);
+  const asked = early?.url === url ? early : null;
+  early = null;
+  return asked ? asked.answer : loadPage(url, fetchFn);
 }
 
 /** An unsaved live view's page (ATM-628): the working copy against `base` (else `HEAD`), nothing stored; tagged as a
@@ -52,6 +73,47 @@ export function loadUnsavedLive(
   fetchFn: Fetch = browserFetch,
 ): Promise<ReviewPage> {
   return loadPage(unsavedLiveUrl(project, base), fetchFn);
+}
+
+/** How many paths one ask for a review's files names, the server's limit (atm-lib's `MAX_ASKED_FILES`) */
+export const ASKED_FILES_CAP = 200;
+
+/** The patches of `files` of a review's view (round, against), which its page's first answer left out: asked a few at
+ * a time, each renamed file by its path and its old one, so git still sees the rename */
+export async function loadReviewFiles(
+  project: string,
+  review: string,
+  round: number | null,
+  against: number | null,
+  files: readonly ViewFile[],
+  fetchFn: Fetch = browserFetch,
+): Promise<ViewFile[]> {
+  const asks: string[][] = [[]];
+  for (const file of files) {
+    const paths = file.old_path !== file.path ? [file.path, file.old_path] : [file.path];
+    if (asks[asks.length - 1].length + paths.length > ASKED_FILES_CAP) asks.push([]);
+    asks[asks.length - 1].push(...paths);
+  }
+  const answers = await Promise.all(
+    asks
+      .filter((paths) => paths.length)
+      .map((paths) => getJson<ReviewFiles>(reviewFilesUrl(project, review, round, against, paths), fetchFn)),
+  );
+  return answers.flatMap((a) => a.files);
+}
+
+/** `page` with the patches of `loaded` in its files: each in place of the file of its path and change, so a patch
+ * asked for before the round changed is never shown for it */
+export function withPatches(page: ReviewPage, loaded: readonly ViewFile[]): ReviewPage {
+  const byPath = new Map(loaded.map((f) => [f.path, f]));
+  let changed = false;
+  const files = page.view.files.map((f) => {
+    const found = byPath.get(f.path);
+    if (f.patch !== null || !found || found.change !== f.change || found.patch === null) return f;
+    changed = true;
+    return { ...f, patch: found.patch, review_lines: found.review_lines ?? f.review_lines };
+  });
+  return changed ? { ...page, view: { ...page.view, files } } : page;
 }
 
 async function loadPage(url: string, fetchFn: Fetch): Promise<ReviewPage> {

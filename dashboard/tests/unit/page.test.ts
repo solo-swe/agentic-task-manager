@@ -12,12 +12,10 @@ import {
   filterChains,
   groupReviews,
   hasOthers,
-  hashOf,
   inDocumentOrder,
   inReview,
   isOpen,
   isResolved,
-  lineCounts,
   mergeProjectReviews,
   noteFirstLine,
   openedTo,
@@ -189,6 +187,9 @@ const file = (path: string, patch = '', more: Partial<ViewFile> = {}): ViewFile 
   binary: false,
   submodule: null,
   patch,
+  added: 0,
+  removed: 0,
+  change: '',
   before: 'b',
   after: 'a',
   ...more,
@@ -472,47 +473,17 @@ describe('the file tree folded', () => {
   });
 });
 
-describe('a file’s line counts', () => {
-  it('counts its hunks’ added and removed lines, not its headers', () => {
-    const patch = [
-      'diff --git a/x b/x',
-      '--- a/x',
-      '+++ b/x',
-      '@@ -1,3 +1,3 @@',
-      ' kept',
-      '-gone',
-      '+new',
-      '+more',
-      '@@ -9 +10 @@',
-      '-also gone',
-      '',
-    ].join('\n');
-    expect(lineCounts(patch)).toEqual({ added: 2, removed: 2 });
-  });
-
-  it('is nothing for no patch, a binary file’s, or a mode change', () => {
-    expect(lineCounts('')).toEqual({ added: 0, removed: 0 });
-    expect(lineCounts('diff --git a/i.png b/i.png\nBinary files a/i.png and b/i.png differ\n')).toEqual({
-      added: 0,
-      removed: 0,
-    });
-    expect(lineCounts('diff --git a/s b/s\nold mode 100644\nnew mode 100755\n')).toEqual({ added: 0, removed: 0 });
-  });
-
-  it('counts a line of +++ or --- in a hunk as content', () => {
-    expect(lineCounts('--- a/x\n+++ b/x\n@@ -1 +1 @@\n----\n++++\n')).toEqual({ added: 1, removed: 1 });
-  });
-});
-
 describe('a round’s line counts together', () => {
-  const patch = (added: number, removed: number) =>
-    `@@ -1 +1 @@\n${'-gone\n'.repeat(removed)}${'+new\n'.repeat(added)}`;
   it.each([
     { name: 'no files', files: [], totals: { added: 0, removed: 0 } },
-    { name: 'one file', files: [{ patch: patch(2, 1) }], totals: { added: 2, removed: 1 } },
+    { name: 'one file', files: [{ added: 2, removed: 1 }], totals: { added: 2, removed: 1 } },
     {
       name: 'several, a binary one among them',
-      files: [{ patch: patch(2, 1) }, { patch: 'Binary files a/i.png and b/i.png differ\n' }, { patch: patch(0, 3) }],
+      files: [
+        { added: 2, removed: 1 },
+        { added: 0, removed: 0 },
+        { added: 0, removed: 3 },
+      ],
       totals: { added: 2, removed: 4 },
     },
   ])('sums $name', ({ files, totals }) => {
@@ -589,24 +560,16 @@ describe('a file’s chains', () => {
 });
 
 describe('a viewed tick’s key', () => {
-  it('names the review, the view and the file, and changes with the file’s change', () => {
-    const f = file('a.md', '@@ -1 +1 @@\n-a\n+b\n');
+  it('names the review, the view and the file, and changes with the file’s change, whether its patch is in or not', () => {
+    const f = file('a.md', '@@ -1 +1 @@\n-a\n+b\n', { change: '2a42dbb4' });
     const key = viewedKey('r1', 2, null, f);
-    expect(key).toBe(`r1:2::a.md:${hashOf(f.patch)}`);
+    expect(key).toBe('r1:2::a.md:2a42dbb4');
     expect(viewedKey('r1', 2, 1, f)).not.toBe(key);
     expect(viewedKey('r1', 3, null, f)).not.toBe(key);
     expect(viewedKey('r2', 2, null, f)).not.toBe(key);
     expect(viewedKey('r1', 2, null, { ...f, path: 'b.md' })).not.toBe(key);
-    expect(viewedKey('r1', 2, null, { ...f, patch: f.patch + '+c\n' })).not.toBe(key);
-    expect(viewedKey('r1', 2, null, { ...f })).toBe(key);
-  });
-
-  it('hashes any text to a short hex, the same for the same text', () => {
-    for (const text of ['', 'a', 'ünïcode ✓', 'x'.repeat(10_000)]) {
-      expect(hashOf(text)).toMatch(/^[0-9a-f]{1,8}$/);
-      expect(hashOf(text)).toBe(hashOf(text));
-    }
-    expect(hashOf('a')).not.toBe(hashOf('b'));
+    expect(viewedKey('r1', 2, null, { ...f, change: 'ffff' })).not.toBe(key);
+    expect(viewedKey('r1', 2, null, { ...f, patch: null })).toBe(key);
   });
 });
 

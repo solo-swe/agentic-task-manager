@@ -252,6 +252,22 @@ export function reviewUrl(project: string, review: string, round?: number | null
   return `${projectRoute(project, 'reviews')}/${idSegment(review)}` + (search ? `?${search}` : '');
 }
 
+/** Files of a review's view with their patches, those its page's first answer left without one (`path` repeated, a
+ * renamed file's old path beside it) */
+export function reviewFilesUrl(
+  project: string,
+  review: string,
+  round: number | null,
+  against: number | null,
+  paths: readonly string[],
+): string {
+  const params = new URLSearchParams();
+  if (round) params.set('round', String(round));
+  if (against) params.set('against', String(against));
+  for (const path of paths) params.append('path', path);
+  return `${projectRoute(project, 'reviews')}/${idSegment(review)}/files?${params}`;
+}
+
 /** An unsaved live view's page (ATM-628): `reviews/live`, `?base=` when one is chosen (else `HEAD`) */
 export function unsavedLiveUrl(project: string, base: string | null): string {
   return `${projectRoute(project, 'reviews')}/live` + (base ? `?base=${encodeURIComponent(base)}` : '');

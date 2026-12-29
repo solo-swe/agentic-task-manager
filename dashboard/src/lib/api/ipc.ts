@@ -98,6 +98,17 @@ function projectCall(workspace: string, project: string, route: string[], query:
       },
     };
   }
+  if (first === 'reviews' && review && more.length === 1 && more[0] === 'files')
+    return {
+      command: 'project_review_files',
+      args: {
+        ...at,
+        review,
+        round: roundOf(query, 'round'),
+        against: roundOf(query, 'against'),
+        paths: query.getAll('path'),
+      },
+    };
   if (first === 'inbox' && review === 'asked' && more.length === 0) return { command: 'inbox_asked', args: at };
   if (first === 'tasks' && review && more.length === 0)
     return { command: 'project_task', args: { ...at, key: review, collection: query.get('collection') || null } };

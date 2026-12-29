@@ -49,6 +49,7 @@ pub struct AtmRuntime {
     stores: StoreRegistry,
     foreign: Arc<ForeignProjectCache>,
     digests: Arc<TaskDigests>,
+    review_views: Arc<crate::review_pages::ReviewViews>,
     kanban_pages: Arc<InFlight<KanbanAsk, KanbanPage>>,
     change_watches: Arc<ChangeWatches>,
     customization: Arc<dyn CustomizationStore>,
@@ -113,6 +114,7 @@ impl AtmRuntime {
             stores: StoreRegistry::default(),
             foreign: Arc::default(),
             digests: Arc::default(),
+            review_views: Arc::default(),
             kanban_pages: Arc::default(),
             change_watches: Arc::default(),
             projects: None,
@@ -380,6 +382,10 @@ impl ProjectRuntime for AtmRuntime {
 
     fn task_digests(&self) -> &TaskDigests {
         &self.digests
+    }
+
+    fn review_views(&self) -> &crate::review_pages::ReviewViews {
+        &self.review_views
     }
 }
 

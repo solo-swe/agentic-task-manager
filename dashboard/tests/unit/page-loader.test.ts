@@ -22,6 +22,7 @@ const f = vi.hoisted(() => ({
   loadProgressPage: vi.fn(),
   seedGraph: vi.fn(),
   seedHistory: vi.fn(),
+  askReviewEarly: vi.fn(),
   seed: vi.fn(),
   filterParamsOf: vi.fn(),
 }));
@@ -61,6 +62,7 @@ vi.mock('../../src/lib/load', () => ({
   loadProgressPage: f.loadProgressPage,
 }));
 vi.mock('../../src/lib/graph/graph-source.svelte', () => ({ graphSource: { seed: f.seedGraph } }));
+vi.mock('../../src/lib/review-data', () => ({ askReviewEarly: f.askReviewEarly }));
 vi.mock('../../src/lib/progress/history-source.svelte', () => ({ projectHistory: { seed: f.seedHistory } }));
 vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
@@ -191,6 +193,24 @@ describe('PageLoader', () => {
     f.address = '/projects/p1/kanban';
     await loader.reload();
     expect(f.loadProject).toHaveBeenCalledTimes(2);
+  });
+
+  it('a review’s address asks for its page at once, before the projects answer; only the first load (ATM-1403)', async () => {
+    f.address = '/projects/p1/reviews/CR-1?round=2&against=1';
+    f.loadWorkspaces.mockReturnValue(new Promise(() => {}));
+    void loaderOf(page).load();
+    expect(f.askReviewEarly).toHaveBeenCalledWith('p1', 'CR-1', 2, 1);
+  });
+
+  it('no early ask for an unsaved live view, another workspace’s address, or once the projects are in', async () => {
+    f.loadWorkspaces.mockReturnValue(new Promise(() => {}));
+    for (const address of ['/projects/p1/reviews/live', '/w/work/projects/p1/reviews/CR-1', '/projects/p1/kanban']) {
+      f.address = address;
+      void loaderOf(page).load();
+    }
+    f.address = '/projects/p1/reviews/CR-1';
+    void loaderOf({ ...page, projectsLoaded: true }).load();
+    expect(f.askReviewEarly).not.toHaveBeenCalled();
   });
 
   it('the inbox has no sprints or releases to ask for; a failing plan fails the load', async () => {

@@ -6,7 +6,6 @@
     chainsOf,
     fileTree,
     filesIn,
-    lineCounts,
     openedTo,
     shownRows,
     treeFolders,
@@ -173,7 +172,7 @@
           {#if shut}<span class="review-folder-sum">{folderSum(row.path)}</span>{/if}
         </li>
       {:else}
-        {@const counts = lineCounts(row.file.patch)}
+        {@const counts = row.file}
         <li
           class="review-file"
           role="treeitem"

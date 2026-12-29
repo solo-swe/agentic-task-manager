@@ -253,6 +253,7 @@ enum ProjectRead {
     Reviews,
     UnsavedLive,
     Review(ReviewRef),
+    ReviewFiles(ReviewRef),
     Drafts(ReviewRef),
     ReviewChanges(ReviewRef),
     Asked,
@@ -289,6 +290,7 @@ impl ProjectRead {
             ["reviews", atm_lib::review_pages::UNSAVED_LIVE] => Self::UnsavedLive,
             ["reviews", cr] if !cr.is_empty() => Self::Review(review(cr)),
             ["reviews", cr, "drafts"] if !cr.is_empty() => Self::Drafts(review(cr)),
+            ["reviews", cr, "files"] if !cr.is_empty() => Self::ReviewFiles(review(cr)),
             ["reviews", cr, "changes"] if !cr.is_empty() => Self::ReviewChanges(review(cr)),
             ["inbox", "asked"] => Self::Asked,
             ["timeline"] => Self::Timeline,
@@ -335,6 +337,7 @@ fn serve_project_read(
         ProjectRead::Reviews => reviews::get_reviews(project, query),
         ProjectRead::UnsavedLive => reviews::get_unsaved_live(project, query, request),
         ProjectRead::Review(review) => reviews::get_review(project, &review, query, request),
+        ProjectRead::ReviewFiles(review) => reviews::get_review_files(project, &review, query),
         ProjectRead::Drafts(review) => reviews::get_drafts(project, &review),
         ProjectRead::ReviewChanges(review) => {
             reviews::wait_for_review_change(project, &review, query)
@@ -430,6 +433,7 @@ pub fn serve(
             | ProjectRead::Files
             | ProjectRead::Reviews
             | ProjectRead::Review(_)
+            | ProjectRead::ReviewFiles(_)
             | ProjectRead::ReviewChanges(_)
             | ProjectRead::Asked
             | ProjectRead::Timeline),

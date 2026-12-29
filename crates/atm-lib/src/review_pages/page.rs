@@ -9,9 +9,10 @@ use atm_review::code_review::{
 use serde::Serialize;
 
 use super::{
-    Actor, Anchor, Draft, Error, PageRounds, Project, Result, ReviewHeader, ReviewId, ReviewRef,
-    ReviewStore, ReviewView, Round, ShownChain, ShownComment, ShownDraft, drafts_of, me, needs,
-    reviews, reviews_stamp, rounds, shown_with,
+    Actor, Anchor, Draft, Error, FIRST_PATCH_BYTES, PageRounds, Project, Result, ReviewHeader,
+    ReviewId, ReviewRef, ReviewStore, ReviewView, Round, ShownChain, ShownComment, ShownDraft,
+    ViewFile, ViewKey, drafts_of, keep_first_patches, me, needs, placed_with, reviews,
+    reviews_stamp, rounds, shown_with, view, view_of,
 };
 
 /// What a live review's page of its working copy now is made from, cheap to read (ATM-607): the same while the page
@@ -368,6 +369,66 @@ pub fn unsaved_live_page(project: &Project, base: Option<&str>) -> Result<Review
     })
 }
 
+/// Files of a review's view with their patches: those a page's first answer left without one, asked as they near the
+/// view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+pub struct ReviewFiles {
+    pub files: Vec<ViewFile>,
+}
+
+/// How many paths one ask for a review's files may name.
+pub const MAX_ASKED_FILES: usize = 200;
+
+/// The files at `paths` (a renamed file by its path and its old one) of the review's view (`round`, the latest when
+/// none; `against`, an earlier round), each with its patch and its review's lines.
+///
+/// # Errors
+/// No paths or more than [`MAX_ASKED_FILES`]; as [`review_page`].
+pub fn review_files(
+    project: &Project,
+    reference: &ReviewRef,
+    (round, against): (Option<u32>, Option<u32>),
+    paths: &[String],
+) -> Result<ReviewFiles> {
+    if paths.is_empty() || paths.len() > MAX_ASKED_FILES {
+        return Err(Error::Invalid(format!(
+            "name between 1 and {MAX_ASKED_FILES} files"
+        )));
+    }
+    let model = reviews::store(project)?.review(reference)?;
+    let vcs = reviews::vcs(project)?;
+    let working;
+    let (trees, shown) = match &model {
+        ReviewModel::Live(live) => {
+            working = with_working_copy(project, &vcs, live)?;
+            (PageRounds::working_copy(&working), 1)
+        }
+        ReviewModel::Code(code) => {
+            let latest = code.rounds().last().map(|r| r.content.number.get());
+            let latest = latest.ok_or_else(|| {
+                Error::NotFound(format!("{} has no rounds", model.identity().reference))
+            })?;
+            (PageRounds::stored(code), round.unwrap_or(latest))
+        }
+    };
+    let mut view = view_of(&vcs, &trees, (shown, against), paths)?;
+    if matches!(model, ReviewModel::Code(_))
+        && let Some(lines) =
+            super::review_lines(project, &vcs, trees.review(), (view.round, against))
+    {
+        for file in &mut view.files {
+            file.review_lines = lines.get(&file.path).cloned();
+        }
+    }
+    Ok(ReviewFiles {
+        files: view
+            .files
+            .into_iter()
+            .filter(|f| paths.contains(&f.path))
+            .collect(),
+    })
+}
+
 /// A review's page for one view (`round`, the latest when none; `against`, an earlier round). A live review is its
 /// working copy against its baseline (`view.now`, ADR-018 §4.7, ATM-1123), shown as round 1, which it never stores.
 ///
@@ -402,20 +463,42 @@ pub fn review_page(
         }
     };
     let now = matches!(model, ReviewModel::Live(_));
+    let viewing = atm_common::timings::phase("review page: the round's diff");
+    let made = match &model {
+        ReviewModel::Code(code) => project.runtime().review_views().view(
+            ViewKey {
+                folder: project.root().map(std::path::Path::to_path_buf),
+                review: model.identity().id.0.clone(),
+                rounds: code.rounds().len(),
+                shown,
+                against,
+            },
+            || view(&vcs, &trees, shown, against),
+        )?,
+        ReviewModel::Live(_) => view(&vcs, &trees, shown, against)?,
+    };
+    drop(viewing);
+    let (lines, placed) = std::thread::scope(|scope| {
+        let placing = scope.spawn(|| placed_with(&vcs, &trees, made, &drafts, &me));
+        let owning = atm_common::timings::phase("review page: whose each line is");
+        let lines = if now {
+            None
+        } else {
+            super::review_lines(project, &vcs, trees.review(), (shown, against))
+        };
+        drop(owning);
+        (lines, placing.join())
+    });
     let (mut view, chains, shown_drafts) =
-        shown_with(&vcs, &trees, (shown, against), &drafts, &me)?;
+        placed.map_err(|_| Error::failed("placing the review's comments panicked"))?;
     view.now = now;
     drop(showing);
-    let owning = atm_common::timings::phase("review page: whose each line is");
-    if !now
-        && let Some(lines) =
-            super::review_lines(project, &vcs, trees.review(), (view.round, against))
-    {
+    if let Some(lines) = lines {
         for file in &mut view.files {
             file.review_lines = lines.get(&file.path).cloned();
         }
     }
-    drop(owning);
+    keep_first_patches(&mut view, FIRST_PATCH_BYTES);
     let served = reviews::served(project, &model);
     let branching = atm_common::timings::phase("review page: its branch");
     let branch = store.branch_of(&model.identity().id).ok().flatten();

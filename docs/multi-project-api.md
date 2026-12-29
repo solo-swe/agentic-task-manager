@@ -42,6 +42,7 @@ parallel. The e2e `tasksServer` fixture and the dev server (`dashboard/build/dev
 | `GET /api/v1/projects/<id>/files?path=<p>` | an image file of that project, its bytes (§2.6) | yes |
 | `GET /api/v1/projects/<id>/reviews?q=&status=&…` | that project's code reviews (§2.9) | no |
 | `GET /api/v1/projects/<id>/reviews/<CR>?round=&against=` | a review's page for one view of it (§2.9) | no |
+| `GET /api/v1/projects/<id>/reviews/<CR>/files?round=&against=&path=…` (and v2's) | the view's files asked, with their patches: the review page's diffs it nears (§2.9, ATM-1403) | no |
 | `GET /api/v1/projects/<id>/reviews/<CR>/changes?since=<version>` (and v2's) | `{review, version}` as soon as the review is at a version other than `since` (at once without one), or 204, no body, after 25 s with no change: the review page's long poll, after which it reads the review again (§2.9, ATM-1358) | no |
 | `GET /__atm/whoami` | who this server is (§4) | no |
 | `GET /_app/version.json` | `{"version": …}`, the page's own version: SvelteKit's check for a new deployment, which it makes when the tab regains focus (atm's reload offer comes from whoami) | no |
@@ -758,19 +759,28 @@ old parameters from its hash and moves to the new address.
 - `GET …/reviews/<CR>?round=&against=`: a review's page for one view, the whole change of round `round` (the latest
   when none) from the review's base, or what changed in it since round `against` (ATM-725: the rounds' increments
   between them added up, however each round was opened; docs/code-review-design.md §3.6): `{review, summary, branch, rounds, chains, view: {round,
-  against, files: [{path, old_path, status, binary, patch, before, after}]}, needs_you, you, can}`. `can` is what its
+  against, files: [{path, old_path, status, binary, patch, added, removed, change, before, after}]}, needs_you, you, can}`. `can` is what its
   reader may do, each of `approve`, `request_changes`, `comment`, `round` and `close` as `{ok, why?}` (the review's
   rules answering, ATM-633), and each comment and reply carries `editable`, whether they may change its text (their
   own, not a poke, the review not ended; ATM-723): the page offers what these allow and has no rule of its own. Each
   file's `patch` is
   its part of the diff, `before` and `after` the revisions its two sides are read from (`documents?path=&at=`, §2.6;
-  `null` for a side the file doesn't have). Each chain has `placed`, its lines in the round shown (followed there from
+  `null` for a side the file doesn't have). A code review's page carries only its first patches (ATM-1403): the review's
+  own files, in the files tree's order, up to 64 KiB (the first one whatever its size); every other file's `patch` is
+  `null`, its `added` and `removed` lines and its `change` (a fingerprint of its patch, which the page's viewed marks
+  keep) there all the same, and the page asks for the patches it nears with `…/reviews/<CR>/files` (below). An
+  unsaved live view carries them all. atm keeps the last few views made (per review, its rounds and the view), so a
+  page read again is made from git once. Each chain has `placed`, its lines in the round shown (followed there from
   the round it was made on), `drifted`, the round and lines it was made on when its text is gone from the round
   shown, and `in_view`, whether the view holds the increment of the round it was made on (ATM-725; else the page lists
   it as on that round). A round that isn't a whole number from 1 is `400`, one the review doesn't have `404`, a round against itself
   `400`; a reference two reviews share (`CR-8`, two clones took the number) is `400` naming both (`CR-8.1`, `CR-8.2`).
   The page has the review's `version` too (ATM-1358; `null` for an unsaved live view), the one a change's `change`
   carries after it.
+- `GET …/reviews/<CR>/files?round=&against=&path=<p>&path=…` (ATM-1403): the page's files of that view with their
+  patches, `{files: [ViewFile]}`, for the paths asked (a renamed file by either of its paths), each as the page's
+  `view.files` has it, its `review_lines` too; a path the view doesn't have is left out. No path, or more than 200, is
+  `400`, as a bad round is. `live` (with `base=`) answers the working copy's. In the app, `project_review_files`.
 - `GET …/reviews/<CR>/changes?since=<version>` (ATM-1358): the review page's long poll. `{review, version}` as soon as
   the review is at a version other than `since` (at once without `since`, or when it already is), or `204` with no
   body after 25 s with none; the page then reads the review again, and asks again from the version it shows. Woken by

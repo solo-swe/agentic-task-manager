@@ -6,7 +6,7 @@ use atm_lib::clashes::ProjectClashes;
 use atm_lib::list_page::{ListGrouping, ListPage, list_page};
 use atm_lib::query::{Filters, TaskView};
 use atm_lib::releases::ReleaseViews;
-use atm_lib::review_pages::{ReviewList, ReviewPage};
+use atm_lib::review_pages::{ReviewFiles, ReviewList, ReviewPage};
 use atm_lib::reviews::Annotations;
 use atm_lib::snapshot::TaskSnapshot;
 use atm_lib::sprints::SprintViews;
@@ -394,6 +394,22 @@ pub fn review_of(
 ) -> Result<ReviewPage, AppError> {
     let member = workspaces.workspace(w)?.member(p)?;
     Ok(member.review(&review_ref(review), round, against)?)
+}
+
+/// `GET …/projects/<p>/reviews/<CR>/files?round=&against=&path=…`: the files at `paths` of a review's view, with their
+/// patches, as the user.
+///
+/// # Errors
+/// No such workspace, project, review or round; as [`atm_lib::review_pages::review_files`].
+pub fn review_files_of(
+    workspaces: &Workspaces,
+    (w, p): (&WorkspaceId, &ProjectId),
+    review: &str,
+    view: (Option<u32>, Option<u32>),
+    paths: &[String],
+) -> Result<ReviewFiles, AppError> {
+    let member = workspaces.workspace(w)?.member(p)?;
+    Ok(member.review_files(&review_ref(review), view, paths)?)
 }
 
 /// `GET …/projects/<p>/annotations?path=&at=&lines=` (ATM-1133): what is behind the file's lines, `lines` in full, else
@@ -873,6 +889,30 @@ pub async fn project_review(
         &review,
         round,
         against,
+    )
+}
+
+/// The files at `paths` of a review's view, with their patches: those its page's first answer left without one.
+///
+/// # Errors
+/// As [`review_files_of`].
+#[tauri::command]
+#[specta::specta]
+pub async fn project_review_files(
+    state: State<'_, AppState>,
+    workspace: WorkspaceId,
+    project: ProjectId,
+    review: String,
+    round: Option<u32>,
+    against: Option<u32>,
+    paths: Vec<String>,
+) -> Result<ReviewFiles, AppError> {
+    review_files_of(
+        &state.workspaces,
+        (&workspace, &project),
+        &review,
+        (round, against),
+        &paths,
     )
 }
 

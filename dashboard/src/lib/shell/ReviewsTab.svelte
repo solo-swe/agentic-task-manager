@@ -45,11 +45,13 @@
     isViewed,
     loadLineAnnotations,
     loadReview,
+    loadReviewFiles,
     loadReviews,
     loadUnsavedLive,
     revisionDocuments,
     toggleViewed,
     viewedKeys,
+    withPatches,
   } from '../review-data';
   import { isEmptyQuery, keepFilter, keptFilter, queryFrom } from '../review-filter';
   import type { TaskLinks } from '../compmd';
@@ -245,6 +247,40 @@
     return null;
   }
 
+  let fetched = $state.raw<ViewFile[]>([]);
+  let fetchedFor = '';
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- what was asked, never read by a render
+  const asked = new Set<string>();
+  let pending: ViewFile[] = [];
+  const viewOf = (page: ReviewPageAnswer) => `${page.review.id}:${page.view.round}:${page.view.against ?? ''}`;
+  const askedKey = (file: ViewFile) => `${file.path}:${file.change}`;
+  function want(page: ReviewPageAnswer, files: ViewFile[]) {
+    const key = viewOf(page);
+    if (key !== fetchedFor) {
+      [fetchedFor, fetched, pending] = [key, [], []];
+      asked.clear();
+    }
+    const fresh = files.filter((f) => !asked.has(askedKey(f)));
+    if (!fresh.length) return;
+    for (const f of fresh) asked.add(askedKey(f));
+    const first = !pending.length;
+    pending.push(...fresh);
+    if (first) queueMicrotask(() => void fetchPending(page, key));
+  }
+  async function fetchPending(page: ReviewPageAnswer, key: string) {
+    const files = pending;
+    pending = [];
+    const id = project;
+    if (!id || !files.length) return;
+    try {
+      const got = await loadReviewFiles(id, page.review.reference, page.view.round, page.view.against, files);
+      if (key === fetchedFor) fetched = [...fetched, ...got];
+    } catch (e) {
+      for (const f of files) asked.delete(askedKey(f));
+      console.error('Loading the files’ diffs failed:', e);
+    }
+  }
+
   function showHeld() {
     if (!held) return;
     shownText = JSON.stringify(held.held);
@@ -366,12 +402,13 @@
 <div class="reviews-tab" class:reviewing={!!at.review} id="reviews-tab">
   {#if at.review}
     {#if shown && project}
-      {@const page = shown}
+      {@const page = withPatches(shown, fetched)}
       <!-- Another review is another page (ATM-675, audit D2): nothing typed on one, no file it was at, stays for the next;
            and in the app another tab is another page too, its questions left open kept for it (ATM-700) -->
       {#key `${tab ?? ''}:${page.review.id}`}
         <ReviewPage
           {page}
+          onwant={(files) => want(page, files)}
           appTab={tab}
           titleHost={inTitleBar}
           project={shortName}

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './helpers';
 import { ReviewFake, UPDATES } from './review-fake';
+import { counted } from '../fixtures/review-page';
 
 const diffOf = (page: Page, path: string) => page.locator(`.diff-view[data-path="${path}"]`);
 const box = (page: Page) => page.locator('.diff-composer textarea');
@@ -417,16 +418,18 @@ test.describe('jumps (§3.8)', () => {
 test.describe('rounds of images, binary files and a submodule (§3.1)', () => {
   test('a changed image is shown old and new, side by side', async ({ page, tasksServer }) => {
     const fake = new ReviewFake(page, tasksServer);
-    fake.withFile({
-      path: 'docs/shot.png',
-      old_path: 'docs/shot.png',
-      status: 'modified',
-      binary: true,
-      submodule: null,
-      patch: '',
-      before: 'base',
-      after: 'r2',
-    });
+    fake.withFile(
+      counted({
+        path: 'docs/shot.png',
+        old_path: 'docs/shot.png',
+        status: 'modified',
+        binary: true,
+        submodule: null,
+        patch: '',
+        before: 'base',
+        after: 'r2',
+      }),
+    );
     await fake.open('?file=docs/shot.png');
     const view = page.locator('.review-file-card[data-file="docs/shot.png"]');
     await expect(view.locator('img[src*="shot.png"]')).toHaveCount(2);
@@ -434,32 +437,36 @@ test.describe('rounds of images, binary files and a submodule (§3.1)', () => {
 
   test('a binary file says it is binary, never an empty diff', async ({ page, tasksServer }) => {
     const fake = new ReviewFake(page, tasksServer);
-    fake.withFile({
-      path: 'data/blob.bin',
-      old_path: 'data/blob.bin',
-      status: 'added',
-      binary: true,
-      submodule: null,
-      patch: '',
-      before: null,
-      after: 'r2',
-    });
+    fake.withFile(
+      counted({
+        path: 'data/blob.bin',
+        old_path: 'data/blob.bin',
+        status: 'added',
+        binary: true,
+        submodule: null,
+        patch: '',
+        before: null,
+        after: 'r2',
+      }),
+    );
     await fake.open('?file=data/blob.bin');
     await expect(page.locator('.review-file-card[data-file="data/blob.bin"]')).toContainText(/binary/i);
   });
 
   test('a submodule moved shows the commits it moved between', async ({ page, tasksServer }) => {
     const fake = new ReviewFake(page, tasksServer);
-    fake.withFile({
-      path: 'lib',
-      old_path: 'lib',
-      status: 'modified',
-      binary: false,
-      submodule: { from: 'aaaaaaa1', to: 'bbbbbbb2', repository: null },
-      patch: '',
-      before: 'base',
-      after: 'r2',
-    });
+    fake.withFile(
+      counted({
+        path: 'lib',
+        old_path: 'lib',
+        status: 'modified',
+        binary: false,
+        submodule: { from: 'aaaaaaa1', to: 'bbbbbbb2', repository: null },
+        patch: '',
+        before: 'base',
+        after: 'r2',
+      }),
+    );
     await fake.open('?file=lib');
     const card = page.locator('.review-file-card[data-file="lib"]');
     await expect(card).toContainText('aaaaaaa');

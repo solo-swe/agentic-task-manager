@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use super::patches::FileChangeKind;
+use super::patches::{FileChangeKind, fingerprint, line_counts};
 use super::{
     Anchor, Draft, Error, FilePatch, Project, Result, file_patches, reviews, rounds, with_links,
 };
@@ -69,7 +69,17 @@ pub struct ViewFile {
     /// Binary: listed, no lines.
     pub binary: bool,
     pub submodule: Option<SubmoduleMove>,
-    pub patch: String,
+    /// Its part of the patch; none until the page asks for it ([`super::review_files`]), for a file past the first
+    /// ones a page holds.
+    #[specta(type = Option<String>)]
+    pub patch: Option<String>,
+    /// The lines its patch adds.
+    pub added: u32,
+    /// The lines its patch removes.
+    pub removed: u32,
+    /// Its patch's fingerprint: what a reader's *viewed* mark is kept with, so it doesn't carry over to a file that
+    /// changed.
+    pub change: String,
     /// Where its left side is read from; none for a file added, or a files round's whole change.
     pub before: Option<String>,
     /// Where its right side is read from; none for a file deleted.
@@ -189,6 +199,15 @@ pub(super) fn view(
     shown: u32,
     against: Option<u32>,
 ) -> Result<ReviewView> {
+    view_of(vcs, trees, (shown, against), &[])
+}
+
+pub(super) fn view_of(
+    vcs: &atm_vcs::Vcs,
+    trees: &PageRounds,
+    (shown, against): (u32, Option<u32>),
+    paths: &[String],
+) -> Result<ReviewView> {
     trees.round(shown)?;
     if against == Some(shown) {
         return Err(Error::Invalid(format!(
@@ -196,7 +215,9 @@ pub(super) fn view(
         )));
     }
     let since = against.map_or(rounds::RoundStart::Base, rounds::RoundStart::Round);
-    let made = rounds::between(vcs, &trees.trees, since, shown)?;
+    let diffing = atm_common::timings::phase("review page: the diff from git");
+    let made = rounds::between_paths(vcs, &trees.trees, since, shown, paths)?;
+    drop(diffing);
     let from_nothing = trees.review().baseline().history_point().is_none();
     let before = (!(against.is_none() && from_nothing)).then(|| made.before.to_string());
     let after = made.after.to_string();
@@ -217,24 +238,30 @@ pub(super) fn view(
             }
         })
     };
-    let entry = |file: &FilePatch, before: Option<&String>, after: &String| ViewFile {
-        path: file.path.clone(),
-        old_path: file.old_path.clone(),
-        status: file.status,
-        binary: file.binary,
-        submodule: submodule(file),
-        patch: file.patch.clone(),
-        before: if file.status == FileChangeKind::Added {
-            None
-        } else {
-            before.cloned()
-        },
-        after: if file.status == FileChangeKind::Deleted {
-            None
-        } else {
-            Some(after.clone())
-        },
-        review_lines: None,
+    let entry = |file: &FilePatch, before: Option<&String>, after: &String| {
+        let (added, removed) = line_counts(&file.patch);
+        ViewFile {
+            path: file.path.clone(),
+            old_path: file.old_path.clone(),
+            status: file.status,
+            binary: file.binary,
+            submodule: submodule(file),
+            added,
+            removed,
+            change: fingerprint(&file.patch),
+            patch: Some(file.patch.clone()),
+            before: if file.status == FileChangeKind::Added {
+                None
+            } else {
+                before.cloned()
+            },
+            after: if file.status == FileChangeKind::Deleted {
+                None
+            } else {
+                Some(after.clone())
+            },
+            review_lines: None,
+        }
     };
     let side = |file: &FilePatch| {
         let mut out = vec![entry(file, before.as_ref(), &after)];
@@ -280,6 +307,43 @@ pub(super) fn view(
         files,
         now: false,
     })
+}
+
+pub(super) const FIRST_PATCH_BYTES: usize = 64 * 1024;
+
+pub(super) fn keep_first_patches(view: &mut ReviewView, budget: usize) {
+    let mut order: Vec<usize> = (0..view.files.len()).collect();
+    order.sort_by(|&a, &b| tree_order(&view.files[a], &view.files[b]));
+    let mut kept = 0;
+    for index in order {
+        let file = &mut view.files[index];
+        let own = file
+            .review_lines
+            .as_ref()
+            .is_none_or(|lines| lines.in_review);
+        let size = file.patch.as_ref().map_or(0, String::len);
+        if own && (kept == 0 || kept + size <= budget) {
+            kept += size.max(1);
+        } else {
+            file.patch = None;
+        }
+    }
+}
+
+fn tree_order(a: &ViewFile, b: &ViewFile) -> std::cmp::Ordering {
+    let (da, db): (Vec<&str>, Vec<&str>) =
+        (a.path.split('/').collect(), b.path.split('/').collect());
+    for i in 0..da.len().min(db.len()) {
+        let last_a = i == da.len() - 1 && a.submodule.is_none();
+        let last_b = i == db.len() - 1 && b.submodule.is_none();
+        if last_a != last_b {
+            return last_a.cmp(&last_b);
+        }
+        if da[i] != db[i] {
+            return da[i].cmp(db[i]);
+        }
+    }
+    da.len().cmp(&db.len())
 }
 
 fn shown_chain(
@@ -409,15 +473,84 @@ pub(super) fn shown_with(
     drafts: &[Draft],
     me: &Actor,
 ) -> Result<(ReviewView, Vec<ShownChain>, Vec<ShownDraft>)> {
-    let viewing = atm_common::timings::phase("review page: the round's diff");
-    let view = view(vcs, trees, shown, against)?;
-    drop(viewing);
+    let made = view(vcs, trees, shown, against)?;
+    Ok(placed_with(vcs, trees, made, drafts, me))
+}
+
+/// The views of stored review rounds a long-running atm has made (ATM-1403): a stored round's commits never change,
+/// so its view is made once and served again, its patches and all.
+#[derive(Debug, Default)]
+pub struct ReviewViews(std::sync::Mutex<Vec<(ViewKey, std::sync::Arc<ReviewView>)>>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ViewKey {
+    pub(super) folder: Option<std::path::PathBuf>,
+    pub(super) review: String,
+    pub(super) rounds: usize,
+    pub(super) shown: u32,
+    pub(super) against: Option<u32>,
+}
+
+const KEPT_VIEWS: usize = 4;
+
+impl ReviewViews {
+    pub(super) fn view(
+        &self,
+        key: ViewKey,
+        make: impl FnOnce() -> Result<ReviewView>,
+    ) -> Result<ReviewView> {
+        let kept = |views: &mut Vec<(ViewKey, std::sync::Arc<ReviewView>)>| {
+            let at = views.iter().position(|(k, _)| *k == key)?;
+            let found = views.remove(at);
+            let view = found.1.clone();
+            views.push(found);
+            Some(view)
+        };
+        if let Some(view) = kept(&mut self.lock()) {
+            return Ok((*view).clone());
+        }
+        let fresh = make()?;
+        let mut views = self.lock();
+        views.push((key, std::sync::Arc::new(fresh.clone())));
+        let over = views.len().saturating_sub(KEPT_VIEWS);
+        views.drain(..over);
+        Ok(fresh)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(ViewKey, std::sync::Arc<ReviewView>)>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+pub(super) fn placed_with(
+    vcs: &atm_vcs::Vcs,
+    trees: &PageRounds,
+    view: ReviewView,
+    drafts: &[Draft],
+    me: &Actor,
+) -> (ReviewView, Vec<ShownChain>, Vec<ShownDraft>) {
+    let (shown, against) = (view.round, view.against);
     let placing = atm_common::timings::phase("review page: each chain placed");
     let all = trees.review().chains();
-    let chains = all
-        .iter()
-        .filter_map(|c| shown_chain(vcs, trees, c, (shown, against), me))
-        .collect();
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
+    let chains = std::thread::scope(|scope| {
+        let placing: Vec<_> = all
+            .chunks(all.len().div_ceil(threads).max(1))
+            .map(|some| {
+                scope.spawn(move || {
+                    some.iter()
+                        .filter_map(|c| shown_chain(vcs, trees, c, (shown, against), me))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        placing
+            .into_iter()
+            .flat_map(|part| part.join().unwrap_or_default())
+            .collect()
+    });
     drop(placing);
     let drafts = drafts
         .iter()
@@ -431,7 +564,7 @@ pub(super) fn shown_with(
                 .map(|c| placement(vcs, trees, &c.place, (shown, against))),
         })
         .collect();
-    Ok((view, chains, drafts))
+    (view, chains, drafts)
 }
 
 pub(super) fn drafts_of(project: &Project, reference: &reviews::ReviewRef) -> Vec<Draft> {

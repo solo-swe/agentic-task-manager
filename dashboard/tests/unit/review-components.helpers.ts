@@ -1,18 +1,26 @@
 import type { ReviewPage, ShownChain, ViewFile } from '$generated/api';
+import { countsOf, fingerprintOf } from '../fixtures/review-page';
 
 const PATCH = '@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n';
 
-export const file = (path: string, more: Partial<ViewFile> = {}): ViewFile => ({
-  path,
-  old_path: path,
-  status: 'modified',
-  binary: false,
-  submodule: null,
-  patch: PATCH,
-  before: 'base1',
-  after: 'head2',
-  ...more,
-});
+/** A file of a view as atm serves it: `more.patch` (else a small one, `null` for one not asked for yet) with its
+ * counts and fingerprint */
+export const file = (path: string, more: Partial<ViewFile> = {}): ViewFile => {
+  const patch = more.patch === undefined ? PATCH : more.patch;
+  return {
+    path,
+    old_path: path,
+    status: 'modified',
+    binary: false,
+    submodule: null,
+    before: 'base1',
+    after: 'head2',
+    ...countsOf(patch ?? ''),
+    change: fingerprintOf(patch ?? ''),
+    ...more,
+    patch,
+  };
+};
 
 /** A chain of one comment by Ana, on line 2 of `path`, or on the review as a whole (`null`) */
 export const chain = (id: string, path: string | null, resolved = false): ShownChain => ({

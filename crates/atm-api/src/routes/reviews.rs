@@ -71,6 +71,18 @@ pub(super) fn get_review(
     }
 }
 
+pub(super) fn get_review_files(project: &Member, review: &ReviewRef, query: &Query) -> Response {
+    let (round, against) = match (round_number(query, "round"), round_number(query, "against")) {
+        (Ok(round), Ok(against)) => (round, against),
+        (Err(why), _) | (_, Err(why)) => return send_error(StatusCode::BAD_REQUEST, &why),
+    };
+    let paths: Vec<String> = query.all("path").map(String::from).collect();
+    match project.review_files(review, (round, against), &paths) {
+        Ok(files) => ok_json(&files, None),
+        Err(e) => error_response(&e),
+    }
+}
+
 const REVIEW_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
 
 pub(super) fn wait_for_review_change(

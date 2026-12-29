@@ -26,6 +26,11 @@ impl CommitOwners {
         self.0.insert(commit, task);
     }
 
+    /// Every task a commit is recorded as.
+    pub fn tasks(&self) -> impl Iterator<Item = &TaskKey> {
+        self.0.values()
+    }
+
     /// The task `commit` was recorded as, if any (not its message's key).
     #[must_use]
     pub fn recorded(&self, commit: &CommitId) -> Option<&TaskKey> {

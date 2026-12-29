@@ -5,21 +5,13 @@ import type { DocumentSource } from '../../src/lib/documents/source';
 import ReviewFile, { FAR, MARGIN, holdNearCards, inView, whenIdle } from '../../src/lib/reviews/ReviewFile.svelte';
 import type { ViewFile } from '$generated/api';
 import type { PlacedChain } from '../../src/lib/reviews/types';
+import { file as viewFile } from './review-components.helpers';
 
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
 
-const file = (more: Partial<ViewFile> = {}): ViewFile => ({
-  path: 'src/a.rs',
-  old_path: 'src/a.rs',
-  status: 'modified',
-  binary: false,
-  submodule: null,
-  patch: '@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+three\n',
-  before: 'b',
-  after: 'a',
-  ...more,
-});
+const file = (more: Partial<ViewFile> = {}): ViewFile =>
+  viewFile('src/a.rs', { patch: '@@ -1,2 +1,3 @@\n one\n-two\n+TWO\n+three\n', before: 'b', after: 'a', ...more });
 
 const side = (text: string): DocumentSource => ({
   id: text,

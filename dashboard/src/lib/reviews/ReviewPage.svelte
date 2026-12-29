@@ -91,7 +91,9 @@
     appTab,
     titleHost,
     annotations,
+    onwant,
   }: {
+    onwant?: (files: ViewFile[]) => void;
     annotations?: LineLinks;
     page: ReviewPage;
     project?: string | null;
@@ -527,15 +529,24 @@
     const cards = list ? [...list.querySelectorAll<HTMLElement>('.review-file-card')] : [];
     found = wantedText ? cards.flatMap((card) => findAll(card, query)) : [];
     const drawnWith = new Set(found.map(cardPathOf));
+    const unloaded = files.filter((f) => f.patch === null && !f.binary);
+    if (wantedText && unloaded.length) onwant?.(unloaded);
     foundElsewhere = wantedText
       ? files
-          .filter((f) => !drawnWith.has(f.path) && !isDrawn(f.path) && normalized(f.patch).includes(wantedText))
+          .filter((f) => !drawnWith.has(f.path) && !isDrawn(f.path) && normalized(f.patch ?? '').includes(wantedText))
           .map((f) => f.path)
       : [];
     const first = keepAt === null ? 0 : found.findIndex((r) => cardPathOf(r) === keepAt);
     foundAt = found.length ? Math.max(0, first) : -1;
     showFound();
   }
+  const loadedPatches = $derived(files.filter((f) => f.patch !== null).length);
+  $effect(() => {
+    void loadedPatches;
+    untrack(() => {
+      if (finding && findQuery) search(findQuery, found[foundAt] ? cardPathOf(found[foundAt]) : null);
+    });
+  });
   function showFound() {
     markMatches(found, foundAt);
     const range = found[foundAt];
@@ -1008,6 +1019,7 @@
             onstart={(at) => void startThread(f.path, at)}
             starting={starting?.path === f.path ? starting.at : null}
             you={page.you}
+            onwant={onwant ? () => onwant([f]) : undefined}
           />
         {/each}
       </div>

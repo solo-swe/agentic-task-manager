@@ -220,6 +220,40 @@ fn a_round_that_isnt_a_rounds_number_is_400() {
 }
 
 #[test]
+fn a_reviews_files_are_atm_libs_for_the_paths_asked_untagged() {
+    let dir = TestDir::new();
+    let member = with_review(&dir).member("p1");
+    let got = answer(get_review_files(
+        &member,
+        &r("CR-1"),
+        &query("path=a.txt&path=b.txt"),
+    ));
+    assert_eq!(got.status, StatusCode::OK);
+    assert_eq!(got.tag(), "");
+    let paths = vec!["a.txt".to_owned(), "b.txt".to_owned()];
+    assert_eq!(
+        got.json(),
+        json!(
+            member
+                .review_files(&r("CR-1"), (None, None), &paths)
+                .unwrap()
+        )
+    );
+    assert_eq!(got.json()["files"][0]["path"], "a.txt");
+    assert!(got.json()["files"][0]["patch"].is_string());
+    for (review, text, status) in [
+        ("CR-1", "", StatusCode::BAD_REQUEST),
+        ("CR-1", "path=a.txt&round=x", StatusCode::BAD_REQUEST),
+        ("CR-1", "path=a.txt&round=2", StatusCode::NOT_FOUND),
+        ("CR-9", "path=a.txt", StatusCode::NOT_FOUND),
+    ] {
+        let refused = answer(get_review_files(&member, &r(review), &query(text)));
+        assert_eq!(refused.status, status, "{review} {text}");
+        assert_ne!(refused.error(), "", "{review} {text}");
+    }
+}
+
+#[test]
 fn a_page_atm_lib_refuses_is_its_status() {
     let dir = TestDir::new();
     let member = with_review(&dir).member("p1");

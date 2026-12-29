@@ -791,4 +791,20 @@ fn a_projects_reviews_are_atm_libs_and_one_not_there_its_refusal() {
     .expect("the unsaved view");
     assert_eq!(served.review, unsaved.review);
     assert_eq!(served.can, unsaved.can);
+    let paths = vec!["a.txt".to_owned()];
+    let missing = member(&atm)
+        .review_files(&review_ref("CR-9"), (None, None), &paths)
+        .expect_err("no CR-9");
+    assert_eq!(
+        block_on(project_review_files(
+            app.state(),
+            default(),
+            p1(),
+            "CR-9".into(),
+            None,
+            None,
+            paths
+        )),
+        Err(AppError::from(missing))
+    );
 }

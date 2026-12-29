@@ -46,7 +46,34 @@ export function chainOn(id: string, path: string, line: number, round: number, c
   };
 }
 
-export const APP: ViewFile = {
+/** The fingerprint atm gives a patch (atm-lib's `fingerprint`): what a file's *viewed* mark is kept with */
+export function fingerprintOf(patch: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < patch.length; i++) {
+    hash ^= patch.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+/** The lines a patch adds and removes, as atm counts them (atm-lib's `line_counts`) */
+export function countsOf(patch: string): { added: number; removed: number } {
+  let [added, removed, inHunk] = [0, 0, false];
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('@@')) inHunk = true;
+    else if (line.startsWith('diff --git ')) inHunk = false;
+    else if (inHunk && line.startsWith('+')) added++;
+    else if (inHunk && line.startsWith('-')) removed++;
+  }
+  return { added, removed };
+}
+
+/** A file of a view as atm serves it: its counts and fingerprint from its patch */
+export function counted(file: Omit<ViewFile, 'added' | 'removed' | 'change'> & { patch: string }): ViewFile {
+  return { ...file, ...countsOf(file.patch), change: fingerprintOf(file.patch) };
+}
+
+export const APP: ViewFile = counted({
   path: 'src/app.rs',
   old_path: 'src/app.rs',
   status: 'modified',
@@ -55,9 +82,9 @@ export const APP: ViewFile = {
   patch: APP_PATCH,
   before: 'base',
   after: 'r2',
-};
+});
 
-export const NOTES_FILE: ViewFile = {
+export const NOTES_FILE: ViewFile = counted({
   path: 'docs/notes.md',
   old_path: 'docs/notes.md',
   status: 'added',
@@ -66,7 +93,7 @@ export const NOTES_FILE: ViewFile = {
   patch: NOTES_PATCH,
   before: null,
   after: 'r2',
-};
+});
 
 /** CR-7, waiting on Ana: two rounds of the agent's commits, two files, Ana's question on line 5 */
 export function reviewFixture(): ReviewPage {

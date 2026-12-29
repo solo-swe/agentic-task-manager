@@ -43,9 +43,9 @@ use commands::{
 };
 use commands::{
     add_review_comment, add_review_draft, close_review, create_review, list_review_drafts,
-    poke_review, project_annotations, project_review, project_reviews, remove_review_draft,
-    reopen_review, reply_to_review_comment, set_review_baseline, set_review_tasks,
-    submit_review_decision, update_review_comment, update_review_draft,
+    poke_review, project_annotations, project_review, project_review_files, project_reviews,
+    remove_review_draft, reopen_review, reply_to_review_comment, set_review_baseline,
+    set_review_tasks, submit_review_decision, update_review_comment, update_review_draft,
 };
 use commands::{
     add_task, comment_on_task, edit_task, inbox_asked, move_task_status, redo_task,
@@ -123,6 +123,7 @@ macro_rules! app_commands {
                 logo,
                 project_reviews,
                 project_review,
+                project_review_files,
                 project_annotations,
                 subscribe_workspace::<$runtime>,
                 subscribe_project::<$runtime>,

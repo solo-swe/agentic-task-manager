@@ -60,4 +60,7 @@ pub trait ProjectRuntime: Send + Sync {
 
     /// The task digests it keeps, one per project and collection.
     fn task_digests(&self) -> &crate::task_digest::TaskDigests;
+
+    /// The views of stored review rounds it keeps, made once each (ATM-1403).
+    fn review_views(&self) -> &crate::review_pages::ReviewViews;
 }

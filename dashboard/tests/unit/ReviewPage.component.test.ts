@@ -5,23 +5,10 @@ import type { DocumentSource } from '../../src/lib/documents/source';
 import ReviewPage from '../../src/lib/reviews/ReviewPage.svelte';
 import type { ReviewPage as ReviewPageData, ShownChain, ShownDraft, ViewFile } from '$generated/api';
 import { settled } from './components.helpers';
+import { file } from './review-components.helpers';
 
 const loadCompmd = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCompmd }));
-
-const PATCH = '@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n';
-
-const file = (path: string, more: Partial<ViewFile> = {}): ViewFile => ({
-  path,
-  old_path: path,
-  status: 'modified',
-  binary: false,
-  submodule: null,
-  patch: PATCH,
-  before: 'base1',
-  after: 'head2',
-  ...more,
-});
 
 const chain = (id: string, path: string | null, more: Partial<ShownChain> = {}, resolved = false): ShownChain => ({
   id,

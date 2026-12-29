@@ -238,13 +238,23 @@ fn progress_page(project: &Member, query: &Query, _: &HeaderMap) -> Response {
     tab_pages::get_progress_page(project, query)
 }
 
+fn review_files(project: &Member, query: &Query, _: &HeaderMap) -> Response {
+    reviews::get_review_files(project, &ReviewRef("CR-7".into()), query)
+}
+
 #[test]
 fn each_project_path_answers_its_read_of_its_workspaces_project() {
     type ReadRoute = fn(&Member, &Query, &HeaderMap) -> Response;
     let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
-    let reads: [(&str, &str, &str, ReadRoute); 24] = [
+    let reads: [(&str, &str, &str, ReadRoute); 25] = [
+        (
+            "reviews/CR-7/files",
+            "reviews/CR-7/files",
+            "path=a.md",
+            review_files,
+        ),
         ("kanban", "kanban", "status=pending", |p, q, _| {
             kanban::get_kanban(p, q)
         }),
@@ -318,6 +328,13 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
         };
         assert_same(&served(&projects, &v1, text, &plain()), &expected, &v1);
     }
+}
+
+#[test]
+fn a_reviews_drafts_and_annotations_are_v2_paths_only() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let fixture = two_workspaces(&dir);
+    let projects = Projects::of(fixture.workspaces());
     let work = projects
         .workspaces
         .get(&workspace_named("work"))

@@ -51,6 +51,7 @@ const COMMANDS: &[&str] = &[
     "logo",
     "project_reviews",
     "project_review",
+    "project_review_files",
     "project_annotations",
     "subscribe_workspace",
     "subscribe_project",

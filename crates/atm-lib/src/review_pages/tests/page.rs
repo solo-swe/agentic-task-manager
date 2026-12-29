@@ -44,6 +44,16 @@ fn repository_changing(
     files: Vec<ChangedFile>,
     lib: Option<Vcs>,
 ) -> Vcs {
+    repository_counting(working, patch, files, lib, &Arc::default())
+}
+
+fn repository_counting(
+    working: &Arc<Mutex<String>>,
+    patch: &str,
+    files: Vec<ChangedFile>,
+    lib: Option<Vcs>,
+    diffs: &Arc<std::sync::atomic::AtomicUsize>,
+) -> Vcs {
     let mut git = MockVersionControl::new();
     git.expect_in_repository().return_const(true);
     git.expect_shown_folder().return_const(None);
@@ -61,7 +71,9 @@ fn repository_changing(
     git.expect_tree_after()
         .returning(|_, _, _| ObjectId::parse(TREE));
     let patch = patch.to_owned();
+    let counted = Arc::clone(diffs);
     git.expect_diff_between().returning(move |_, _, _, _| {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(Diff {
             patch: patch.clone(),
             files: files.clone(),
@@ -183,6 +195,9 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             "binary",
             "submodule",
             "patch",
+            "added",
+            "removed",
+            "change",
             "before",
             "after"
         ]
@@ -197,7 +212,7 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             "round": 1, "against": null, "now": false,
             "files": [{
                 "path": "a.rs", "old_path": "a.rs", "status": "modified", "binary": false, "submodule": null,
-                "patch": PATCH, "before": BASE, "after": TREE
+                "patch": PATCH, "added": 1, "removed": 1, "change": "f64fa94f", "before": BASE, "after": TREE
             }]
         })
     );
@@ -438,6 +453,79 @@ fn each_chains_standing_is_in_the_latest_round() {
         .collect();
     assert_eq!(got, [("t1", 1, Some((1, 1))), ("t2", 1, None)]);
     assert!(super::super::chain_standings(&hakan, &ReviewRef("CR-9".into())).is_err());
+}
+
+#[test]
+fn each_file_of_a_page_carries_its_counts_and_its_patchs_fingerprint() {
+    let page = review_page(&opened(), &cr1(), None, None).unwrap();
+    let file = &page["view"]["files"][0];
+    assert_eq!((&file["added"], &file["removed"]), (&json!(1), &json!(1)));
+    assert_eq!(
+        file["change"],
+        json!(super::super::patches::fingerprint(PATCH))
+    );
+    assert_eq!(
+        file["patch"],
+        json!(PATCH),
+        "within the first answer's budget"
+    );
+}
+
+#[test]
+fn a_stored_rounds_view_is_made_once_while_its_runtime_lives() {
+    let working = Arc::new(Mutex::new(String::new()));
+    let diffs = Arc::default();
+    let a_rs = ChangedFile {
+        path: "a.rs".into(),
+        status: 'M',
+        from: None,
+        binary: false,
+    };
+    let reviewed = opened_in(project_on(
+        &tasks(&[in_progress("T-1")]),
+        AGENT,
+        repository_counting(&working, PATCH, vec![a_rs], None, &diffs),
+    ));
+    let first = review_page(&reviewed, &cr1(), None, None).unwrap();
+    let again = review_page(&reviewed, &cr1(), Some(1), None).unwrap();
+    assert_eq!(first["view"], again["view"]);
+    assert_eq!(diffs.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_reviews_files_are_those_asked_with_their_patches_and_lines() {
+    let reviewed = opened();
+    let asked = |paths: &[&str]| {
+        let paths: Vec<String> = paths.iter().map(ToString::to_string).collect();
+        super::super::review_files(&reviewed, &cr1(), (None, None), &paths)
+    };
+    let files = asked(&["a.rs", "elsewhere.rs"]).unwrap().files;
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, "a.rs");
+    assert_eq!(files[0].patch.as_deref(), Some(PATCH));
+    assert_eq!(asked(&["gone.rs"]).unwrap().files, []);
+    for refused in [Vec::new(), vec!["a.rs"; super::super::MAX_ASKED_FILES + 1]] {
+        assert_eq!(
+            asked(&refused).unwrap_err().code(),
+            2,
+            "{} paths",
+            refused.len()
+        );
+    }
+    let paths = vec!["a.rs".to_owned()];
+    assert!(
+        super::super::review_files(&reviewed, &ReviewRef("CR-9".into()), (None, None), &paths)
+            .is_err()
+    );
+    let (live, _) = live();
+    let files = super::super::review_files(&live, &cr1(), (None, None), &paths)
+        .unwrap()
+        .files;
+    assert_eq!(
+        files[0].patch.as_deref(),
+        Some(PATCH),
+        "a live review's working copy"
+    );
 }
 
 #[test]

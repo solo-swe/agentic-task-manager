@@ -28,10 +28,13 @@ pub use ownership::{OtherWriters, ReviewLines, review_lines};
 pub use page::*;
 pub use patches::*;
 pub use view::{
-    CommentOrigin, ReviewView, ShownChain, ShownComment, ShownDraft, SubmoduleMove, ViewFile,
-    ViewPlacement,
+    CommentOrigin, ReviewView, ReviewViews, ShownChain, ShownComment, ShownDraft, SubmoduleMove,
+    ViewFile, ViewPlacement,
 };
-use view::{PageRounds, drafts_of, shown_with};
+use view::{
+    FIRST_PATCH_BYTES, PageRounds, ViewKey, drafts_of, keep_first_patches, placed_with, shown_with,
+    view, view_of,
+};
 pub use waiting::*;
 
 #[cfg(test)]

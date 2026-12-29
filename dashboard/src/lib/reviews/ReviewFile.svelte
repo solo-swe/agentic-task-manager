@@ -60,7 +60,6 @@
   import ReviewImage, { isImage } from './ReviewImage.svelte';
   import { draftActions } from './drafts';
   import { focusOnShow } from './focus';
-  import { lineCounts } from './page';
   import type { ReviewLines, ViewFile } from '$generated/api';
   import type { Chain, PlacedChain, LineSelection } from './types';
 
@@ -95,7 +94,9 @@
     onstart,
     starting = null,
     you = '',
+    onwant,
   }: {
+    onwant?: () => void;
     annotate?: FileAnnotator;
     onthread?: (chain: Chain) => void;
     onstart?: (picked: LineSelection | null) => void;
@@ -128,7 +129,7 @@
     onround: (round: number) => void;
   } = $props();
 
-  const counts = $derived(lineCounts(file.patch));
+  const counts = $derived({ added: file.added, removed: file.removed });
   const statusLetter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } as const;
 
   const moved = $derived(file.submodule ?? null);
@@ -219,6 +220,9 @@
     };
   });
   const estimate = $derived(measured || (counts.added + counts.removed + 8) * 20);
+  $effect(() => {
+    if (near && file.patch === null && !file.binary && !moved) untrack(() => onwant?.());
+  });
 </script>
 
 <section
@@ -363,7 +367,9 @@
         </div>
       {:else if file.binary}
         <p class="review-empty">A binary file: listed, not shown.</p>
-      {:else if near}
+      {:else if near && file.patch === null}
+        <div class="review-file-later diff-loading" style:height="{estimate}px"></div>
+      {:else if near && file.patch !== null}
         <DiffView
           path={file.path}
           oldPath={file.old_path}

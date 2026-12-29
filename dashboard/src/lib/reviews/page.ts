@@ -178,20 +178,6 @@ export function filesIn(rows: TreeRow[], folder: string): ViewFile[] {
   return rows.flatMap((row) => (row.kind === 'file' && inside(row.file.path, folder) ? [row.file] : []));
 }
 
-/** How many lines a file's patch adds and removes (its hunks' lines, not its headers) */
-export function lineCounts(patch: string): FileTotals {
-  let added = 0;
-  let removed = 0;
-  let inHunk = false;
-  for (const line of patch.split('\n')) {
-    if (line.startsWith('@@')) inHunk = true;
-    else if (line.startsWith('diff --git ')) inHunk = false;
-    else if (inHunk && line.startsWith('+')) added++;
-    else if (inHunk && line.startsWith('-')) removed++;
-  }
-  return { added, removed };
-}
-
 /** The lines a patch, or a round's files together, add and remove */
 export interface FileTotals {
   added: number;
@@ -199,14 +185,11 @@ export interface FileTotals {
 }
 
 /** The lines `files` add and remove together: the Overview's Changes and the tree's head */
-export function fileTotals(files: readonly { patch: string }[]): FileTotals {
-  return files.reduce(
-    (sum, f) => {
-      const c = lineCounts(f.patch);
-      return { added: sum.added + c.added, removed: sum.removed + c.removed };
-    },
-    { added: 0, removed: 0 },
-  );
+export function fileTotals(files: readonly FileTotals[]): FileTotals {
+  return files.reduce((sum, f) => ({ added: sum.added + f.added, removed: sum.removed + f.removed }), {
+    added: 0,
+    removed: 0,
+  });
 }
 
 /** The view's sides that are a files round's tree, each with the files it holds (ATM-1105): round N's side (`after`)
@@ -469,18 +452,8 @@ export function threadsWidth(width: number, page: number): number {
   return Math.round(Math.min(most, Math.max(THREADS_WIDTH.least, asked)));
 }
 
-/** A short hash of a text (FNV-1a), for a key that changes with a file's change */
-export function hashOf(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16);
-}
-
 /** The key a file's *viewed* tick is kept under: its review, the view (round, against), the file and its change, so a
  * tick doesn't carry over to a file that changed */
 export function viewedKey(review: string, round: number, against: number | null, file: ViewFile): string {
-  return [review, round, against ?? '', file.path, hashOf(file.patch)].join(':');
+  return [review, round, against ?? '', file.path, file.change].join(':');
 }

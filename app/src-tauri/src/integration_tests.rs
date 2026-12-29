@@ -843,6 +843,7 @@ fn app_with_the_reads(
             logo,
             project_reviews,
             project_review,
+            project_review_files,
             unsubscribe,
             agents_status,
             connect_agents,
