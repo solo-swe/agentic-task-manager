@@ -30,6 +30,7 @@ const DOES: Record<ShortcutName, string> = {
   help: 'atm Help',
   sidebar_entries: 'The sidebar’s entries, with 1 to 9',
   project_tabs: 'The project’s tabs, with 1 to 9',
+  switcher_entries: 'The project switcher’s entries, with 0 to 9 (the zoom shell)',
   show_keys: 'The list of keys',
   add_to_inbox: 'Add to the inbox',
   level_up: 'One level up (the zoom shell)',

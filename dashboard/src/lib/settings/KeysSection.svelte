@@ -16,7 +16,7 @@
     type KeyRowSetting,
   } from '../key-settings';
   import { keymap } from '../keymap.svelte';
-  import { heldLabel, keyLabel, type ShortcutName } from '../shortcuts';
+  import { firstNumber, heldLabel, keyLabel, type ShortcutName } from '../shortcuts';
 
   const mac = $derived(heldHints.mac);
   const rows = $derived(keyRows(mac));
@@ -33,7 +33,7 @@
   function keyShown(row: KeyRowSetting): string | null {
     if (row.scope === 'numbers') {
       const held = heldLabel(keymap.value, row.action);
-      return held === null ? null : `${held} 1–9`;
+      return held === null ? null : `${held} ${firstNumber(row.action)}–9`;
     }
     return keyLabel(keymap.value, row.action);
   }

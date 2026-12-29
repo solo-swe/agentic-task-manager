@@ -1,35 +1,13 @@
 <script lang="ts">
   import { DropdownMenu } from 'bits-ui';
-  import { placeOf } from '../../address';
-  import { availableView, shownTabs } from '../../customization';
-  import { customization } from '../../customization.svelte';
   import { navigate } from '../../navigation';
-  import { chosenCount } from '../../needs-you-choice';
-  import { switcherEntries, type SwitcherEntry } from '../../project-switcher';
-  import { dashboard } from '../../state.svelte';
+  import type { SwitcherEntry } from '../../project-switcher';
   import { tabActions, wantsNewTab } from '../../tab-actions';
+  import { pageSwitcher } from './switcher.svelte';
 
   const tabs = tabActions();
 
-  const entries = $derived.by(() => {
-    const c = customization.value;
-    return switcherEntries(
-      placeOf(dashboard.address),
-      dashboard.workspace,
-      dashboard.projects
-        .filter((p) => !p.missing)
-        .map((p) => ({
-          id: p.id,
-          name: dashboard.nameOf(p.id) ?? p.name,
-          waiting: chosenCount(p, dashboard.needsYouChoice),
-        })),
-      {
-        project: shownTabs<string>(availableView(c, 'project', c.project_view)),
-        all: shownTabs<string>(availableView(c, 'all', c.all_projects_view)),
-      },
-      'pages',
-    );
-  });
+  const entries = $derived(pageSwitcher());
 
   function go(e: MouseEvent, address: string) {
     e.preventDefault();

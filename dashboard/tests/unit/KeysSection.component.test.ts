@@ -76,9 +76,17 @@ describe('Settings ▸ Keys (docs/keyboard-shortcuts-design.md §3.8)', () => {
 
   it('the numbers as a pair of modifiers, recorded with a digit', async () => {
     const { container } = render(KeysSection);
+    await record(container, 'project_tabs', { key: '#', code: 'Digit3', shiftKey: true });
+    expect(lastKeys()).toEqual([{ action: 'project_tabs', platform: 'others', key: 'Shift' }]);
+    expect(shown(container, 'project_tabs')).toBe('Shift 1–9');
+  });
+
+  it('the project switcher’s pair (ATM-1414) is Alt+Shift by default, and another numbers pair can’t take it', async () => {
+    const { container } = render(KeysSection);
+    expect(shown(container, 'switcher_entries')).toBe('Alt+Shift 0–9');
     await record(container, 'project_tabs', { key: '#', code: 'Digit3', altKey: true, shiftKey: true });
-    expect(lastKeys()).toEqual([{ action: 'project_tabs', platform: 'others', key: 'Alt+Shift' }]);
-    expect(shown(container, 'project_tabs')).toBe('Alt+Shift 1–9');
+    expect(container.querySelector('#key-refused')).toHaveTextContent('The project switcher’s entries');
+    expect(api.saved).toEqual([]);
   });
 
   it('another action’s key is refused, saying whose; Move it here gives it this one, the other none', async () => {

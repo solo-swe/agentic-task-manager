@@ -106,15 +106,18 @@ export function modifiersHeld(
   return sameSet(heldSet(e as KeyPress), modifierSet(combo.split('+'), map.mac));
 }
 
-/** The digit 1 to 9 `e` presses with `action`'s modifiers (a `numbers` action's), by its place on the keyboard as
- * Shift changes the character; none for any other key */
+/** The first digit a `numbers` action takes: 0 for the project switcher's (0 All projects, ATM-1414), 1 for the others */
+export const firstNumber = (action: ShortcutName): 0 | 1 => (action === 'switcher_entries' ? 0 : 1);
+
+/** The digit `e` presses with `action`'s modifiers (a `numbers` action's), from its first number to 9, by its place on
+ * the keyboard as Shift changes the character; none for any other key */
 export function numberPressed(
   e: Pick<KeyPress, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
   map: Keymap,
   action: ShortcutName,
 ): number | null {
   const combo = map.keys[action];
-  const digit = /^Digit([1-9])$/.exec(e.code);
+  const digit = (firstNumber(action) === 0 ? /^Digit([0-9])$/ : /^Digit([1-9])$/).exec(e.code);
   if (!combo || !digit) return null;
   return sameSet(heldSet(e as KeyPress), modifierSet(combo.split('+'), map.mac)) ? Number(digit[1]) : null;
 }

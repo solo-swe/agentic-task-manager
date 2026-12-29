@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { MenuDef } from '../../src/lib/api/menu';
-import { appKeys, everywhereKeys, isKeysKey, levelUpTarget, menuKeys, ownKeys } from '../../src/lib/app-keys';
+import {
+  appKeys,
+  everywhereKeys,
+  isKeysKey,
+  levelUpTarget,
+  menuKeys,
+  ownKeys,
+  switcherTarget,
+} from '../../src/lib/app-keys';
 import { keymapOf } from '../../src/lib/shortcuts';
 
 const MAC = keymapOf([], true);
@@ -83,6 +91,60 @@ describe('⌫ goes one level up under the zoom shell (ATM-1397)', () => {
   it('listed under the zoom shell only', () => {
     expect(everywhereKeys(MAC).map((r) => r.does)).not.toContain('One level up');
     expect(everywhereKeys(MAC, true).find((r) => r.does === 'One level up')?.keys).toEqual(['Backspace']);
+  });
+});
+
+describe('the project switcher’s numbers (ATM-1414)', () => {
+  const entry = (number: number) => ({
+    number,
+    label: `#${number}`,
+    waiting: 0,
+    address: `/to/${number}`,
+    current: false,
+  });
+  const entries = { bar: [0, 1, 2, 3, 4, 5].map(entry), more: [6, 7].map(entry) };
+  const digit = (n: number, more: Partial<Parameters<typeof isKeysKey>[0]> = {}) =>
+    press(String(n), { code: `Digit${n}`, ctrlKey: true, ...more });
+
+  it.each([0, 1, 5, 6, 7])('⌃%i goes to that entry, in the bar or its menu', (n) => {
+    expect(switcherTarget(digit(n), MAC, entries)).toBe(`/to/${n}`);
+  });
+
+  it('Alt+Shift and a digit on Windows and Linux', () => {
+    expect(switcherTarget(digit(2, { ctrlKey: false, altKey: true, shiftKey: true }), OTHERS, entries)).toBe('/to/2');
+    expect(switcherTarget(digit(2), OTHERS, entries)).toBeNull();
+  });
+
+  it.each([
+    ['a number past the entries', digit(8)],
+    ['in a field', digit(1, { target: inside('input') })],
+    ['in an editor', digit(1, { target: inside('[contenteditable="true"]') })],
+    ['held down', digit(1, { repeat: true })],
+    ['with ⌘ too', digit(1, { metaKey: true })],
+    ['the sidebar’s ⌘ alone', digit(1, { ctrlKey: false, metaKey: true })],
+    ['a digit with no modifier', digit(1, { ctrlKey: false })],
+  ])('%s: nothing', (_, e) => {
+    expect(switcherTarget(e, MAC, entries)).toBeNull();
+  });
+
+  it('no switcher on the page: nothing', () => {
+    expect(switcherTarget(digit(1), MAC, null)).toBeNull();
+  });
+
+  it('its pair as changed does it; taken away, nothing does', () => {
+    const map = keymapOf([{ action: 'switcher_entries', platform: 'mac', key: 'Alt+Shift' }], true);
+    expect(switcherTarget(digit(3, { ctrlKey: false, altKey: true, shiftKey: true }), map, entries)).toBe('/to/3');
+    const none = keymapOf([{ action: 'switcher_entries', platform: 'mac', key: null }], true);
+    expect(switcherTarget(digit(3), none, entries)).toBeNull();
+  });
+
+  it('listed under the zoom shell only', () => {
+    const listed = (zoom: boolean) =>
+      everywhereKeys(MAC, zoom).find((r) => r.does.startsWith('The project switcher’s'));
+    expect(listed(false)).toBeUndefined();
+    expect(listed(true)?.keys).toEqual(['⌃0 to ⌃9']);
+    const none = keymapOf([{ action: 'switcher_entries', platform: 'mac', key: null }], true);
+    expect(everywhereKeys(none, true).some((r) => r.does.startsWith('The project switcher’s'))).toBe(false);
   });
 });
 

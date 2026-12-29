@@ -29,6 +29,7 @@ the webview takes the key first (`dashboard/src/lib/menu-keys.ts`). Others are t
 | ⌘B, ⌥⌘B | A review's files and threads sidebars | both | ATM-1139 |
 | q | Add to the inbox | both | |
 | Backspace | One level up, under the zoom shell (docs/zoom-shell-design.md); not while typing, nor at the top | app | ATM-1397 |
+| ⌃0 to ⌃9 (Alt+Shift+0 to 9 elsewhere) | The project switcher's entries, under the zoom shell: 0 All projects, then the workspace's projects in order, the view kept; not while typing | app | ATM-1414 |
 
 In a browser, ⌘1 to ⌘9, ⌘W, ⇧⌘T, ⌃Tab and ⌘N are the browser's own and never reach the page; the page has no
 sidebar, its chevron menu lists the projects, and the browser's tabs are its tabs.

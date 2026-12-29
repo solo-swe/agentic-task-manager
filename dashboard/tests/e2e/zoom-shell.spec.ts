@@ -86,6 +86,10 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect.poll(() => pathOf(page)).toBe('/projects/second/list');
     await switcher.locator('[data-number="0"]').click();
     await expect.poll(() => pathOf(page)).toBe('/list');
+    await page.keyboard.press('Alt+Shift+Digit1');
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/list`);
+    await page.keyboard.press('Alt+Shift+Digit0');
+    await expect.poll(() => pathOf(page)).toBe('/list');
     await crumb(page, 'workspace').click();
     await expect.poll(() => pathOf(page)).toBe('/projects');
     await expect(switcher).toHaveCount(0);

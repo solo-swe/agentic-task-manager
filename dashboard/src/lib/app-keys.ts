@@ -1,30 +1,37 @@
 import { shortcutLabel, type MenuAction, type MenuDef, type MenuEntry } from './api/menu';
 import { levelUp, type CrumbSources } from './crumbs';
+import type { SwitcherEntries } from './project-switcher';
 import type { KeyRow } from './reviews/keys';
-import { heldLabel, keyLabel, numberLabel, pressed, type KeyPress, type Keymap } from './shortcuts';
+import { heldLabel, keyLabel, numberLabel, numberPressed, pressed, type KeyPress, type Keymap } from './shortcuts';
 
 const TYPING = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 
+type PageKeyPress = KeyPress & Pick<KeyboardEvent, 'repeat' | 'target'>;
+
+const typing = (e: PageKeyPress) => {
+  const target = e.target as { closest?: (selector: string) => unknown } | null;
+  return typeof target?.closest === 'function' && !!target.closest(TYPING);
+};
+
 /** The list of keys' key (`?` by default) opens it: never held down, nor typed in a field
  * (docs/keyboard-shortcuts-design.md §3.6) */
-export function isKeysKey(e: KeyPress & Pick<KeyboardEvent, 'repeat' | 'target'>, map: Keymap) {
-  if (e.repeat || !pressed(e, map, 'show_keys')) return false;
-  const target = e.target as { closest?: (selector: string) => unknown } | null;
-  return !(typeof target?.closest === 'function' && target.closest(TYPING));
+export function isKeysKey(e: PageKeyPress, map: Keymap) {
+  return !e.repeat && pressed(e, map, 'show_keys') && !typing(e);
 }
 
 /** Where the zoom shell's key (Backspace by default, ATM-1397) goes from `address`: the level one up; none while
  * typing in a field or an editor, held down, or at the top */
-export function levelUpTarget(
-  e: KeyPress & Pick<KeyboardEvent, 'repeat' | 'target'>,
-  map: Keymap,
-  address: string,
-  sources: CrumbSources,
-): string | null {
-  if (e.repeat || !pressed(e, map, 'level_up')) return null;
-  const target = e.target as { closest?: (selector: string) => unknown } | null;
-  if (typeof target?.closest === 'function' && target.closest(TYPING)) return null;
+export function levelUpTarget(e: PageKeyPress, map: Keymap, address: string, sources: CrumbSources): string | null {
+  if (e.repeat || !pressed(e, map, 'level_up') || typing(e)) return null;
   return levelUp(address, sources);
+}
+
+/** Where the project switcher's modifier with a digit goes (ATM-1414): the entry of that number, 0 All projects; none
+ * without a switcher, for a number past its entries, held down, or while typing */
+export function switcherTarget(e: PageKeyPress, map: Keymap, entries: SwitcherEntries | null): string | null {
+  const n = entries && !e.repeat ? numberPressed(e, map, 'switcher_entries') : null;
+  if (n === null || typing(e)) return null;
+  return [...entries!.bar, ...entries!.more].find((entry) => entry.number === n)?.address ?? null;
 }
 
 const ALIASES: Partial<Record<MenuAction['kind'], string>> = {
@@ -79,6 +86,9 @@ export function everywhereKeys(map: Keymap, zoom = false): KeyRow[] {
   if (quickAdd !== null) rows.push({ keys: [quickAdd], does: 'Add to the inbox' });
   const up = zoom ? keyLabel(map, 'level_up') : null;
   if (up !== null) rows.push({ keys: [up], does: 'One level up' });
+  const entry = (n: number) => numberLabel(map, 'switcher_entries', n);
+  if (zoom && entry(0) !== null)
+    rows.push({ keys: [`${entry(0)} to ${entry(9)}`], does: 'The project switcher’s entries, 0 All projects' });
   const keys = keyLabel(map, 'show_keys');
   if (keys !== null) rows.push({ keys: [keys], does: 'This list' });
   return rows;
