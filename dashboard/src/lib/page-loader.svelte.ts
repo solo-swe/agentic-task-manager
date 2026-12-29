@@ -8,13 +8,18 @@ import { latest, type Ticket } from './latest';
 import { filterParamsOf } from './filter-params';
 import type { FilterGroup } from './filters';
 import { seededColumns } from './kanban';
+import { graphSource } from './graph/graph-source.svelte';
 import {
+  loadGraphPage,
   loadKanban,
+  loadProgressPage,
   loadProject,
   loadProjects,
   loadTasks,
   loadWorkspaces,
+  type GraphLoad,
   type KanbanLoad,
+  type ProgressLoad,
   type ProjectEntry,
   type RemoteProject,
   type Validators,
@@ -30,6 +35,7 @@ import {
   type RemoteEntry,
 } from './remote-projects';
 import { loadPlan } from './plan';
+import { projectHistory } from './progress/history-source.svelte';
 import type { DashboardState } from './state.svelte';
 import { loadStats } from './stats';
 import { loadSync } from './sync-line';
@@ -42,6 +48,19 @@ import { forgetSavedViews, projectKey, readView } from './view-store';
 
 const RELOAD_SPIN_MS = 400;
 const REMOTE_LIST_MS = 3000;
+
+type PagedTab = 'kanban' | 'graph' | 'progress';
+
+const PAGED_TABS: readonly string[] = ['kanban', 'graph', 'progress'] satisfies PagedTab[];
+
+function isPagedTab(tab: string): tab is PagedTab {
+  return PAGED_TABS.includes(tab);
+}
+
+type TabLoad =
+  | { tab: 'kanban'; answer: KanbanLoad }
+  | { tab: 'graph'; answer: GraphLoad }
+  | { tab: 'progress'; answer: ProgressLoad };
 
 /** A project's validators, kept with it (T-525) so the load after going back to it asks only what changed */
 export type ProjectValidators = { validators: Validators | undefined };
@@ -67,9 +86,9 @@ export class PageLoader {
 
   #tasks: Validators | undefined;
   #projects: Validators | undefined;
-  #kanbanText = '';
+  #tabText = '';
   #boardSeed: { project: string; answer: KanbanLoad } | null = null;
-  #kanbanEarly: { project: string; query: string; answer: Promise<KanbanLoad | null> } | null = null;
+  #tabEarly: { project: string; tab: PagedTab; query: string; answer: Promise<TabLoad | null> } | null = null;
   #savedViewsForgotten = false;
   #shownKey = () =>
     this.#page.projectId === null ? '' : this.#page.keptKey(this.#page.projectId, this.#page.collection);
@@ -167,7 +186,7 @@ export class PageLoader {
   forgetProject() {
     this.loadError = null;
     this.#tasks = undefined;
-    this.#kanbanText = '';
+    this.#tabText = '';
     this.#boardSeed = null;
   }
 
@@ -197,7 +216,7 @@ export class PageLoader {
 
   async #fetchAndApplyFor(ticket: Ticket) {
     const page = this.#page;
-    this.#askKanbanEarly();
+    this.#askTabEarly();
     if (page.projectsLoaded) void this.#refreshWorkspaces();
     else await this.#refreshWorkspaces();
     if (!ticket.current()) return;
@@ -325,9 +344,9 @@ export class PageLoader {
     page.listedIn = page.workspace;
   }
 
-  #kanbanAsk(project: string): { filters: Record<FilterGroup, Iterable<string>>; search: string } | null {
+  #tabAsk(project: string): { filters: Record<FilterGroup, Iterable<string>>; search: string } | null {
     const page = this.#page;
-    const fits = page.tab === 'kanban' && page.collection === 'tasks' && page.viewsFit === 'compatible';
+    const fits = isPagedTab(page.tab) && page.collection === 'tasks' && page.viewsFit === 'compatible';
     if (!fits || page.includeArchived) return null;
     if (page.loaded && page.projectId === project) return { filters: page.view.filters, search: page.view.query };
     if (filterParamsOf(currentAddress(), NO_SPRINTS)) return null;
@@ -335,46 +354,56 @@ export class PageLoader {
     return { filters: saved.filters, search: saved.query };
   }
 
-  #kanbanQueryFor(project: string): URLSearchParams | null {
-    const asked = this.#kanbanAsk(project);
+  #tabQueryFor(project: string): URLSearchParams | null {
+    const asked = this.#tabAsk(project);
     return asked && kanbanQuery({ ...asked, meta: this.#page.meta ?? undefined });
   }
 
-  #askKanban(project: string, query: URLSearchParams): Promise<KanbanLoad | null> {
-    return loadKanban(project, query).catch((e: unknown): null => {
-      console.warn('The kanban route didn’t answer, the tab’s parts are asked apart:', e);
+  async #askTab(project: string, tab: PagedTab, query: URLSearchParams): Promise<TabLoad | null> {
+    try {
+      if (tab === 'graph') return { tab, answer: await loadGraphPage(project, query) };
+      if (tab === 'progress') return { tab, answer: await loadProgressPage(project, query) };
+      return { tab, answer: await loadKanban(project, query) };
+    } catch (e) {
+      console.warn(`The ${tab} tab’s route didn’t answer, its parts are asked apart:`, e);
       return null;
-    });
+    }
   }
 
-  #askKanbanEarly() {
+  #askTabEarly() {
     if (this.#page.projectsLoaded) return;
     const address = currentAddress();
     const project = addressParams(address).get('project');
-    if (!project || workspaceOf(address) !== apiWorkspace()) return;
-    const query = this.#kanbanQueryFor(project);
+    const tab = this.#page.tab;
+    if (!project || workspaceOf(address) !== apiWorkspace() || !isPagedTab(tab)) return;
+    const query = this.#tabQueryFor(project);
     if (!query) return;
-    this.#kanbanEarly = { project, query: query.toString(), answer: this.#askKanban(project, query) };
+    this.#tabEarly = { project, tab, query: query.toString(), answer: this.#askTab(project, tab, query) };
   }
 
-  async #loadKanbanData(project: string, ticket: Ticket): Promise<boolean | null> {
+  async #loadTabData(project: string, ticket: Ticket): Promise<boolean | null> {
     const page = this.#page;
-    const query = this.#kanbanQueryFor(project);
-    const early = this.#kanbanEarly;
-    this.#kanbanEarly = null;
-    if (!query) return null;
+    const tab = page.tab;
+    const query = this.#tabQueryFor(project);
+    const early = this.#tabEarly;
+    this.#tabEarly = null;
+    if (!query || !isPagedTab(tab)) return null;
     const key = page.keptKey(project, page.collection);
-    const asked = early?.project === project && early.query === query.toString();
-    const answer = await (asked ? early.answer : this.#askKanban(project, query));
-    if (!answer) return null;
+    const asked = early?.project === project && early.tab === tab && early.query === query.toString();
+    const load = await (asked ? early.answer : this.#askTab(project, tab, query));
+    if (!load) return null;
     if (!ticket.current(key)) return false;
-    const text = JSON.stringify([project, answer.loaded, answer.tally, answer.facets, answer.columns]);
-    const changed = text !== this.#kanbanText;
-    this.#kanbanText = text;
+    const { answer } = load;
+    const own = load.tab === 'kanban' ? load.answer.columns : load.tab === 'graph' ? load.answer.graph : null;
+    const text = JSON.stringify([project, load.tab, answer.loaded, answer.tally, answer.facets, own]);
+    const changed = text !== this.#tabText;
+    this.#tabText = text;
     page.stats = answer.stats;
     page.sync = answer.sync;
     page.showLoaded(project, { loaded: changed ? answer.loaded : null, claims: answer.claims, tally: answer.tally });
-    this.#boardSeed = changed ? { project, answer } : null;
+    if (load.tab === 'graph') graphSource.seed(project, page.loadedAt, load.answer.graph);
+    if (load.tab === 'progress') projectHistory.seed(project, page.dataVersion, load.answer.history);
+    this.#boardSeed = changed && load.tab === 'kanban' ? { project, answer: load.answer } : null;
     if (page.loaded) this.#seedBoard();
     return true;
   }
@@ -404,8 +433,8 @@ export class PageLoader {
   }
 
   async #loadProjectData(project: string, ticket: Ticket): Promise<boolean> {
-    const kanban = await this.#loadKanbanData(project, ticket);
-    if (kanban !== null) return kanban;
+    const paged = await this.#loadTabData(project, ticket);
+    if (paged !== null) return paged;
     const page = this.#page;
     const collection = page.collection;
     const key = page.keptKey(project, collection);

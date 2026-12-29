@@ -34,8 +34,8 @@
 
   const source = graphSource;
   $effect(() => {
-    void dashboard.loadedAt;
-    if (dashboard.loaded && dashboard.tab === 'graph') void source.show(dashboard.projectId);
+    const at = dashboard.loadedAt;
+    if (dashboard.loaded && dashboard.tab === 'graph') void source.want(dashboard.projectId, at);
   });
   const loading = $derived(source.current === null);
   const base = $derived(graphTasks(source.current, dashboard.includeArchived));

@@ -90,8 +90,22 @@ export function tallyUrl(project: string, collection: Collection = 'tasks'): str
 
 /** A project's Kanban tab in one answer for the address's filters `query` (GET …/projects/<id>/kanban, ATM-1352) */
 export function kanbanUrl(project: string, query: URLSearchParams): string {
+  return withQuery(projectRoute(project, 'kanban'), query);
+}
+
+/** A project's Graph tab in one answer for the address's filters `query` (GET …/projects/<id>/graph-page) */
+export function graphPageUrl(project: string, query: URLSearchParams): string {
+  return withQuery(projectRoute(project, 'graph-page'), query);
+}
+
+/** A project's Progress tab in one answer for the address's filters `query` (GET …/projects/<id>/progress-page) */
+export function progressPageUrl(project: string, query: URLSearchParams): string {
+  return withQuery(projectRoute(project, 'progress-page'), query);
+}
+
+function withQuery(route: string, query: URLSearchParams): string {
   const text = query.toString();
-  return projectRoute(project, 'kanban') + (text ? `?${text}` : '');
+  return route + (text ? `?${text}` : '');
 }
 
 /** A project's List tab in one answer for the List's query `query`, the first pages of its groups `by` a grouping

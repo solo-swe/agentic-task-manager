@@ -31,6 +31,7 @@ use crate::snapshot::TaskSnapshot;
 use crate::sprints::SprintViews;
 use crate::stats::ProjectStats;
 use crate::sync_line::SyncAnswer;
+use crate::tab_pages::{GraphPage, ProgressPage};
 use crate::tally::TaskTallies;
 use crate::task_graph::TaskGraph;
 use crate::task_history::TaskHistory;
@@ -91,6 +92,8 @@ pub fn page_types() -> Types {
         .register::<TaskTallies>()
         .register::<KanbanPage>()
         .register::<ListPage>()
+        .register::<GraphPage>()
+        .register::<ProgressPage>()
         .register::<TaskGraph>()
         .register::<AgentWork>()
         .register::<TaskHistory>()

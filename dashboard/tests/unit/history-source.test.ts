@@ -51,6 +51,20 @@ describe('HistorySource', () => {
     error.mockRestore();
   });
 
+  it('seeded with the Progress tab’s page, asks nothing for that version and drops an ask still out (ATM-1352)', async () => {
+    const { load, pending } = deferred();
+    const source = new HistorySource(load);
+    const out = source.show('p1');
+    source.seed('p1', 4, historyOf('seeded'));
+    pending[0].give(historyOf('late'));
+    await out;
+    expect(source.current).toEqual(historyOf('seeded'));
+    await source.want('p1', 4);
+    expect(load).toHaveBeenCalledOnce();
+    void source.want('p1', 5);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('an answer to an earlier ask is dropped; a failure is logged and keeps the last history', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { load, pending } = deferred();

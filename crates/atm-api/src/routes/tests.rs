@@ -230,16 +230,26 @@ fn a_reviews_changes_are_served_at_its_v1_and_v2_paths() {
     }
 }
 
+fn graph_page(project: &Member, query: &Query, _: &HeaderMap) -> Response {
+    tab_pages::get_graph_page(project, query)
+}
+
+fn progress_page(project: &Member, query: &Query, _: &HeaderMap) -> Response {
+    tab_pages::get_progress_page(project, query)
+}
+
 #[test]
 fn each_project_path_answers_its_read_of_its_workspaces_project() {
     type ReadRoute = fn(&Member, &Query, &HeaderMap) -> Response;
     let dir = atm_common::test_dir::TestDir::new();
     let fixture = two_workspaces(&dir);
     let projects = Projects::of(fixture.workspaces());
-    let reads: [(&str, &str, &str, ReadRoute); 22] = [
+    let reads: [(&str, &str, &str, ReadRoute); 24] = [
         ("kanban", "kanban", "status=pending", |p, q, _| {
             kanban::get_kanban(p, q)
         }),
+        ("graph-page", "graph-page", "status=pending", graph_page),
+        ("progress-page", "progress-page", "", progress_page),
         ("graph", "graph", "", |p, _, _| graph::get_graph(p)),
         ("sprints", "sprints", "", |p, _, r| plan::get_sprints(p, r)),
         ("releases", "releases", "", |p, _, r| {

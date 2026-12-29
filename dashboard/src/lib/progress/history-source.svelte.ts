@@ -23,6 +23,14 @@ export class HistorySource {
     await this.show(project);
   }
 
+  /** `project`'s history of its data `version`, as the Progress tab's page answered it (ATM-1352) */
+  seed(project: string, version: DataVersion, history: TaskHistory) {
+    this.#asked++;
+    this.#project = project;
+    this.#version = version;
+    this.current = history;
+  }
+
   /** Ask for `project`'s history; nothing for none */
   async show(project: string | null): Promise<void> {
     const asked = ++this.#asked;

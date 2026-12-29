@@ -853,6 +853,12 @@ query is the tasks route's filters, parsed as there, with `by`, one of four name
 keys compared as text with the facets' values, never used as a path or in a query of their own. Its tests: atm-api's
 `routes::list`, atm-lib's `list_page`, and the app's `commands::reads` and integration test.
 
+It also adds the graph and progress page routes (`…/projects/<p>/graph-page` and `…/progress-page`, GETs under I11),
+with no app command: read-only, of a registered project only, under the tasks' size limit, each one atm-lib call
+(`tab_pages::graph_page`, `tab_pages::progress_page`) made of the kanban route's heading and the graph, or the
+releases and history, routes' reads, so nothing new is read. Their query is the kanban route's, parsed as there. Their
+tests: atm-api's `routes::tab_pages` and atm-lib's `tab_pages`.
+
 - **Each command is a read through the same atm-lib call as its route** (`Workspace`, `Member`), so it has the same
   checks: the task folder's symlink checks, the size limit, the document viewer's path rules. A test per read checks
   the route and the command answer the same (`each_command_answers_what_its_rest_route_does`), and the main window's

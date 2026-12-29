@@ -1,8 +1,10 @@
 import {
   browserFetch,
   fetchFile,
+  graphPageUrl,
   kanbanUrl,
   listUrl,
+  progressPageUrl,
   projectsUrl,
   request,
   searchUrl,
@@ -17,15 +19,20 @@ import type {
   ArchiveHint,
   ArchiveMode,
   Board,
+  GraphPage,
   KanbanPage,
   KindCounts,
   ListPage,
   MachineOs,
+  ProgressPage,
+  ProjectHeading,
   ProjectStats,
   ProjectSummary,
   SearchResults,
   SprintViews,
   SyncStatus,
+  TaskGraph,
+  TaskHistory,
   TaskSnapshot,
   TaskTallies,
   WorkingCopy,
@@ -463,28 +470,33 @@ export async function loadArchive(
   return { unchanged: false, tasks: viewedTasks((file.data ?? {}) as TaskViewList), validators: file.validators };
 }
 
-/** The Kanban tab's answer (ATM-1352) as the page takes it: what the project's load, its claims, tally, stats and sync
- * gave apart, the facets of its filters, and each status column's first page */
-export interface KanbanLoad {
+/** A tab's heading (ATM-1352) as the page takes it: what the project's load, its claims, tally, stats and sync gave
+ * apart, and the facets of its filters */
+export interface HeadingLoad {
   loaded: LoadedProject;
   claims: Map<string, Claim>;
   tally: TaskTallies;
   facets: TaskTallies;
   stats: ProjectStats;
   sync: SyncStatus | null;
+}
+
+/** The Kanban tab's answer: its heading and each status column's first page */
+export interface KanbanLoad extends HeadingLoad {
   columns: { statuses: string[]; page: TaskPageAnswer }[];
 }
 
-/** A project's Kanban tab in one request for the address's filters `query` (lib/tasks/list-query.ts `kanbanQuery`):
- * rejects when it fails, an atm without the route included */
-export async function loadKanban(
-  project: string,
-  query: URLSearchParams,
-  fetchFn: Fetch = browserFetch,
-): Promise<KanbanLoad> {
-  const answer = await request<KanbanPage>(kanbanUrl(project, query), { cache: 'no-store' }, fetchFn);
-  if (!answer.ok || answer.unchanged) throw new Error(answer.ok ? 'HTTP 304' : answer.message);
-  const { heading, columns } = answer.body;
+/** The Graph tab's answer: its heading and the graph */
+export interface GraphLoad extends HeadingLoad {
+  graph: TaskGraph;
+}
+
+/** The Progress tab's answer: its heading, its releases with their notes, and the history */
+export interface ProgressLoad extends HeadingLoad {
+  history: TaskHistory;
+}
+
+function headingLoad(heading: ProjectHeading): HeadingLoad {
   return {
     loaded: {
       ...factsOf(heading.facts),
@@ -496,11 +508,52 @@ export async function loadKanban(
     facets: heading.facets,
     stats: heading.stats,
     sync: heading.sync.sync ?? null,
+  };
+}
+
+async function tabPage<T>(url: string, fetchFn: Fetch): Promise<T> {
+  const answer = await request<T>(url, { cache: 'no-store' }, fetchFn);
+  if (!answer.ok || answer.unchanged) throw new Error(answer.ok ? 'HTTP 304' : answer.message);
+  return answer.body;
+}
+
+/** A project's Kanban tab in one request for the address's filters `query` (lib/tasks/list-query.ts `kanbanQuery`):
+ * rejects when it fails, an atm without the route included */
+export async function loadKanban(
+  project: string,
+  query: URLSearchParams,
+  fetchFn: Fetch = browserFetch,
+): Promise<KanbanLoad> {
+  const { heading, columns } = await tabPage<KanbanPage>(kanbanUrl(project, query), fetchFn);
+  return {
+    ...headingLoad(heading),
     columns: columns.map((c) => ({
       statuses: c.statuses,
       page: { tasks: viewedTasks({ tasks: c.tasks }), total: c.total, kinds: c.kinds },
     })),
   };
+}
+
+/** A project's Graph tab in one request for the address's filters `query`: rejects when it fails, an atm without the
+ * route included */
+export async function loadGraphPage(
+  project: string,
+  query: URLSearchParams,
+  fetchFn: Fetch = browserFetch,
+): Promise<GraphLoad> {
+  const { heading, graph } = await tabPage<GraphPage>(graphPageUrl(project, query), fetchFn);
+  return { ...headingLoad(heading), graph };
+}
+
+/** A project's Progress tab in one request for the address's filters `query`: rejects when it fails, an atm without
+ * the route included */
+export async function loadProgressPage(
+  project: string,
+  query: URLSearchParams,
+  fetchFn: Fetch = browserFetch,
+): Promise<ProgressLoad> {
+  const { heading, history } = await tabPage<ProgressPage>(progressPageUrl(project, query), fetchFn);
+  return { ...headingLoad(heading), history };
 }
 
 /** The first pages of the List's groups `by` a grouping whose keys are `groups`, for its query `query`, in one

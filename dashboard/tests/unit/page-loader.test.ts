@@ -18,6 +18,10 @@ const f = vi.hoisted(() => ({
   loadProjectSources: vi.fn(),
   returnedMachines: vi.fn(),
   loadKanban: vi.fn(),
+  loadGraphPage: vi.fn(),
+  loadProgressPage: vi.fn(),
+  seedGraph: vi.fn(),
+  seedHistory: vi.fn(),
   seed: vi.fn(),
   filterParamsOf: vi.fn(),
 }));
@@ -53,7 +57,11 @@ vi.mock('../../src/lib/load', () => ({
   loadProject: f.loadProject,
   loadTasks: f.loadTasks,
   loadKanban: f.loadKanban,
+  loadGraphPage: f.loadGraphPage,
+  loadProgressPage: f.loadProgressPage,
 }));
+vi.mock('../../src/lib/graph/graph-source.svelte', () => ({ graphSource: { seed: f.seedGraph } }));
+vi.mock('../../src/lib/progress/history-source.svelte', () => ({ projectHistory: { seed: f.seedHistory } }));
 vi.mock('../../src/lib/claims', () => ({ loadClaims: f.loadClaims }));
 vi.mock('../../src/lib/stats', () => ({ loadStats: f.loadStats }));
 vi.mock('../../src/lib/tally', () => ({ loadTally: f.loadTally }));
@@ -479,5 +487,58 @@ describe('PageLoader on the Kanban tab (ATM-1352)', () => {
       ).load();
       expect(f.loadKanban).not.toHaveBeenCalled();
     }
+  });
+
+  describe('the Graph and Progress tabs (ATM-1352)', () => {
+    const HEADING = { ...KANBAN, columns: undefined };
+    const GRAPH = { working: [], archived: [] };
+    const HISTORY = { working: [{ id: 'T-1' }], archived: [] };
+
+    beforeEach(() => {
+      f.loadGraphPage.mockResolvedValue({ ...HEADING, graph: GRAPH });
+      f.loadProgressPage.mockResolvedValue({ ...HEADING, history: HISTORY });
+    });
+
+    it('the Graph tab is one request, its heading shown and the graph seeded as of that load', async () => {
+      kanban.tab = 'graph';
+      kanban.showLoaded.mockImplementation(() => (kanban.loadedAt = 42));
+      await loaderOf(kanban).load();
+      expect(f.loadGraphPage).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }));
+      for (const apart of [f.loadKanban, f.loadProject, f.loadTally, f.loadPlan, f.loadStats, f.loadClaims])
+        expect(apart).not.toHaveBeenCalled();
+      expect(kanban.showLoaded).toHaveBeenCalledWith('p1', { loaded: LOADED, claims: CLAIMS, tally: TALLY });
+      expect(kanban.stats).toEqual({ total: 2 });
+      expect(f.seedGraph).toHaveBeenCalledWith('p1', 42, GRAPH);
+      expect(f.seed).not.toHaveBeenCalled();
+    });
+
+    it('the Progress tab is one request, its heading shown and the history seeded for the data’s version', async () => {
+      kanban.tab = 'progress';
+      kanban.showLoaded.mockImplementation(() => (kanban.dataVersion = 4));
+      await loaderOf(kanban).load();
+      expect(f.loadProgressPage).toHaveBeenCalledWith('p1', new URLSearchParams({ sprint: ':active' }));
+      expect(f.loadProject).not.toHaveBeenCalled();
+      expect(f.seedHistory).toHaveBeenCalledWith('p1', 4, HISTORY);
+      expect(f.seedGraph).not.toHaveBeenCalled();
+    });
+
+    it('a reload unchanged hands nothing new, its graph seeded again', async () => {
+      kanban.tab = 'graph';
+      const loader = loaderOf(kanban);
+      await loader.load();
+      await loader.reload();
+      expect(kanban.showLoaded).toHaveBeenLastCalledWith('p1', { loaded: null, claims: CLAIMS, tally: TALLY });
+      expect(f.seedGraph).toHaveBeenCalledTimes(2);
+    });
+
+    it('a route failing asks the parts apart', async () => {
+      const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      f.loadProgressPage.mockRejectedValue(new Error('HTTP 404'));
+      kanban.tab = 'progress';
+      await loaderOf(kanban).load();
+      expect(f.loadProject).toHaveBeenCalled();
+      expect(f.seedHistory).not.toHaveBeenCalled();
+      warned.mockRestore();
+    });
   });
 });

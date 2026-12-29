@@ -335,7 +335,8 @@ for the views that ask for more and for the CLI suite. The Overview keeps `api/p
 1. `ProjectHeading` and `KanbanPage` in atm-lib (`project_heading(project, filters)` and
    `kanban_page(project, filters)`) and the `kanban` route in atm-api, with unit tests over a memory runtime.
 2. The dashboard's Kanban tab on it, the separate loads left for the other tabs.
-3. `ListPage`, `GraphPage` and `ProgressPage`, their routes, and their tabs on them.
+3. `ListPage`, `GraphPage` and `ProgressPage`, their routes, and their tabs on them. The graph route was taken, so
+   the Graph and Progress tabs' routes are `…/graph-page` and `…/progress-page`.
 4. Measured with the browser script: one request, under 10 ms.
 
 ### The follow-up

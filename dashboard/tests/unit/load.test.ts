@@ -4,7 +4,9 @@ import { setApiWorkspace } from '../../src/lib/api/workspace';
 import {
   DEFAULT_PROJECT_NAME,
   findTasks,
+  loadGraphPage,
   loadKanban,
+  loadProgressPage,
   loadListGroups,
   loadTaskPage,
   loadArchive,
@@ -520,6 +522,29 @@ describe('loadKanban (ATM-1352)', () => {
         vi.fn(async () => jsonResponse({ error: 'not found' }, 404)),
       ),
     ).rejects.toThrow('not found');
+  });
+
+  it('the Graph and Progress tabs ask their routes with the query and answer the same heading with their own part', async () => {
+    const graph = { working: [], archived: [] };
+    const history = { working: [], archived: [{ id: 'T-1' }] };
+    const fetchFn = vi.fn(async (url: RequestInfo | URL) =>
+      jsonResponse(
+        String(url).includes('graph-page') ? { heading: answer.heading, graph } : { heading: answer.heading, history },
+      ),
+    );
+    const onGraph = await loadGraphPage('p1', new URLSearchParams('sprint=S1'), fetchFn);
+    expect(fetchFn).toHaveBeenLastCalledWith('/api/v1/projects/p1/graph-page?sprint=S1', { cache: 'no-store' });
+    expect([onGraph.loaded.projectName, onGraph.stats, onGraph.graph]).toEqual([
+      'Standard Project',
+      { total: 7 },
+      graph,
+    ]);
+    const onProgress = await loadProgressPage('p1', new URLSearchParams(), fetchFn);
+    expect(fetchFn).toHaveBeenLastCalledWith('/api/v1/projects/p1/progress-page', { cache: 'no-store' });
+    expect([[...onProgress.claims.keys()], onProgress.history]).toEqual([['T-090'], history]);
+    const refused = vi.fn(async () => jsonResponse({ error: 'not found' }, 404));
+    await expect(loadGraphPage('p1', new URLSearchParams(), refused)).rejects.toThrow('not found');
+    await expect(loadProgressPage('p1', new URLSearchParams(), refused)).rejects.toThrow('not found');
   });
 });
 

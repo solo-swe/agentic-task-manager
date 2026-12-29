@@ -17,6 +17,7 @@ mod query;
 mod reviews;
 mod stats;
 mod sync;
+mod tab_pages;
 mod tally;
 mod task;
 mod tasks;
@@ -236,6 +237,8 @@ enum ProjectRead {
     Tally,
     Kanban,
     List,
+    GraphPage,
+    ProgressPage,
     Graph,
     Sprints,
     Releases,
@@ -269,6 +272,8 @@ impl ProjectRead {
             ["tally"] => Self::Tally,
             ["kanban"] => Self::Kanban,
             ["list"] => Self::List,
+            ["graph-page"] => Self::GraphPage,
+            ["progress-page"] => Self::ProgressPage,
             ["graph"] => Self::Graph,
             ["sprints"] => Self::Sprints,
             ["releases"] => Self::Releases,
@@ -314,6 +319,8 @@ fn serve_project_read(
         ProjectRead::Tally => tally::get_tally(project, query),
         ProjectRead::Kanban => kanban::get_kanban(project, query),
         ProjectRead::List => list::get_list(project, query),
+        ProjectRead::GraphPage => tab_pages::get_graph_page(project, query),
+        ProjectRead::ProgressPage => tab_pages::get_progress_page(project, query),
         ProjectRead::Graph => graph::get_graph(project),
         ProjectRead::Sprints => plan::get_sprints(project, request),
         ProjectRead::Releases => plan::get_releases(project, request),
@@ -411,6 +418,8 @@ pub fn serve(
             | ProjectRead::Tally
             | ProjectRead::Kanban
             | ProjectRead::List
+            | ProjectRead::GraphPage
+            | ProjectRead::ProgressPage
             | ProjectRead::Graph
             | ProjectRead::Sprints
             | ProjectRead::Releases

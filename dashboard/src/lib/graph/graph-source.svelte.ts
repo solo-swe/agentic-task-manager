@@ -5,6 +5,7 @@ export class GraphSource {
   /** atm's graph of the project asked last; null before it answers */
   current = $state.raw<TaskGraph | null>(null);
   #project: string | null = null;
+  #at: number | null = null;
   #asked = 0;
   readonly #load: typeof loadTaskGraph;
 
@@ -12,11 +13,20 @@ export class GraphSource {
     this.#load = load;
   }
 
-  /** Ask for `project`'s graph ahead of its first draw, when this holds none of it (ATM-1238: the tab's first visit
-   * drew only once atm answered); a graph it holds is kept, and asked again when the tab shows it */
-  async ahead(project: string): Promise<void> {
-    if (project === this.#project && this.current !== null) return;
+  /** Ask for `project`'s graph as of the page's load at `at` (the dashboard's `loadedAt`), unless it holds that one
+   * already: the Graph tab's page brought it (ATM-1352); nothing for none */
+  async want(project: string | null, at: number): Promise<void> {
+    if (project === this.#project && at === this.#at && this.current !== null) return;
+    this.#at = at;
     await this.show(project);
+  }
+
+  /** `project`'s graph as of the page's load at `at`, as the Graph tab's page answered it */
+  seed(project: string, at: number, graph: TaskGraph) {
+    this.#asked++;
+    this.#project = project;
+    this.#at = at;
+    this.current = graph;
   }
 
   /** Ask for `project`'s graph; nothing for none */
@@ -29,10 +39,12 @@ export class GraphSource {
       const graph = await this.#load(project);
       if (asked === this.#asked) this.current = graph;
     } catch (e) {
-      if (asked === this.#asked) console.error('Loading the graph failed:', e);
+      if (asked !== this.#asked) return;
+      this.#at = null;
+      console.error('Loading the graph failed:', e);
     }
   }
 }
 
-/** The project's graph, the Graph tab's and asked ahead of it (shell/ViewPanel.svelte) */
+/** The project's graph, the Graph tab's */
 export const graphSource = new GraphSource();
