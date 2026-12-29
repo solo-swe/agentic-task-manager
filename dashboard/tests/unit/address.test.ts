@@ -35,7 +35,51 @@ import {
   settingsPage,
   settingsSectionOf,
   SETTINGS_SECTIONS,
+  placeOf,
+  placeAddress,
+  type Place,
 } from '../../src/lib/address';
+
+describe('a page’s place among the zoom shell’s levels (ATM-1391)', () => {
+  const project = (id: string) => ({ kind: 'project', id }) as const;
+  const all = { kind: 'all' } as const;
+  it.each([
+    ['/workspaces', { level: 'workspaces' }],
+    ['/', { level: 'workspace', workspace: 'default' }],
+    ['/projects', { level: 'workspace', workspace: 'default' }],
+    ['/w/home/projects', { level: 'workspace', workspace: 'home' }],
+    ['/projects/atm', { level: 'project', workspace: 'default', scope: project('atm') }],
+    ['/all', { level: 'project', workspace: 'default', scope: all }],
+    ['/w/home/all', { level: 'project', workspace: 'home', scope: all }],
+    ['/projects/atm/list', { level: 'view', workspace: 'default', scope: project('atm'), view: 'list' }],
+    ['/w/home/board', { level: 'view', workspace: 'home', scope: all, view: 'board' }],
+    [
+      '/projects/atm/tasks/ATM-1',
+      { level: 'item', workspace: 'default', project: 'atm', item: { kind: 'task', key: 'ATM-1' } },
+    ],
+    [
+      '/projects/atm/reviews/CR-4',
+      { level: 'item', workspace: 'default', project: 'atm', item: { kind: 'review', id: 'CR-4' } },
+    ],
+    [
+      '/projects/atm/documents/docs/x.md',
+      { level: 'item', workspace: 'default', project: 'atm', item: { kind: 'document', path: 'docs/x.md' } },
+    ],
+    ['/settings', { level: 'page', page: 'settings' }],
+    ['/help', { level: 'page', page: 'help' }],
+    ['/new', { level: 'page', page: 'new' }],
+  ] as [string, Place][])('%s, and back', (address, place) => {
+    expect(placeOf(address)).toEqual(place);
+    expect(placeAddress(place)).toBe(address === '/' ? '/projects' : address);
+  });
+
+  it('what is open over a page, a review’s sub-tab or round, and the settings’ section are not its place', () => {
+    expect(placeOf('/projects/atm/kanban?task=ATM-1&sprint=a')).toEqual(placeOf('/projects/atm/kanban'));
+    expect(placeOf('/projects/atm/reviews/CR-4/diffs?round=2')).toEqual(placeOf('/projects/atm/reviews/CR-4'));
+    expect(placeOf('/settings/keys')).toEqual(placeOf('/settings'));
+    expect(formatAddress(addressParams('/w/home/all?x=1'))).toBe('/w/home/all?x=1');
+  });
+});
 
 describe('two addresses showing the same thing', () => {
   it.each([

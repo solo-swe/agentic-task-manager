@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { addressParams, formatAddress, namesAllLevel } from '../../src/lib/address';
 import { crumbsOf, levelUp, type CrumbSources, type Level } from '../../src/lib/crumbs';
 
 const NONE: CrumbSources = { workspaces: [{ id: 'default', name: '' }], projects: [] };
@@ -168,14 +167,5 @@ describe('one level up', () => {
     ['Settings: the mark’s level', '/settings', ONE, '/projects'],
   ] as [string, string, CrumbSources, string | null][])('%s', (_, address, sources, up) => {
     expect(levelUp(address, sources)).toBe(up);
-  });
-});
-
-describe('All projects’ level address', () => {
-  it('is /all, under a workspace too, and nothing else', () => {
-    expect(namesAllLevel('/all')).toBe(true);
-    expect(namesAllLevel('/w/home/all')).toBe(true);
-    expect(namesAllLevel('/projects')).toBe(false);
-    expect(formatAddress(addressParams('/w/home/all?x=1'))).toBe('/w/home/all?x=1');
   });
 });

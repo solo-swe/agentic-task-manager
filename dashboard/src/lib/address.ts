@@ -335,11 +335,6 @@ export function helpTopicOf(address: string): string | null {
   return addressParams(address).get('topic') || null;
 }
 
-/** Whether `address` is All projects' level (`/all`, ATM-1391) */
-export function namesAllLevel(address: string): boolean {
-  return addressParams(address).has(ALL_LEVEL);
-}
-
 /** Whether `address` is the app's new tab (`/new`) */
 export function namesNewTab(address: string): boolean {
   return addressParams(address).has(NEW_TAB);
@@ -553,6 +548,92 @@ export function withWorkspace(address: string, id: string): string {
   }
   params.delete('workspace');
   if (id !== DEFAULT_WORKSPACE) params.set('workspace', id);
+  return formatAddress(params);
+}
+
+/** What a page shows its views of: a project, or All projects */
+export type Scope = { kind: 'project'; id: string } | { kind: 'all' };
+
+/** What an item's page shows: a task, a review or a document */
+export type PageItem =
+  { kind: 'task'; key: string } | { kind: 'review'; id: string } | { kind: 'document'; path: string };
+
+/** A page outside the zoom shell's levels */
+export type OtherPage = 'settings' | 'help' | 'new';
+
+/** Where a page is among the zoom shell's levels (docs/zoom-shell-design.md §2), as its address says: the Workspaces
+ * page, a workspace's (its All Projects' Overview, and the landing page), a project's or All projects' level, a view, an
+ * item, or a page outside them */
+export type Place =
+  | { level: 'workspaces' }
+  | { level: 'workspace'; workspace: string }
+  | { level: 'project'; workspace: string; scope: Scope }
+  | { level: 'view'; workspace: string; scope: Scope; view: string }
+  | { level: 'item'; workspace: string; project: string; item: PageItem }
+  | { level: 'page'; page: OtherPage };
+
+export function placeOf(address: string): Place {
+  const params = addressParams(address);
+  const workspace = workspaceOf(address);
+  const project = params.get('project');
+  const view = params.get('view');
+  if (params.has(WORKSPACES)) return { level: 'workspaces' };
+  if (params.has(SETTINGS)) return { level: 'page', page: 'settings' };
+  if (params.has(HELP)) return { level: 'page', page: 'help' };
+  if (params.has(NEW_TAB)) return { level: 'page', page: 'new' };
+  if (project) {
+    const review = reviewOf(address).review;
+    const task = taskPageOf(address);
+    const doc = view === DOCUMENTS ? params.get('docpage') : null;
+    const item: PageItem | null = review
+      ? { kind: 'review', id: review }
+      : task
+        ? { kind: 'task', key: task }
+        : doc
+          ? { kind: 'document', path: doc }
+          : null;
+    if (item) return { level: 'item', workspace, project, item };
+    const scope: Scope = { kind: 'project', id: project };
+    return view ? { level: 'view', workspace, scope, view } : { level: 'project', workspace, scope };
+  }
+  if (params.has(ALL_LEVEL)) return { level: 'project', workspace, scope: { kind: 'all' } };
+  if (params.has('overview') && view !== PROJECTS && isOverviewTab(view))
+    return { level: 'view', workspace, scope: { kind: 'all' }, view };
+  return { level: 'workspace', workspace };
+}
+
+/** The address of `place`: the page alone, nothing open over it */
+export function placeAddress(place: Place): string {
+  if (place.level === 'workspaces') return workspacesPage({});
+  if (place.level === 'page')
+    return place.page === 'settings' ? settingsPage() : place.page === 'help' ? helpPage() : `/${NEW_TAB}`;
+  const params = new URLSearchParams();
+  if (place.workspace !== DEFAULT_WORKSPACE) params.set('workspace', place.workspace);
+  if (place.level === 'workspace') {
+    params.set('overview', '');
+    params.set('view', PROJECTS);
+  } else if (place.level === 'item') {
+    params.set('project', place.project);
+    const { item } = place;
+    if (item.kind === 'task') {
+      params.set('view', TASKS);
+      params.set('taskpage', item.key);
+    } else if (item.kind === 'review') {
+      params.set('view', REVIEWS);
+      params.set('review', item.id);
+    } else {
+      params.set('view', DOCUMENTS);
+      params.set('docpage', item.path);
+    }
+  } else if (place.scope.kind === 'project') {
+    params.set('project', place.scope.id);
+    if (place.level === 'view') params.set('view', place.view);
+  } else if (place.level === 'view') {
+    params.set('overview', '');
+    params.set('view', place.view);
+  } else {
+    params.set(ALL_LEVEL, '');
+  }
   return formatAddress(params);
 }
 
