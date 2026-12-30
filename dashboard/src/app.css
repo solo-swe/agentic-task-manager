@@ -1469,6 +1469,16 @@ button.menu-trigger:hover,
   border-color: var(--accent);
   background: var(--surface2);
 }
+/* The row the keys are on shows as the whole row, as a Kanban card does (ATM-1431) */
+.task-card :is(.task-name, .all-list-name):focus-visible {
+  outline: none;
+}
+.task-card:has(:is(.task-name, .all-list-name):focus-visible) {
+  border-color: var(--accent);
+  background: var(--surface2);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 /* Styled by the status's kind (vocab.ts), so a project's own statuses look like the built-in one of their kind */
 .task-card.kind-done {
   opacity: 0.5;

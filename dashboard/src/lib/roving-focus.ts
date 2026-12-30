@@ -77,14 +77,23 @@ function isCovered(group: HTMLElement): boolean {
   return atMiddle != null && !group.contains(atMiddle);
 }
 
-/** The card an item stands for: the widest box around it in the group that holds no other item */
-function cardOf(group: HTMLElement, items: readonly HTMLElement[], item: HTMLElement): HTMLElement {
-  let card = item;
-  for (let up = item.parentElement; up && up !== group; up = up.parentElement) {
-    if (items.some((other) => other !== item && up.contains(other))) break;
-    card = up;
-  }
-  return card;
+const boxesUp = function* (group: HTMLElement, item: HTMLElement) {
+  for (let up = item.parentElement; up && up !== group; up = up.parentElement) yield up;
+};
+
+/** The card each item stands for: the widest box around it in the group that holds no other item, found by counting
+ * the items in each box once */
+function cardsOf(group: HTMLElement, items: readonly HTMLElement[]): HTMLElement[] {
+  const held = new Map<HTMLElement, number>();
+  for (const item of items) for (const up of boxesUp(group, item)) held.set(up, (held.get(up) ?? 0) + 1);
+  return items.map((item) => {
+    let card = item;
+    for (const up of boxesUp(group, item)) {
+      if (held.get(up) !== 1) break;
+      card = up;
+    }
+    return card;
+  });
 }
 
 /** The keys' rule for a group of items (`{@attach rovingFocus('.task-card')}`): the arrows move to the nearest item
@@ -111,15 +120,20 @@ export function rovingFocus(selector: string, arriveOn?: string): (group: HTMLEl
       current = item;
       settle();
     };
-    const show = (item: HTMLElement, all = items()) => {
+    const show = (item: HTMLElement, card: HTMLElement) => {
       item.focus({ preventScroll: true });
-      cardOf(group, all, item).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    const showAmong = (item: HTMLElement) => {
+      const all = items();
+      show(item, cardsOf(group, all)[all.indexOf(item)] ?? item);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isField(event.target)) return;
+      const target = event.target as Node;
       const all = items();
-      const cards = all.map((one) => cardOf(group, all, one));
-      const from = cards.findIndex((card) => card.contains(event.target as Node));
+      const cards = cardsOf(group, all);
+      const from = cards.findIndex((card) => card.contains(target));
       if (from < 0) return;
       const item = all[from];
       const move = focusMoveOf(event.key);
@@ -130,8 +144,8 @@ export function rovingFocus(selector: string, arriveOn?: string): (group: HTMLEl
           from,
           move,
         );
-        if (to !== null && to !== from) show(all[to], all);
-        else if (item !== event.target) show(item, all);
+        if (to !== null && to !== from) show(all[to], cards[to]);
+        else if (item !== event.target) show(item, cards[from]);
         return;
       }
       if (item !== event.target) return;
@@ -146,7 +160,7 @@ export function rovingFocus(selector: string, arriveOn?: string): (group: HTMLEl
       settle();
       if (!current) return;
       event.preventDefault();
-      show(current);
+      showAmong(current);
     };
     const changed = new MutationObserver(settle);
     changed.observe(group, { childList: true, subtree: true });
@@ -157,7 +171,7 @@ export function rovingFocus(selector: string, arriveOn?: string): (group: HTMLEl
     if (arriveOn !== undefined) {
       const all = items();
       const arrival = all.find((item) => item.matches(arriveOn)) ?? all[0];
-      if (arrival) show(arrival);
+      if (arrival) showAmong(arrival);
     }
     return () => {
       changed.disconnect();

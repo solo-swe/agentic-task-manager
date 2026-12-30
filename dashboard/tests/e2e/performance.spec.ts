@@ -164,6 +164,22 @@ test.describe('performance with 500 tasks', { tag: '@timed' }, () => {
     for (const [tab, ms] of Object.entries(timings)) expect(ms, tab).toBeLessThan(budgetOf(tab));
   });
 
+  test('an arrow on the board of 500 cards moves within a frame or two (ATM-1431)', async ({ page }) => {
+    const KEY_MS = 32 * (process.env.CI ? 2 : 1);
+    await page.locator('#kanban .kanban-card .card-link').first().focus();
+    const slowest = await page.evaluate(() => {
+      let worst = 0;
+      for (const key of ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown']) {
+        const start = performance.now();
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        worst = Math.max(worst, performance.now() - start);
+      }
+      return worst;
+    });
+    console.log('slowest arrow on 500 cards (ms):', slowest);
+    expect(slowest).toBeLessThan(KEY_MS);
+  });
+
   test('the graph of 500 tasks, fitted, draws its nodes without labels; zoomed to 100%, with them', async ({
     page,
   }) => {

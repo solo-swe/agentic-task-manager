@@ -40,6 +40,8 @@ test.describe('the Task List by keys (ATM-1431)', () => {
     for (let row = 1; row < 8; row++) {
       await page.keyboard.press('ArrowDown');
       await expect(cards.nth(row).locator('.task-name')).toBeFocused();
+      await expect(cards.nth(row)).toHaveCSS('outline-style', 'solid');
+      await expect(cards.nth(row - 1)).toHaveCSS('outline-style', 'none');
       const card = await cards.nth(row).boundingBox();
       expect(card!.y + card!.height).toBeLessThanOrEqual(421);
       expect(card!.y).toBeGreaterThanOrEqual(-1);
