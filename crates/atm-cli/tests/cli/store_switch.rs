@@ -1,0 +1,237 @@
+use atm_common::review::Status;
+
+use crate::kit::{
+    Actor, ProjectClone,
+    a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone,
+    known_failure,
+};
+
+fn finish_alpha_add_gamma_and_close_cr1_in(clone: &ProjectClone) {
+    clone.atm(&["task", "state", "SWI-1", "in_progress"]);
+    clone.atm(&["task", "state", "SWI-1", "done", "--note", "Finished in A"]);
+    clone.atm(&["task", "add", "--name", "Gamma", "--type", "feature"]);
+    clone.atm_as(
+        Actor::Person,
+        &["review", "close", "CR-1", "--reason", "Not needed"],
+    );
+}
+
+fn assert_alpha_done_gamma_there_and_cr1_closed_in(clone: &ProjectClone) {
+    let place = clone.path().display();
+    assert_eq!(
+        clone.status_of_task_named("Alpha").as_deref(),
+        Some("done"),
+        "Alpha in {place}"
+    );
+    assert_eq!(
+        clone.status_of_task_named("Gamma").as_deref(),
+        Some("todo"),
+        "Gamma in {place}"
+    );
+    assert_eq!(
+        clone.status_of_review("CR-1"),
+        Some(Status::Closed),
+        "CR-1 in {place}"
+    );
+}
+
+mod a_second_clone_converting_to_sidedb_from_task_files_older_than_the_store {
+    use super::*;
+
+    #[test]
+    fn converting_online_should_keep_the_first_clones_newer_tasks_and_reviews_in_both_clones() {
+        known_failure("ATM-1437", || {
+            let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
+            let (a, b) = (&clones.a, &clones.b);
+            finish_alpha_add_gamma_and_close_cr1_in(a);
+            a.atm(&["db", "convert", "--to", "sidedb"]);
+            b.atm(&["db", "convert", "--to", "sidedb"]);
+            a.atm(&["sync"]);
+            b.atm(&["sync"]);
+            a.atm(&["sync"]);
+            assert_alpha_done_gamma_there_and_cr1_closed_in(a);
+            assert_alpha_done_gamma_there_and_cr1_closed_in(b);
+        });
+    }
+
+    #[test]
+    fn converting_offline_then_syncing_should_keep_the_first_clones_newer_tasks_and_reviews_in_both_clones()
+     {
+        known_failure("ATM-1437, ATM-1438", || {
+            let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
+            let (a, b) = (&clones.a, &clones.b);
+            finish_alpha_add_gamma_and_close_cr1_in(a);
+            a.atm(&["db", "convert", "--to", "sidedb"]);
+            b.take_offline();
+            b.atm(&["db", "convert", "--to", "sidedb"]);
+            b.bring_online();
+            b.atm(&["sync"]);
+            a.atm(&["sync"]);
+            b.atm(&["sync"]);
+            assert_alpha_done_gamma_there_and_cr1_closed_in(a);
+            assert_alpha_done_gamma_there_and_cr1_closed_in(b);
+        });
+    }
+}
+
+mod a_project_converted_back_and_forth_between_sidedb_and_the_task_files_in_different_clones {
+    use super::*;
+
+    #[test]
+    fn converting_back_should_keep_a_change_another_clone_made_on_sidedb_through_every_conversion()
+    {
+        known_failure("ATM-1439", || {
+            let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
+            let (a, b) = (&clones.a, &clones.b);
+            a.atm(&["db", "convert", "--to", "sidedb"]);
+            a.push();
+            b.pull();
+            b.atm(&["sync"]);
+            b.atm(&["task", "state", "SWI-2", "in_progress"]);
+            b.atm(&["sync"]);
+            a.atm(&["db", "convert", "--to", "json-git"]);
+            a.push();
+            b.pull();
+            assert_eq!(
+                b.status_of_task_named("Beta").as_deref(),
+                Some("in_progress"),
+                "in B, on the task files"
+            );
+            if b.has_uncommitted_changes() {
+                b.commit_everything("followed");
+            }
+            b.push();
+            a.pull();
+            assert_eq!(
+                a.status_of_task_named("Beta").as_deref(),
+                Some("in_progress"),
+                "in A, on the task files"
+            );
+            a.atm(&["db", "convert", "--to", "sidedb"]);
+            a.push();
+            b.pull();
+            b.atm(&["sync"]);
+            assert_eq!(
+                b.status_of_task_named("Beta").as_deref(),
+                Some("in_progress"),
+                "in B, on sidedb again"
+            );
+        });
+    }
+}
+
+mod a_clone_following_a_store_switch_another_clone_pushed {
+    use super::*;
+
+    #[test]
+    fn pulling_the_switch_then_syncing_should_bring_the_other_clones_later_tasks_and_send_its_own()
+    {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        a.atm(&["task", "add", "--name", "Delta", "--type", "feature"]);
+        a.atm(&["sync"]);
+        b.pull();
+        b.atm(&["sync"]);
+        assert_eq!(b.status_of_task_named("Delta").as_deref(), Some("todo"));
+        b.atm(&["task", "state", "SWI-2", "in_progress"]);
+        b.atm(&["sync"]);
+        a.atm(&["sync"]);
+        assert_eq!(
+            a.status_of_task_named("Beta").as_deref(),
+            Some("in_progress")
+        );
+    }
+
+    #[test]
+    fn syncing_before_pulling_should_follow_the_switch_keep_its_unpushed_change_and_leave_the_pull_clean()
+     {
+        known_failure("ATM-1439", || {
+            let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
+            let (a, b) = (&clones.a, &clones.b);
+            a.atm(&["db", "convert", "--to", "sidedb"]);
+            a.push();
+            b.atm(&["task", "state", "SWI-2", "in_progress"]);
+            b.atm(&["sync"]);
+            assert_eq!(
+                b.status_of_task_named("Beta").as_deref(),
+                Some("in_progress")
+            );
+            b.pull();
+            assert!(!b.has_uncommitted_changes(), "the pull went in cleanly");
+            b.atm(&["sync"]);
+            a.atm(&["sync"]);
+            assert_eq!(
+                a.status_of_task_named("Beta").as_deref(),
+                Some("in_progress"),
+                "in A"
+            );
+            assert_eq!(b.status_of_task_named("Alpha").as_deref(), Some("todo"));
+        });
+    }
+}
+
+mod a_clone_seeing_a_switch_to_a_store_this_atm_doesnt_have {
+    use super::*;
+
+    #[test]
+    fn syncing_should_keep_the_clone_on_its_task_files_with_its_change_and_report_that_atm_needs_updating()
+     {
+        known_failure("ATM-1440", || {
+            let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
+            let (a, b) = (&clones.a, &clones.b);
+            let config = ".agentic-task-manager/config";
+            let mut lines: Vec<String> = a
+                .read(config)
+                .unwrap_or_default()
+                .lines()
+                .filter(|line| !line.starts_with("store ="))
+                .map(str::to_owned)
+                .collect();
+            lines.push("store = laterdb\n".to_owned());
+            a.write(config, &lines.join("\n"));
+            a.commit_everything("the project moves to a store from a later atm");
+            a.push();
+            b.atm(&["task", "state", "SWI-2", "in_progress"]);
+            let synced = b.run_atm(Actor::Agent, &["sync"]);
+            assert!(synced.said().contains("laterdb"), "{}", synced.said());
+            assert!(
+                synced.said().to_lowercase().contains("update atm"),
+                "{}",
+                synced.said()
+            );
+            assert_eq!(
+                b.status_of_task_named("Beta").as_deref(),
+                Some("in_progress")
+            );
+            assert!(b.atm(&["project", "status"]).contains("laterdb"));
+        });
+    }
+}
+
+mod reviews_of_a_project_both_clones_moved_to_sidedb {
+    use super::*;
+
+    #[test]
+    fn closing_a_review_in_one_clone_should_close_it_in_the_other_after_both_sync() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        b.pull();
+        b.atm(&["sync"]);
+        assert_eq!(b.status_of_review("CR-1"), Some(Status::Waiting));
+        a.atm_as(
+            Actor::Person,
+            &["review", "close", "CR-1", "--reason", "Not needed"],
+        );
+        a.atm(&["sync"]);
+        b.atm(&["sync"]);
+        assert_eq!(b.status_of_review("CR-1"), Some(Status::Closed));
+    }
+}

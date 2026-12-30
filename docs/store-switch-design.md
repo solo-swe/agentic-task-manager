@@ -2,7 +2,7 @@
 
 ADR-022's design. The tasks: ATM-1436 (clocks and `resolve`), ATM-1437 (convert), ATM-1438 (the stores keep the
 rule), ATM-1439 (following a switch), ATM-1440 (what a store needs). The scenarios they must pass:
-`tests/scripts/store-switch.test.mjs` (ATM-1434), five of seven failing when written.
+`crates/atm-cli/tests/cli/store_switch.rs` (ATM-1434), five of seven failing when written.
 
 ## 1. The clock
 

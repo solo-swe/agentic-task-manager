@@ -2,7 +2,7 @@
 
 Status: proposed (2026-12-30), for Hakan's review before ATM-1436 to ATM-1440. Design:
 [store-switch-design.md](../store-switch-design.md). From ATM-IN-85 and ATM-IN-86 (CompMD's data loss); the scenarios
-it must pass are `tests/scripts/store-switch.test.mjs` (ATM-1434), written first.
+it must pass are `crates/atm-cli/tests/cli/store_switch.rs` (ATM-1434), written first.
 
 ## Context
 

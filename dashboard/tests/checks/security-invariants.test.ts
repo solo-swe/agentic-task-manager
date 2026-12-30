@@ -41,6 +41,8 @@ describe('security invariants (docs/security-architecture.md)', () => {
     );
     expect(starts.sort()).toEqual(
       [
+        'atm-cli/tests/cli/kit.rs: "git"',
+        'atm-cli/tests/cli/kit.rs: ATM',
         'atm-fs/src/git/system.rs: "git"',
         'atm-fs/src/git/integration_tests.rs: "git"',
         'atm-fs/src/lock/integration_tests.rs: own_binary',
