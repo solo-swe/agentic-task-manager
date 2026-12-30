@@ -32,6 +32,7 @@ const project = (id: string, name: string) => ({ id, name, path: `/p/${id}`, mis
 
 describe('WorkspaceLevel (ATM-1394)', () => {
   beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
     navigate.mockClear();
     dashboard.layout = 'tab';
     customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
@@ -81,6 +82,14 @@ describe('WorkspaceLevel (ATM-1394)', () => {
     expect(navigate).toHaveBeenLastCalledWith('/all');
     await fireEvent.click(grid.querySelector('.workspace-level-card.project[data-id="b"]')!);
     expect(navigate).toHaveBeenLastCalledWith('/projects/b');
+  });
+
+  it('arriving, All projects should have the focus, the cards one Tab stop up to Add a project (ATM-1429)', () => {
+    const { container } = render(WorkspaceLevel, { workspace: 'default' });
+    const all = container.querySelector('#workspace-level-all');
+    expect(document.activeElement).toBe(all);
+    const cards = [...container.querySelectorAll<HTMLElement>('#workspace-level-grid .workspace-level-card')];
+    expect(cards.map((c) => c.tabIndex)).toEqual([0, -1, -1, -1]);
   });
 
   it('a project’s card is simple, as All projects’: its logo, its name, and one line', () => {
@@ -197,6 +206,13 @@ describe('WorkspaceLevel (ATM-1394)', () => {
       expect(waiting[0]).toHaveTextContent('Not available: connecting');
       expect(waiting[0].getAttribute('aria-disabled')).toBe('true');
       expect(waiting[0].tagName).toBe('DIV');
+    });
+
+    it('a placeholder should be no Tab stop and no card the keys move to (ATM-1429)', () => {
+      dashboard.projects = [project('a', 'Alpha'), remote('x')] as unknown as typeof dashboard.projects;
+      machineLinks.states = { box: { state: { kind: 'offline' }, words: null, toldAt: 0 } };
+      const { container } = render(WorkspaceLevel, { workspace: 'default' });
+      expect(container.querySelector('.workspace-level-card.waiting')!.hasAttribute('tabindex')).toBe(false);
     });
 
     it('waiting for approval: the approval page opened from the banner, the placeholders say so', async () => {

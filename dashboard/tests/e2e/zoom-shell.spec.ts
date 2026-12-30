@@ -461,6 +461,47 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect.poll(() => pathOf(page)).toBe('/w/work/projects');
   });
 
+  test('the levels by keys (ATM-1429): arriving on the first card, or the tile last shown, the arrows moving, Enter opening', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}`);
+    await expect(page.locator('#project-level .level-tile').first()).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    const view = await page.locator('#project-level .level-tile:focus').getAttribute('data-view');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/${view}`);
+    await page.keyboard.press('Backspace');
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await expect(page.locator(`#project-level .level-tile.last[data-view="${view}"]`)).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(page.locator('#project-level .level-tile').first()).toBeFocused();
+
+    await page.goto('/projects');
+    await expect(page.locator('#workspace-level-all')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    const card = await page.locator('#workspace-level .workspace-level-card.project:focus').getAttribute('data-id');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${card}`);
+  });
+
+  test('the workspaces by keys (ATM-1429): arriving on the active one, the arrows moving, Enter opening', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.workspaces(['work']);
+    await page.goto('/workspaces');
+    await expect(page.locator('.workspaces-level-card.active')).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(page.locator('.workspaces-level-card[data-id="work"]')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => pathOf(page)).toBe('/w/work/projects');
+  });
+
   test('Backspace goes up a level at a time, not at the top; Back and Forward walk the levels', async ({
     page,
     tasksServer,

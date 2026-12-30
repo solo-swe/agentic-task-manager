@@ -4,6 +4,7 @@
   import { customization } from '../../customization.svelte';
   import { levelTiles } from '../../level-tiles';
   import { rememberedTab } from '../../project-tabs';
+  import { rovingFocus } from '../../roving-focus';
   import { dashboard } from '../../state.svelte';
   import { tabActions, wantsNewTab } from '../../tab-actions';
   import Icon from '../../ui/Icon.svelte';
@@ -35,7 +36,12 @@
 <!-- A project's level in the zoom shell (ATM-1393, docs/zoom-shell-design.md §2): its views as tiles, the one last
      shown outlined. The only project's is the top of the shell, Add another project there too, to the workspace's
      page with Add project open (ATM-1411) -->
-<section class="project-level" id="project-level" aria-label="Views">
+<section
+  class="project-level"
+  id="project-level"
+  aria-label="Views"
+  {@attach rovingFocus('.level-tile', '.level-tile.last')}
+>
   {#each tiles as tile (tile.view)}
     <a
       class="level-tile"

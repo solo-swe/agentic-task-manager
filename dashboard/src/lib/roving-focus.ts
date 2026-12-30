@@ -63,8 +63,9 @@ const activatesItself = (item: HTMLElement, key: string) =>
 /** The keys' rule for a group of items (`{@attach rovingFocus('.task-card')}`): the arrows move to the nearest item
  * that way, Home and End to the first and last, each scrolled into view; Enter and Space open the item as a button
  * does; Tab enters and leaves the group as one stop, back on the item focused last. A key typed in a field inside an
- * item moves nothing */
-export function rovingFocus(selector: string): (group: HTMLElement) => () => void {
+ * item moves nothing. With `arriveOn`, the group takes the focus as it comes: the first item matching it, else its
+ * first item */
+export function rovingFocus(selector: string, arriveOn?: string): (group: HTMLElement) => () => void {
   return (group) => {
     let current: HTMLElement | null = null;
     const items = () => [...group.querySelectorAll<HTMLElement>(selector)];
@@ -110,6 +111,12 @@ export function rovingFocus(selector: string): (group: HTMLElement) => () => voi
     group.addEventListener('focusin', onFocusIn);
     group.addEventListener('keydown', onKeyDown);
     settle();
+    if (arriveOn !== undefined) {
+      const all = items();
+      const arrival = all.find((item) => item.matches(arriveOn)) ?? all[0];
+      arrival?.focus({ preventScroll: true });
+      arrival?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
     return () => {
       changed.disconnect();
       group.removeEventListener('focusin', onFocusIn);

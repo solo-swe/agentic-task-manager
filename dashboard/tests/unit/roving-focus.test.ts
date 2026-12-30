@@ -85,7 +85,11 @@ class FakeItem {
   constructor(
     readonly tagName: string,
     readonly rect: ItemBox,
+    readonly selectors: string[] = [],
   ) {}
+  matches(selector: string) {
+    return this.selectors.includes(selector);
+  }
   getBoundingClientRect() {
     return this.rect;
   }
@@ -208,6 +212,50 @@ describe('rovingFocus on a group of cards', () => {
     detach();
     expect(group.handlers.size).toBe(0);
     expect(observers.every((observer) => observer.disconnected)).toBe(true);
+  });
+});
+
+describe('rovingFocus arriving on a group', () => {
+  beforeEach(() =>
+    vi.stubGlobal(
+      'MutationObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    ),
+  );
+  const cards = () => [
+    new FakeItem('A', box(0, 0)),
+    new FakeItem('A', box(120, 0), ['.last']),
+    new FakeItem('A', box(240, 0)),
+  ];
+
+  it('the card matching it should take the focus, scrolled into view', () => {
+    const group = new FakeGroup();
+    group.items = cards();
+    rovingFocus('.tile', '.last')(group as unknown as HTMLElement);
+    expect(group.items.map((item) => item.focused)).toEqual([false, true, false]);
+    expect(group.items[1].scrolled).toEqual({ block: 'nearest', inline: 'nearest' });
+  });
+
+  it('with no card matching it, the first card should take the focus', () => {
+    const group = new FakeGroup();
+    group.items = cards();
+    rovingFocus('.tile', '.active')(group as unknown as HTMLElement);
+    expect(group.items.map((item) => item.focused)).toEqual([true, false, false]);
+  });
+
+  it('without it, no card should take the focus', () => {
+    const group = new FakeGroup();
+    group.items = cards();
+    rovingFocus('.tile')(group as unknown as HTMLElement);
+    expect(group.items.some((item) => item.focused)).toBe(false);
+  });
+
+  it('with no cards, nothing should take the focus', () => {
+    const group = new FakeGroup();
+    expect(() => rovingFocus('.tile', '.last')(group as unknown as HTMLElement)).not.toThrow();
   });
 });
 

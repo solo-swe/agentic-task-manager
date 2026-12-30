@@ -13,6 +13,7 @@ vi.mock('../../src/lib/api/workspace-changes', () => ({
 
 describe('WorkspacesLevel (found trying the zoom shell, ATM-1411)', () => {
   beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
     navigate.mockClear();
     dashboard.workspace = 'default';
     dashboard.workspaces = [
@@ -33,6 +34,12 @@ describe('WorkspacesLevel (found trying the zoom shell, ATM-1411)', () => {
     expect(cards[1].querySelector('.workspaces-level-card-line')).toHaveTextContent('1 project');
     expect(cards[1].querySelector('.workspaces-level-active')).toBeNull();
     expect(container.querySelector('.workspace-editor, #workspaces-page')).toBeNull();
+  });
+
+  it('arriving, the active workspace’s card should have the focus (ATM-1429)', () => {
+    dashboard.workspace = 'home';
+    const { container } = render(WorkspacesLevel, { draft: false });
+    expect(document.activeElement).toBe(container.querySelector('.workspaces-level-card[data-id="home"]'));
   });
 
   it('a card zooms into its workspace’s level, where it is edited', async () => {

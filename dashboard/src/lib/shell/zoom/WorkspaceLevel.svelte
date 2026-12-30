@@ -7,6 +7,7 @@
   import ProjectLogo from '../../ui/ProjectLogo.svelte';
   import RemoteStatus from '../../machines/RemoteStatus.svelte';
   import { absentWhy, homeOf, type AbsentMachine } from '../../remote-projects';
+  import { rovingFocus } from '../../roving-focus';
   import { dashboard } from '../../state.svelte';
   import { tabActions, wantsNewTab } from '../../tab-actions';
   import Icon from '../../ui/Icon.svelte';
@@ -16,6 +17,7 @@
 
   let { workspace }: { workspace: string } = $props();
 
+  const CARDS = '.workspace-level-card:not(.waiting)';
   const tabs = tabActions();
   const entry = $derived(dashboard.workspaces.find((w) => w.id === workspace) ?? null);
   const projects = $derived(orderProjects(dashboard.present));
@@ -118,7 +120,7 @@
         <RemoteStatus machine={absent} />
       </div>
     {/each}
-    <div class="workspace-level-grid" id="workspace-level-grid">
+    <div class="workspace-level-grid" id="workspace-level-grid" {@attach rovingFocus(CARDS, CARDS)}>
       <a
         class="workspace-level-card"
         id="workspace-level-all"

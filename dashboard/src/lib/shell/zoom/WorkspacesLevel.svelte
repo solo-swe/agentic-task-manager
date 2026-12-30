@@ -1,6 +1,7 @@
 <script lang="ts">
   import { placeAddress } from '../../address';
   import { navigate } from '../../navigation';
+  import { rovingFocus } from '../../roving-focus';
   import { dashboard } from '../../state.svelte';
   import { tabActions, wantsNewTab } from '../../tab-actions';
   import Icon from '../../ui/Icon.svelte';
@@ -36,10 +37,20 @@
   {#if draft}
     <WorkspaceDraft />
   {:else}
-    <div class="workspaces-level-grid" id="workspaces-level-grid">
+    <div
+      class="workspaces-level-grid"
+      id="workspaces-level-grid"
+      {@attach rovingFocus('.workspaces-level-card', '.workspaces-level-card.active')}
+    >
       {#each dashboard.workspaces as workspace (workspace.id)}
         {@const href = placeAddress({ level: 'workspace', workspace: workspace.id })}
-        <a class="workspaces-level-card" data-id={workspace.id} {href} onclick={(e) => follow(e, href)}>
+        <a
+          class="workspaces-level-card"
+          class:active={workspace.id === dashboard.workspace}
+          data-id={workspace.id}
+          {href}
+          onclick={(e) => follow(e, href)}
+        >
           <WorkspaceMark {workspace} size={32} />
           <span class="workspaces-level-card-text">
             <span class="workspaces-level-card-name">{workspaceName(workspace)}</span>

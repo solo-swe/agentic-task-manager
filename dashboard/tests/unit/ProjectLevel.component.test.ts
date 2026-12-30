@@ -15,6 +15,7 @@ const tiles = (container: HTMLElement) =>
 
 describe('ProjectLevel (ATM-1393)', () => {
   beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
     navigate.mockClear();
     customization.value = everything();
     dashboard.workspaces = [{ id: 'default', projects: 2 }];
@@ -35,6 +36,15 @@ describe('ProjectLevel (ATM-1393)', () => {
     expect(tiles(container)).toContain('kanban');
     expect(container.querySelector('[data-view="project"] .level-tile-line')).toHaveTextContent('25% done');
     expect(container.querySelector('.level-tile.last')?.getAttribute('data-view')).toBe('list');
+  });
+
+  it('arriving, the tile last shown should have the focus, the tiles one Tab stop (ATM-1429)', () => {
+    rememberTab('atm', 'list');
+    const { container } = render(ProjectLevel, { workspace: 'default', scope: { kind: 'project', id: 'atm' } });
+    const list = container.querySelector<HTMLElement>('.level-tile[data-view="list"]')!;
+    expect(document.activeElement).toBe(list);
+    const stops = [...container.querySelectorAll<HTMLElement>('.level-tile')].filter((t) => t.tabIndex === 0);
+    expect(stops).toEqual([list]);
   });
 
   it('All projects’: every project’s summaries together', () => {
