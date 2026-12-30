@@ -26,10 +26,6 @@
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.review-button.primary.approve {
-  background: var(--green);
-  border-color: var(--green);
-}
 .review-button.danger {
   color: var(--red);
 }

@@ -139,7 +139,7 @@ test.describe('the toast (§3.10)', () => {
 });
 
 test.describe('no one listening (ATM-1157)', () => {
-  test('the review page says no one is listening, its icon warning of it, and Approve stays', async ({
+  test('the review page says no one is listening, its icon warning of it, and Submit stays', async ({
     page,
     tasksServer,
   }) => {
@@ -155,7 +155,7 @@ test.describe('no one listening (ATM-1157)', () => {
     await expect(notice).toBeVisible();
     await expect(page.locator('#review-states-list')).toContainText(/atm review adopt CR-/);
     await expect(page.locator('#review-turn')).toBeVisible();
-    await expect(page.locator('#review-approve')).toBeEnabled();
+    await expect(page.locator('#review-submit')).toBeEnabled();
   });
 });
 

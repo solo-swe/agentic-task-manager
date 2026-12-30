@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test as base, expect, type Page, type Route } from '@playwright/test';
+import { test as base, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { API_VERSION, type CommitLocation, type FieldClash, type SyncStatus } from '../../../.generated/dashboard/api';
 import { compmdVersion } from '../../build/compmd';
 import type { KeptTabs } from '../../src/lib/api/shell';
@@ -3542,6 +3542,18 @@ export async function follow(page: Page, address: string) {
 
 /** The modifier the page reads as ⌘ or Ctrl: it goes by the browser's user agent, which says Mac in WebKit on Linux
  * too, where Playwright's `ControlOrMeta` presses Control */
+/** A review's decision as a person makes it (CR-656): Submit, then the decision in its form, with `summary` when given */
+export async function decide(
+  page: Page,
+  decision: 'approve' | 'request_changes' | 'comment',
+  summary = '',
+  within: Locator = page.locator('body'),
+) {
+  await within.locator('#review-submit').click();
+  if (summary) await page.locator('#review-summary-body').fill(summary);
+  await page.locator(`section.review-submit [data-decision="${decision}"]`).click();
+}
+
 export async function commandKey(page: Page): Promise<'Meta' | 'Control'> {
   return (await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.userAgent))) ? 'Meta' : 'Control';
 }

@@ -289,61 +289,23 @@
       >
     {:else if actionable}
       <div class="review-submit-anchor review-decisions">
-        {#if page.can.request_changes.ok}
-          <!-- Request changes (§4): its own form, under the decisions -->
-          <button
-            class="review-button"
-            id="review-request-changes"
-            disabled={busy}
-            title="Ask its author to change it: they change it, then ask again"
-            onclick={() => openFor('request_changes')}>Request changes</button
-          >
-        {/if}
-        <!-- Its button is Approve's ▾ while Approve may be pressed, else Submit: a new popover for each
-                 (ATM-886). Bits UI's keeps the button it was given and draws its form against it: once a draft blocked
-                 Approve, the form opened against the ▾ that was gone, unseen. Request changes and Actions open the same
-                 form, for their decision alone -->
-        {#key !!approveBlocked}
-          <Popover.Root bind:open={submitting} onOpenChange={(open) => open && (intent = 'submit')}>
-            {#if !approveBlocked}
-              <div class="review-split-button">
-                <button
-                  class="review-button primary approve"
-                  id="review-approve"
-                  disabled={busy}
-                  title="Approve it: every comment is resolved"
-                  onclick={() => submit('approve')}
-                  ><Icon name="check" size={15} /> Approve{#if pendingDrafts}<span
-                      class="review-pending"
-                      id="review-pending"
-                      title="Your drafts, sent with your review">{pendingDrafts}</span
-                    >{/if}</button
-                >
-                <Popover.Trigger>
-                  {#snippet child({ props })}
-                    <button {...props} class="review-button primary approve more" aria-label="Other decisions"
-                      ><Icon name="chevron-down" size={15} /></button
-                    >
-                  {/snippet}
-                </Popover.Trigger>
-              </div>
-            {:else}
-              <Popover.Trigger>
-                {#snippet child({ props })}
-                  <button {...props} class="review-button primary review-submit-toggle"
-                    >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit'}{#if pendingDrafts}<span
-                        class="review-pending"
-                        id="review-pending"
-                        title="Your drafts, sent with your review">{pendingDrafts}</span
-                      >{/if}
-                    <Icon name="chevron-down" size={15} /></button
-                  >
-                {/snippet}
-              </Popover.Trigger>
-            {/if}
-            {@render floatingForm(submitForm)}
-          </Popover.Root>
-        {/key}
+        <!-- Submit (Hakan, CR-656): the one button for a decision, its form offering Comment, Request changes and
+             Approve; Actions opens the same form for Close or Skip -->
+        <Popover.Root bind:open={submitting} onOpenChange={(open) => open && (intent = 'submit')}>
+          <Popover.Trigger>
+            {#snippet child({ props })}
+              <button {...props} class="review-button primary review-submit-toggle" id="review-submit" disabled={busy}
+                >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit'}{#if pendingDrafts}<span
+                    class="review-pending"
+                    id="review-pending"
+                    title="Your drafts, sent with your review">{pendingDrafts}</span
+                  >{/if}
+                <Icon name="chevron-down" size={15} /></button
+              >
+            {/snippet}
+          </Popover.Trigger>
+          {@render floatingForm(submitForm)}
+        </Popover.Root>
         {#if closable || skippable}
           <!-- The rare decisions (§4), each saying what it ends; picked, its form opens under the decisions -->
           <DropdownMenu.Root
@@ -617,10 +579,6 @@
     padding: var(--space-1) var(--space-5);
     font-size: var(--text-sm);
   }
-  :global(#app-titlebar-page) .review-split-button .more {
-    padding-left: var(--space-2);
-    padding-right: var(--space-2);
-  }
   .review-back {
     display: inline-flex;
     align-items: center;
@@ -780,23 +738,11 @@
   .review-submit-anchor + .review-submit-anchor {
     margin-left: 0;
   }
-  /* Request changes, Approve and More, side by side */
+  /* Submit and Actions, side by side */
   .review-decisions {
     display: flex;
     align-items: center;
     gap: var(--space-4);
-  }
-  .review-split-button {
-    display: flex;
-  }
-  .review-split-button .review-button:first-child {
-    border-radius: var(--radius-md) 0 0 var(--radius-md);
-  }
-  .review-split-button .more {
-    padding-left: var(--space-3);
-    padding-right: var(--space-3);
-    border-left: 1px solid color-mix(in srgb, var(--on-accent) 25%, transparent);
-    border-radius: 0 var(--radius-md) var(--radius-md) 0;
   }
   .review-submit {
     position: absolute;

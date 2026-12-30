@@ -4,6 +4,7 @@ import {
   addressOf,
   ALL_FEATURES,
   atmSummaryOf,
+  decide,
   EVERYTHING,
   expect,
   loadFixture,
@@ -261,7 +262,7 @@ test.describe('the dashboard in the atm app', () => {
     expect(tasksServer.windowTitles.slice(titles)).not.toContain('Task Dashboard');
   });
 
-  test('tab-focused, a review’s title and decisions are in the title bar: Approve whole, Request changes and Poke left of it', async ({
+  test('tab-focused, a review’s title and decisions are in the title bar: Submit whole, Poke left of it, no Request changes beside it (CR-656)', async ({
     page,
     tasksServer,
   }) => {
@@ -293,22 +294,20 @@ test.describe('the dashboard in the atm app', () => {
       });
     await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
     const bar = page.locator('#app-titlebar');
-    const approve = bar.locator('#review-approve');
-    await expect(approve).toBeVisible();
+    const submit = bar.locator('#review-submit');
+    await expect(submit).toBeVisible();
     await expect(bar.locator('#dashboard-title')).toHaveCount(0);
-    await expect(approve).not.toHaveCSS('border-top-left-radius', '0px');
-    const [a, b] = [(await approve.boundingBox())!, (await bar.boundingBox())!];
+    await expect(bar.locator('#review-request-changes, #review-approve')).toHaveCount(0);
+    await expect(submit).not.toHaveCSS('border-top-left-radius', '0px');
+    const [a, b] = [(await submit.boundingBox())!, (await bar.boundingBox())!];
     expect(a.y).toBeGreaterThanOrEqual(b.y);
     expect(a.y + a.height).toBeLessThanOrEqual(b.y + b.height);
     expect(a.width).toBeGreaterThan(60);
-    const gap = async (left: string, right: { x: number }) => {
-      const l = (await bar.locator(left).boundingBox())!;
-      expect(right.x - (l.x + l.width)).toBeGreaterThanOrEqual(0);
-      expect(right.x - (l.x + l.width)).toBeLessThanOrEqual(24);
-      return l;
-    };
-    const request = await gap('#review-request-changes', a);
-    if (await bar.locator('#review-poke').count()) await gap('#review-poke', request);
+    if (await bar.locator('#review-poke').count()) {
+      const l = (await bar.locator('#review-poke').boundingBox())!;
+      expect(a.x - (l.x + l.width)).toBeGreaterThanOrEqual(0);
+      expect(a.x - (l.x + l.width)).toBeLessThanOrEqual(24);
+    }
   });
 
   test('tab-focused, the Submit form opened from the title bar stays open until it is used @webkit', async ({
@@ -343,7 +342,7 @@ test.describe('the dashboard in the atm app', () => {
       });
     await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
     const bar = page.locator('#app-titlebar');
-    await bar.getByRole('button', { name: 'Other decisions' }).click();
+    await bar.locator('#review-submit').click();
     const form = page.locator('section.review-submit[aria-label="Submit"]');
     await expect(form).toBeVisible();
     await expect(bar.locator('section.review-submit')).toHaveCount(0);
@@ -382,7 +381,7 @@ test.describe('the dashboard in the atm app', () => {
         return !!hit && el.contains(hit);
       }),
     ).toBe(true);
-    const toggleBox = (await bar.getByRole('button', { name: 'Other decisions' }).boundingBox())!;
+    const toggleBox = (await bar.locator('#review-submit').boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(toggleBox.y + toggleBox.height);
     expect(Math.abs(box.x + box.width - (toggleBox.x + toggleBox.width))).toBeLessThanOrEqual(2);
     await page.mouse.click(box.x - 40, box.y + box.height + 40);
@@ -724,7 +723,7 @@ test.describe('the dashboard in the atm app', () => {
     expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
   });
 
-  test('tab-focused, a draft written on the page turns Approve into Submit, whose form opens @webkit', async ({
+  test('tab-focused, a draft written on the page is counted on Submit, whose form opens @webkit', async ({
     page,
     tasksServer,
   }) => {
@@ -758,7 +757,8 @@ test.describe('the dashboard in the atm app', () => {
       .setReview('CR-2', reviewAt({ drafts: [] }));
     await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
     const bar = page.locator('#app-titlebar');
-    await expect(bar.locator('#review-approve')).toBeVisible();
+    await expect(bar.locator('#review-submit')).toBeVisible();
+    await expect(bar.locator('#review-pending')).toHaveCount(0);
     const draft = {
       id: 'd1',
       at: '2026-11-17T10:30:00Z',
@@ -780,9 +780,8 @@ test.describe('the dashboard in the atm app', () => {
       }),
     );
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    const toggle = bar.locator('.review-submit-toggle');
-    await expect(toggle).toBeVisible();
-    await expect(bar.locator('#review-approve')).toHaveCount(0);
+    const toggle = bar.locator('#review-submit');
+    await expect(toggle.locator('#review-pending')).toHaveText('1');
     await toggle.click();
     const form = page.locator('section.review-submit[aria-label="Submit"]');
     await expect(form).toBeVisible();
@@ -835,7 +834,7 @@ test.describe('the dashboard in the atm app', () => {
     const tabs = page.locator('[role="tab"][id^="app-tab-"]:not(#app-sidebar-projects *)');
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
 
-    await page.getByRole('button', { name: 'Other decisions' }).click();
+    await page.locator('#review-submit').click();
     await page.getByLabel('Summary').fill('Half written');
     await tasksServer.pushLink(`/projects/${tasksServer.projectId}/list`);
     await expect(tabs).toHaveCount(2);
@@ -1090,12 +1089,11 @@ test.describe('the dashboard in the atm app', () => {
       await expect(page.locator('#review-turn')).toHaveAttribute('data-status', from);
       tasksServer.setReview('CR-2', pageOf(to));
       const made = tasksServer.reviewChanges.length;
-      if (decision === 'approve') await page.locator('#review-approve').click();
+      if (decision === 'approve') await decide(page, 'approve');
+      else if (decision === 'request_changes') await decide(page, 'request_changes', 'Not this way.');
       else {
-        if (decision === 'close') {
-          await page.locator('#review-more').click();
-          await page.locator('#review-more-menu [data-more="close"]').click();
-        } else await page.locator('#review-request-changes').click();
+        await page.locator('#review-more').click();
+        await page.locator('#review-more-menu [data-more="close"]').click();
         await page.locator('#review-summary-body').fill('Not this way.');
         await page.locator(`[data-decision="${decision}"]`).click();
       }

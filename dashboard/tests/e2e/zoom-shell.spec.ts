@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import {
   addressOf,
   ALL_FEATURES,
+  decide,
   EVERYTHING,
   expect,
   loadFixture,
@@ -350,7 +351,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     expect(Math.abs(top.y - (crumbsEnd.y + crumbsEnd.height))).toBeLessThanOrEqual(1);
     tasksServer.setReview('CR-2', pageOf('approved'));
     const made = tasksServer.reviewChanges.length;
-    await head.locator('#review-approve').click();
+    await decide(page, 'approve', '', head);
     await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);
     await expect(page.locator('#review-turn')).toHaveAttribute('data-status', 'approved');
   });

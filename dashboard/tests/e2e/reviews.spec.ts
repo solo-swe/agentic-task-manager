@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import {
   addressOf,
   commandKey,
+  decide,
   EVERYTHING,
   expect,
   loadFixture,
@@ -511,12 +512,11 @@ test.describe('the reviews tab', () => {
         const depth = await page.evaluate(() => history.length);
         tasksServer.setReview('CR-2', reviewPage({ review: header(2, to), chains }));
         const made = tasksServer.reviewChanges.length;
-        if (decision === 'approve') await page.locator('#review-approve').click();
+        if (decision === 'approve') await decide(page, 'approve');
+        else if (decision === 'request_changes') await decide(page, 'request_changes', 'Not this way.');
         else {
-          if (decision === 'close') {
-            await page.locator('#review-more').click();
-            await page.locator('#review-more-menu [data-more="close"]').click();
-          } else await page.locator('#review-request-changes').click();
+          await page.locator('#review-more').click();
+          await page.locator('#review-more-menu [data-more="close"]').click();
           await page.locator('#review-summary-body').fill('Not this way.');
           await page.locator(`[data-decision="${decision}"]`).click();
         }
@@ -3953,14 +3953,13 @@ test.describe('the diff viewer on a review’s page', () => {
     );
     await page.goto(reviewPath(tasksServer, '/CR-2'));
     await page.getByRole('button', { name: 'Submit' }).click();
-    await expect(page.locator('#review-approve, [data-decision="approve"]').first()).toBeDisabled();
+    await expect(page.locator('[data-decision="approve"]')).toBeDisabled();
     await expect(page.locator('#review-approve-why')).toContainText(why);
     await expect(page.locator('[data-decision="request_changes"]')).toHaveCount(0);
     const allowed = { approve: { ok: true }, request_changes: { ok: true }, comment: { ok: true } };
     tasksServer.setReview('CR-2', reviewPage({ can: allowed }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await expect(page.locator('#review-approve')).toBeEnabled();
-    await page.getByRole('button', { name: 'Other decisions' }).click();
+    await page.locator('#review-submit').click();
     await expect(page.locator('[data-decision="approve"]')).toBeEnabled();
     await expect(page.locator('#review-approve-why')).toHaveCount(0);
     await expect(page.locator('[data-decision="request_changes"]')).toBeVisible();
@@ -4101,7 +4100,10 @@ test.describe('the diff viewer on a review’s page', () => {
       .toMatchObject({ method: 'POST', path: '/CR-2/reopenings', body: { reason: 'One more case.' } });
   });
 
-  test('every comment resolved: Submit is Approve, and one click approves', async ({ page, tasksServer }) => {
+  test('every comment resolved: still Submit, its form approving; no one-click Approve (CR-656)', async ({
+    page,
+    tasksServer,
+  }) => {
     await openReviews(page, tasksServer);
     const resolved = reviewPage().chains.map((c) => ({
       ...c,
@@ -4109,8 +4111,9 @@ test.describe('the diff viewer on a review’s page', () => {
     }));
     tasksServer.setReview('CR-2', reviewPage({ chains: resolved }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await expect(page.getByRole('button', { name: 'Submit' })).toHaveCount(0);
-    await page.locator('#review-approve').click();
+    await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Request changes' })).toHaveCount(0);
+    await decide(page, 'approve');
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
       .toMatchObject({ method: 'POST', path: '/CR-2/decisions', body: { decision: 'approve' } });
@@ -4148,9 +4151,9 @@ test.describe('the diff viewer on a review’s page', () => {
         const s = getComputedStyle(e);
         return { radius: s.borderRadius, padding: s.padding, font: s.fontSize, row: s.display.endsWith('flex') };
       });
-    const titleRow = await look(page.locator('#review-request-changes'));
+    const titleRow = await look(page.locator('#review-submit'));
     expect(titleRow.radius).not.toBe('0px');
-    await page.getByRole('button', { name: /^(Submit|Other decisions)/ }).click();
+    await page.locator('#review-submit').click();
     const submit = page.locator('.review-submit.floating[aria-label="Submit"]');
     await expect(submit).toBeVisible();
     const decisions = submit.locator('.review-actions .review-button');
@@ -4215,9 +4218,10 @@ test.describe('the diff viewer on a review’s page', () => {
     await page.goto(reviewPath(tasksServer, '/CR-2'));
     await expect(page.locator('.review-conversation [data-comment="c3"]')).toBeVisible();
     await expect(page.locator('[data-comment="c2"] .chain-resolve')).toHaveCount(0);
-    const approve = page.locator('#review-approve');
-    await expect(approve).toBeEnabled();
     await expect(page.locator('#review-threads [data-filter="open"] .review-count')).toHaveText('0');
+    await page.locator('#review-submit').click();
+    const approve = page.locator('section.review-submit [data-decision="approve"]');
+    await expect(approve).toBeEnabled();
     await approve.click();
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))

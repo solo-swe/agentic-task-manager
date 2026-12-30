@@ -43,14 +43,14 @@ describe('ReviewHeader: the title row', () => {
     expect(document.getElementById('review-turn')).not.toHaveClass('yours');
   });
 
-  it('says when no one listens, or it isn’t known here, and Approve stays', async () => {
+  it('says when no one listens, or it isn’t known here, and Submit stays', async () => {
     const { rerender } = show(pageData({ listener: { kind: 'away', actor: 'claude:a' } }));
     const notice = () => document.getElementById('review-listening');
     expect(notice()).toHaveTextContent('No one is listening');
     expect(notice()).toHaveAttribute('data-listening', 'unheard');
     expect(notice()?.nextElementSibling).toHaveTextContent('atm review adopt CR-7');
     expect(document.getElementById('review-states')).toHaveAttribute('data-state', 'review-listening');
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
     await rerender({ page: pageData({ listener: { kind: 'elsewhere', actor: 'claude:a' } }) });
     expect(notice()).toHaveTextContent('Listening: not known here');
     await rerender({ page: pageData({ listener: { kind: 'watching', actor: 'claude:a' } }) });
@@ -95,22 +95,25 @@ describe('ReviewHeader: the title row', () => {
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
   });
 
-  it('with no place given and no way back, as in the zoom shell, is drawn in its page with no back link, Approve in it (ATM-1450)', async () => {
+  it('with no place given and no way back, as in the zoom shell, is drawn in its page with no back link, Submit in it (ATM-1450)', async () => {
     const { container, onsubmit } = show();
     const row = container.querySelector('.review-title-row') as HTMLElement;
     expect(within(row).getByRole('heading', { level: 1 })).toHaveTextContent('CR-7');
     expect(container.querySelector('.review-back')).toBeNull();
-    await fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    await fireEvent.click(within(row).getByRole('button', { name: 'Submit' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     expect(onsubmit).toHaveBeenCalledWith('approve', '');
   });
 });
 
 describe('ReviewHeader: the decisions', () => {
-  it('Approve is one click while it may be pressed, with the drafts it sends counted on it', async () => {
+  it('Submit opens the decisions, approving only from there, with the drafts it sends counted on it (CR-656)', async () => {
     const { onsubmit } = show(pageData(), { pendingDrafts: 2 });
-    const approve = screen.getByRole('button', { name: /^Approve/ });
-    expect(approve.querySelector('#review-pending')?.textContent).toBe('2');
-    await fireEvent.click(approve);
+    const toggle = screen.getByRole('button', { name: /^Submit/ });
+    expect(toggle.querySelector('#review-pending')?.textContent).toBe('2');
+    await fireEvent.click(toggle);
+    expect(onsubmit).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     expect(onsubmit.mock.calls).toEqual([['approve', '']]);
   });
 
@@ -141,18 +144,13 @@ describe('ReviewHeader: the decisions', () => {
     expect(document.getElementById('review-delivery-note')).toBeNull();
   });
 
-  it('Request changes, Approve, then More, in that order; More only with a decision under it', async () => {
+  it('Submit, then Actions, nothing else; Actions only with a decision under it (CR-656)', async () => {
     const { unmount } = show(pageData({ can: { ...REVIEWER, skip: { ok: true } } }), {
       onclose: vi.fn(),
       onskip: vi.fn(),
     });
     const decisions = document.querySelector('.review-decisions') as HTMLElement;
-    expect([...decisions.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.id)).toEqual([
-      'review-request-changes',
-      'review-approve',
-      'Other decisions',
-      'review-more',
-    ]);
+    expect([...decisions.querySelectorAll('button')].map((b) => b.id)).toEqual(['review-submit', 'review-more']);
     await fireEvent.click(screen.getByRole('button', { name: /^Actions/ }));
     await settled();
     expect(

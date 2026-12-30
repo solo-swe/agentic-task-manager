@@ -1111,17 +1111,17 @@ describe('ReviewPage: submit', () => {
     ]);
   });
 
-  it('Request changes beside the decisions opens its own form: what to change, optional; only where atm allows it', async () => {
+  it('Request changes only in Submit’s form, never beside it; only where atm allows it (CR-656)', async () => {
     const { onsubmit, unmount } = show(open());
-    await fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
-    expect(document.querySelector('section.review-submit')).toHaveAttribute('data-intent', 'request_changes');
-    expect(form().queryByRole('button', { name: /^(Comment|Approve)$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: ' Rename it. ' } });
     await fireEvent.click(form().getByRole('button', { name: 'Request changes' }));
     expect(onsubmit.mock.calls).toEqual([['request_changes', 'Rename it.']]);
     unmount();
     show(openAs('changes_requested'));
-    expect(document.getElementById('review-request-changes')).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(form().queryByRole('button', { name: 'Request changes' })).toBeNull();
   });
 
   it('the decision’s form is drawn out of the bar its button is in, and closes on Escape', async () => {
@@ -1173,14 +1173,14 @@ describe('ReviewPage: submit', () => {
 
   it('nothing standing in the way, Approve in the panel is enabled, with no reason shown', async () => {
     show(data({ chains: [chain('t1', 'src/a.rs', {}, true)] }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Other decisions' }));
-    const approve = screen.getAllByRole('button', { name: 'Approve' }).at(-1)!;
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    const approve = screen.getByRole('button', { name: 'Approve' });
     expect(approve).toBeEnabled();
     expect(approve).not.toHaveAttribute('aria-describedby');
     expect(screen.queryByText(/still open|Sent back/)).toBeNull();
   });
 
-  it('sent back, everything resolved: Approve is one click, and sends the approval', async () => {
+  it('sent back, everything resolved: Approve in Submit’s form is enabled, and sends the approval', async () => {
     const { onsubmit } = show(
       data({
         chains: [chain('t1', 'src/a.rs', {}, true)],
@@ -1188,6 +1188,7 @@ describe('ReviewPage: submit', () => {
         can: SENT_BACK,
       }),
     );
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     const approve = screen.getByRole('button', { name: 'Approve' });
     expect(approve).toBeEnabled();
     expect(approve).not.toHaveAttribute('aria-describedby');
@@ -1419,20 +1420,17 @@ describe('ReviewPage: submit', () => {
     }
   });
 
-  it('every comment resolved (or none made): Submit is Approve, one click; the other decisions beside it', async () => {
+  it('every comment resolved (or none made): still Submit, never a one-click Approve; its form approves (CR-656)', async () => {
     const { onsubmit, unmount } = show(data({ chains: [chain('t1', 'src/a.rs', {}, true)] }));
-    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    const toggle = screen.getByRole('button', { name: 'Submit' });
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await fireEvent.click(form().getByRole('button', { name: 'Approve' }));
     expect(onsubmit).toHaveBeenCalledWith('approve', '');
-    const more = screen.getByRole('button', { name: 'Other decisions' });
-    await fireEvent.click(more);
-    expect(more).toHaveAttribute('aria-expanded', 'true');
-    await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'One more thing.' } });
-    await fireEvent.click(form().getByRole('button', { name: 'Request changes' }));
-    expect(onsubmit).toHaveBeenLastCalledWith('request_changes', 'One more thing.');
     unmount();
     show(data({ chains: [] }), { busy: true });
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
   });
 
   it('a comment on the review the page couldn’t save stays, with why', async () => {
