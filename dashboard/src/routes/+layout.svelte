@@ -220,7 +220,7 @@
   });
 
   $effect(() => {
-    if (inApp && appTabs.tabs.length > 0) void saveTabs({ ...appTabs.kept, open_close_on_quit: true });
+    if (inApp && appTabs.tabs.length > 0) void saveTabs({ ...appTabs.kept, open_close_on_quit: !appTabs.strip });
   });
 
   $effect(() => {

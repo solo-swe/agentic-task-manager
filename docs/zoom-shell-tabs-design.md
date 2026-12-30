@@ -226,6 +226,7 @@ window "atm" device=desktop:
 | Reopen | ⌘⇧T, the tab menu | the last ten closed tabs, each with its history |
 | Pin | the tab's menu, or dragged among the pinned | icon only, first, no ×, kept over a restart; following a link in it navigates it, as a browser's pinned tab |
 | Reorder | drag | among the pinned or among the others |
+| Quit and start again | | every tab comes back, in its order, the one shown shown, as a browser's do (Hakan, ATM-1461) |
 | Switch | a click; ⌃Tab and ⌃⇧Tab; ⌘1 to ⌘8, ⌘9 the last | |
 | Too many | | tabs narrow down to a least width, then the strip scrolls; all tabs ▾ lists them, with a filter |
 | Its menu (right-click) | New tab to the right, Duplicate, Pin or Unpin, Close, Close other tabs, Close tabs to the right, Reopen closed tab | |

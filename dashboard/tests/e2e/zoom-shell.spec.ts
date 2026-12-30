@@ -617,6 +617,33 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#app-titlebar #app-titlebar-page')).toHaveCount(0);
   });
 
+  test('every tab is kept over a restart (ATM-1461): the app told not to close them on quit; they come back in order, the one shown shown', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    const names = () => page.locator('#tab-strip [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.ariaLabel));
+    await expect.poll(names).toEqual(['Kanban · Standard Project']);
+    await page.locator('#tab-strip-new').click();
+    await expect.poll(names).toEqual(['Kanban · Standard Project', 'Workspaces']);
+    await expect
+      .poll(() => tasksServer.savedTabs)
+      .toMatchObject({
+        addresses: [`/projects/${id}/kanban?sprint=active`, '/workspaces'],
+        active: 1,
+        open_close_on_quit: false,
+      });
+
+    tasksServer.restoredTabs = tasksServer.savedTabs;
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto('/');
+    await expect.poll(names).toEqual(['Kanban · Standard Project', 'Workspaces']);
+    await expect(page.locator('#tab-strip [role="tab"][aria-selected="true"]')).toHaveAccessibleName('Workspaces');
+  });
+
   test('tabs by keys and menus (ATM-1453): New Tab on Workspaces, Close Tab, Reopen Closed Tab with its history; no tab by Ctrl and a number (CR-651)', async ({
     page,
     tasksServer,
