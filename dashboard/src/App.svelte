@@ -184,6 +184,9 @@
     {:else if level}
       <!-- A project's or All projects' level in the zoom shell (ATM-1393): its views as tiles -->
       <ProjectLevel workspace={level.workspace} scope={level.scope} />
+    {:else if !dashboard.loaded && dashboard.loader.loadError !== null}
+      <!-- Its project not loaded at all: why, in the page's place, between the bars (ATM-1411) -->
+      <LoadError />
     {:else if dashboard.route.page === 'project' && taskPage}
       <!-- A task's own page (/projects/<id>/tasks/<key>, ATM-805) -->
       <TaskPage reference={taskPage} />
@@ -211,7 +214,6 @@
   {#if dashboard.zoomShell}<ProjectSwitcher />{/if}
   <Footer />
 {/if}
-<LoadError />
 <DetailPanel />
 <DocumentViewer
   source={documents}

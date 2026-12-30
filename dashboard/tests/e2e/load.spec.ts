@@ -49,14 +49,22 @@ test.describe('loading the tasks', () => {
     await expect(page.locator('#subtitle')).toContainText('1 tasks across 1 sprint');
   });
 
-  test('shows how to start the server when the tasks are missing', async ({ page, tasksServer }) => {
+  test('tasks it can’t load: why in plain words, in the page between its bars, atm’s words under Details (ATM-1411)', async ({
+    page,
+    tasksServer,
+  }) => {
     tasksServer.fail(404);
     await page.goto('/');
-    const error = page.locator('#load-error');
-    await expect(error).toContainText('Failed to load the tasks');
-    await expect(error).toContainText('HTTP 404');
-    await expect(error).toContainText('/atm-serve');
-    await expect(error).toContainText('atm serve --open');
+    const error = page.locator('#app-main #load-error');
+    await expect(error).toContainText('Couldn’t load this project');
+    await expect(page.locator('#load-error-why')).toContainText('no longer finds this project');
+    await expect(page.locator('#load-error-detail')).toBeHidden();
+    await expect(error).not.toContainText('atm-serve');
+    await page.locator('#load-error summary').click();
+    await expect(page.locator('#load-error-detail')).toContainText('HTTP 404');
+    const footer = (await page.locator('#site-footer').boundingBox())!;
+    const box = (await error.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(footer.y);
   });
 
   test('says how to add a project when none is registered', async ({ page, tasksServer }) => {
@@ -96,7 +104,8 @@ test.describe('loading the tasks', () => {
     tasksServer.use('minimal');
     await page.route(V1_TASKS, (route) => route.fulfill({ body: '{ not json' }));
     await page.goto('/');
-    await expect(page.locator('#load-error')).toContainText('Failed to load the tasks');
-    await expect(page.locator('#load-error')).toContainText('JSON');
+    await expect(page.locator('#load-error')).toContainText('Couldn’t load this project');
+    await expect(page.locator('#load-error-why')).toContainText('could not read');
+    await expect(page.locator('#load-error-detail')).toContainText('JSON');
   });
 });
