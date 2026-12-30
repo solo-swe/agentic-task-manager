@@ -249,8 +249,11 @@
     margin: 0 calc(-1 * var(--space-9));
     min-height: 0;
   }
+  /* Under the zoom shell the review's head is in its page (ATM-1450), a band right under the crumbs with room of its own
+     (Hakan, CR-644) */
   :global(body:has(#crumb-bar)) .review-tab-main {
     height: calc(100vh - var(--titlebar-height) - var(--crumb-bar-height) - 24px);
+    padding-top: 0;
   }
   .review-tab-main + :global(.status-bar) {
     margin-top: 0;
