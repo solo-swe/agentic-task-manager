@@ -3,7 +3,8 @@
   import { appTabs } from '../app-tabs.svelte';
   import { remoteHome } from '../api/remote';
   import { openWindow } from '../api/shell';
-  import { menuItems, menuTargetAt, type MenuDeps, type MenuItem } from '../context-menus';
+  import { menuItems, menuTargetAt, type MenuDeps, type MenuItem, type StripMenu } from '../context-menus';
+  import { topAddress } from '../tab-strip';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
   import { addKnownProject, editWorkspace, loadMembers, removeProject } from '../api/workspace-changes';
@@ -57,6 +58,14 @@
     },
     copy: (text) => void pageActions.copy(text),
   };
+  const stripMenu: StripMenu = {
+    newTabRight: (id) => {
+      tabs.select(id);
+      tabs.duplicate(topAddress(currentAddress(), dashboard.crumbSources));
+    },
+    reopen: () => tabs.reopen(),
+    canReopen: () => appTabs.canReopen,
+  };
   const deps: MenuDeps = {
     tabs: () => appTabs.tabs,
     go: (address) => navigate(address),
@@ -66,9 +75,12 @@
     openWindow,
     pinTab: (id: string, pinned: boolean) => tabs.place(id, pinned),
     get freezeTab() {
-      return featureOn(customization.value, 'frozen_tabs')
+      return featureOn(customization.value, 'frozen_tabs') && !dashboard.zoomShell
         ? (id: string, frozen: boolean) => tabs.freeze(id, frozen)
         : undefined;
+    },
+    get strip() {
+      return dashboard.zoomShell ? stripMenu : undefined;
     },
     projectItems: (id) => projectWorkspaceItems(id, projectDeps, (at) => dashboard.workspacesScreen(at)),
     workspaceItems: (id) =>

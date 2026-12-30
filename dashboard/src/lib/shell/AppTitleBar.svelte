@@ -29,6 +29,7 @@
   import ProjectSwitcher from './zoom/ProjectSwitcher.svelte';
   import QueueBar from './zoom/QueueBar.svelte';
   import QueueStart from './zoom/QueueStart.svelte';
+  import TabStrip from './zoom/TabStrip.svelte';
   import { titleBar } from './title-bar.svelte';
 
   interface Props {
@@ -89,9 +90,12 @@
        (T-535); first, then Back and Forward (ATM-695; Hakan, ATM-833) -->
   {#if !sidebarOpen && !zoom}<SidebarToggle />{/if}
   {#if !sidebarOpen}<HistoryArrows />{/if}
-  <!-- The tabs are the sidebar's (ATM-807, docs/tab-focused-layout-design.md §5.2): the bar over the page shows the
-       tab's title, and drags the window -->
-  {#if !titleBar.titleReplaced}
+  {#if zoom}
+    <!-- Under the zoom shell the bar is the tab strip (docs/zoom-shell-tabs-design.md §5, ATM-1448) -->
+    <TabStrip />
+  {:else if !titleBar.titleReplaced}
+    <!-- The tabs are the sidebar's (ATM-807, docs/tab-focused-layout-design.md §5.2): the bar over the page shows the
+         tab's title, and drags the window -->
     <div class="app-titlebar-title" id="app-titlebar-title">
       {#if shown}
         <span class="app-tab-icon"><Icon name={shown.icon} size={15} /></span>
@@ -110,13 +114,15 @@
   {/if}
   <!-- The tab's own bar (ATM-830): what its page hands over (its sub-tabs, a review's or a document's title and
        actions), then its search, summary and pills; the free space between them still drags the window -->
-  <div class="app-titlebar-page" id="app-titlebar-page">
-    <!-- The page's parts, moved here, still its own (title-bar.svelte.ts) -->
-    <div class="app-titlebar-parts" {@attach titleBar.host}></div>
-    {#if lead}<div class="app-titlebar-lead">{@render lead()}</div>{/if}
-    {#if summary}<p class="subtitle app-titlebar-summary" id="subtitle">{@render summary()}</p>{/if}
-    {#if trail}<div class="app-titlebar-trail" id="in-tab-trail">{@render trail()}</div>{/if}
-  </div>
+  {#if !zoom}
+    <div class="app-titlebar-page" id="app-titlebar-page">
+      <!-- The page's parts, moved here, still its own (title-bar.svelte.ts) -->
+      <div class="app-titlebar-parts" {@attach titleBar.host}></div>
+      {#if lead}<div class="app-titlebar-lead">{@render lead()}</div>{/if}
+      {#if summary}<p class="subtitle app-titlebar-summary" id="subtitle">{@render summary()}</p>{/if}
+      {#if trail}<div class="app-titlebar-trail" id="in-tab-trail">{@render trail()}</div>{/if}
+    </div>
+  {/if}
   <!-- At the bar's right end, on the tab's line: the workspace picker, the charts, the ⋯ -->
   <div class="app-titlebar-end" id="app-titlebar-end" data-no-drag>{@render end?.()}</div>
   {#if shell && pageDrawsFrame(shell)}

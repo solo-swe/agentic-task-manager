@@ -8,6 +8,7 @@ import { absentMachines, onMachine, presentProjects } from './remote-projects';
 import { UpdateOffer } from './update-offer.svelte';
 import { DEFAULT_WORKSPACE } from './api/workspace';
 import type { ClaimMap } from './claims';
+import type { CrumbSources } from './crumbs';
 import { collectionOfTab, EVERY_FEATURE, type Collection, type Feature } from './collections';
 import {
   DEFAULT_PROJECT_NAME,
@@ -542,6 +543,14 @@ export class DashboardState {
   /** Project `id`'s name: its own, once loaded (its page's title), else as the workspace lists it; none when unknown */
   nameOf(id: string): string | undefined {
     return this.kept.names[this.keptKey(id)] ?? this.projects.find((p) => p.id === id)?.name;
+  }
+
+  /** What the zoom shell's crumbs and tabs are named from: every workspace, and this one's projects by their names */
+  get crumbSources(): CrumbSources {
+    return {
+      workspaces: this.workspaces,
+      projects: this.projects.map((p) => ({ id: p.id, name: this.nameOf(p.id) ?? p.name })),
+    };
   }
 
   #named(id: string | null, name: string): string {

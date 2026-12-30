@@ -214,6 +214,62 @@ describe('the menus', () => {
     expect(menuItems({ kind: 'tab', id: 't1' }, d.fake).find((i) => i.id === 'close-others')?.disabled).toBe(true);
   });
 
+  describe('a tab on the zoom shell’s strip (ATM-1448)', () => {
+    const onStrip = (tabs: AppTab[], canReopen = true) => {
+      const d = deps(tabs);
+      d.fake.pinTab = (id, pinned) => void d.done.push(`pin ${id} ${pinned}`);
+      d.fake.strip = {
+        newTabRight: (id) => void d.done.push(`new-right ${id}`),
+        reopen: () => void d.done.push('reopen'),
+        canReopen: () => canReopen,
+      };
+      return d;
+    };
+    const three = () => [
+      tab('t1', '/a'),
+      tab('t2', '/b'),
+      { ...tab('t3', '/c'), pinned: true } as AppTab,
+      tab('t4', '/d'),
+    ];
+
+    it('its menu should start with New Tab to the Right and end with Close Tabs to the Right and Reopen Closed Tab', () => {
+      expect(menuItems({ kind: 'tab', id: 't1' }, onStrip(three()).fake).map((i) => i.label)).toEqual([
+        'New Tab to the Right',
+        'Pin',
+        'Duplicate',
+        'Move to New Window',
+        'Copy Link',
+        'Close',
+        'Close Other Tabs',
+        'Close Tabs to the Right',
+        'Reopen Closed Tab',
+      ]);
+    });
+
+    it('New Tab to the Right and Reopen Closed Tab should do so', async () => {
+      const d = onStrip(three());
+      expect(await run({ kind: 'tab', id: 't2' }, 'new-tab-right', d)).toEqual(['new-right t2']);
+      expect(await run({ kind: 'tab', id: 't2' }, 'reopen', d)).toEqual(['new-right t2', 'reopen']);
+    });
+
+    it('Close Tabs to the Right should close those after it but the pinned', async () => {
+      expect(await run({ kind: 'tab', id: 't1' }, 'close-right', onStrip(three()))).toEqual(['close t2', 'close t4']);
+    });
+
+    it('the last tab should have no tabs to its right to close, and nothing closed no tab to reopen', () => {
+      const items = menuItems({ kind: 'tab', id: 't4' }, onStrip(three(), false).fake);
+      expect(items.find((i) => i.id === 'close-right')?.disabled).toBe(true);
+      expect(items.find((i) => i.id === 'reopen')?.disabled).toBe(true);
+    });
+
+    it('a project’s row should be a tab like the others, Close Other Tabs closing it too', async () => {
+      const row = { ...tab('r1', '/projects/a/kanban'), home: 'a' } as AppTab;
+      const d = onStrip([row, tab('t1', '/x')]);
+      expect(menuItems({ kind: 'tab', id: 'r1' }, d.fake).map((i) => i.id)).toContain('close');
+      expect(await run({ kind: 'tab', id: 't1' }, 'close-others', d)).toEqual(['close r1']);
+    });
+  });
+
   it('elsewhere: Back, Forward, Reload, each disabled at its history’s end', async () => {
     const items = menuItems({ kind: 'page' }, deps().fake);
     expect(items.map((i) => [i.label, !!i.disabled])).toEqual([

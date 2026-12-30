@@ -32,9 +32,9 @@ function app(shell: AppShell) {
   });
 }
 
-async function pressBar(container: HTMLElement): Promise<string[]> {
+async function pressBar(container: HTMLElement, at = '#app-titlebar-title'): Promise<string[]> {
   sent = [];
-  await fireEvent.mouseDown(container.querySelector('#app-titlebar-title')!, { button: 0, detail: 1 });
+  await fireEvent.mouseDown(container.querySelector(at)!, { button: 0, detail: 1 });
   await Promise.resolve();
   return sent.filter((c) => c !== 'set_title');
 }
@@ -94,7 +94,7 @@ describe('AppTitleBar (T-513)', () => {
     expect(await pressBar(container)).toEqual([]);
   });
 
-  it('under the zoom shell (ATM-1408): the title kept, the crumbs in a bar of their own under it, no sidebar button', async () => {
+  it('under the zoom shell (ATM-1408, ATM-1448): the tab strip in the title’s place, the crumbs in a bar of their own under it, no sidebar button', async () => {
     app(LINUX);
     dashboard.sidebarOpen = false;
     dashboard.layout = 'tab';
@@ -105,10 +105,12 @@ describe('AppTitleBar (T-513)', () => {
     expect(container.querySelector('#app-titlebar #crumb-bar')).toBeNull();
     expect(container.querySelector('#app-subtitlebar #crumb-bar')).toHaveTextContent('Kanban');
     expect(container.querySelector('#app-titlebar + #app-subtitlebar')).not.toBeNull();
-    expect(container.querySelector('#dashboard-title')).toHaveTextContent('fixture - Tasks');
+    expect(container.querySelector('#app-titlebar #tab-strip')).not.toBeNull();
+    expect(container.querySelector('#dashboard-title')).toBeNull();
+    expect(container.querySelector('#app-titlebar-page')).toBeNull();
     expect(container.querySelector('#app-sidebar-toggle')).toBeNull();
     expect(container.querySelector('#app-titlebar-end')).not.toBeNull();
-    expect(await pressBar(container)).toEqual(['start_dragging']);
+    expect(await pressBar(container, '#tab-strip')).toEqual(['start_dragging']);
     customization.value = defaultCustomization();
     await waitFor(() => expect(container.querySelector('#app-subtitlebar')).toBeNull());
     expect(container.querySelector('#app-titlebar-title')).not.toBeNull();

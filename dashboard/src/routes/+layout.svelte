@@ -223,6 +223,10 @@
 
   $effect(() => {
     if (!inApp || !started) return;
+    if (appTabs.strip) {
+      untrack(() => appTabs.unrow());
+      return;
+    }
     const workspace = dashboard.listedIn;
     if (workspace === null) return;
     const homes = rowHomes(dashboard.projects);

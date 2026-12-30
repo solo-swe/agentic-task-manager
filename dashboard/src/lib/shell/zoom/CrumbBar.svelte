@@ -49,13 +49,7 @@
       rows: fileTree(files),
     };
   });
-  const crumbs = $derived(
-    crumbsOf(address, {
-      workspaces: dashboard.workspaces,
-      projects: dashboard.projects.map((p) => ({ id: p.id, name: dashboard.nameOf(p.id) ?? p.name })),
-      documentTitle,
-    }),
-  );
+  const crumbs = $derived(crumbsOf(address, { ...dashboard.crumbSources, documentTitle }));
 
   function follow(e: MouseEvent, href: string) {
     e.preventDefault();

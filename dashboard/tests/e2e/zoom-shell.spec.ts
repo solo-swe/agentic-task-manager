@@ -40,7 +40,9 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#tab-kanban')).toHaveCount(0);
     await expect(page.locator('#panel-kanban')).toBeVisible();
     await expect(page.locator('#app-titlebar #crumb-bar')).toHaveCount(0);
-    await expect(page.locator('#dashboard-title')).toBeVisible();
+    await expect(page.locator('#app-titlebar #tab-strip [role="tab"][aria-selected="true"]')).toHaveAccessibleName(
+      'Kanban · Standard Project',
+    );
     const title = (await page.locator('#app-titlebar').boundingBox())!;
     const bar = (await page.locator('#app-subtitlebar').boundingBox())!;
     expect(bar.y).toBeCloseTo(title.y + title.height, 0);
@@ -526,6 +528,29 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await page.locator('#app-forward').click();
     await expect.poll(() => pathOf(page)).toBe('/projects');
     await expect(page.locator('#workspace-level')).toBeVisible();
+  });
+
+  test('the tab strip in the title bar (ATM-1448): + opens Workspaces after the tab shown, a click shows a tab, × closes it', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    const names = () => page.locator('#tab-strip [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.ariaLabel));
+    await expect.poll(names).toEqual(['Kanban · Standard Project']);
+    await page.locator('#tab-strip-new').click();
+    await expect.poll(() => pathOf(page)).toBe('/workspaces');
+    await expect.poll(names).toEqual(['Kanban · Standard Project', 'Workspaces']);
+    await expect(page.locator('#tab-strip [role="tab"][aria-selected="true"]')).toHaveAccessibleName('Workspaces');
+
+    await page.locator('#tab-strip [role="tab"]').first().click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/kanban`);
+    await page.locator('#tab-strip .strip-tab').nth(1).hover();
+    await page.locator('#tab-strip .strip-tab').nth(1).locator('.strip-tab-close').click();
+    await expect.poll(names).toEqual(['Kanban · Standard Project']);
+    await expect(page.locator('#app-titlebar #app-titlebar-page')).toHaveCount(0);
   });
 
   test('with the switch off: the sidebar and the tabs as before, no crumbs', async ({ page, tasksServer }) => {

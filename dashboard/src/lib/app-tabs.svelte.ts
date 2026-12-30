@@ -702,6 +702,17 @@ export class AppTabs implements TabHistory {
     return rows;
   }
 
+  /** On a strip, where projects have no rows (docs/zoom-shell-tabs-design.md §5): the rows the sidebar made go, the one
+   * shown kept as a tab of its own */
+  unrow() {
+    if (!this.tabs.some(isRow)) return;
+    const kept = this.tabs.filter((t) => !isRow(t) || t.id === this.active);
+    for (const tab of kept) delete tab.home;
+    this.tabs = inSections(kept);
+    this.#used = this.#used.filter((u) => kept.some((t) => t.id === u));
+    this.#save();
+  }
+
   /** Row `home` of the workspace shown (ATM-904), if it has one */
   row(home: string): AppTab | undefined {
     return this.tabs.find((t) => t.home === home && tabWorkspace(t) === this.workspace);

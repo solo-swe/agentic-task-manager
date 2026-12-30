@@ -1094,6 +1094,27 @@ describe('the zoom shell’s strip (ATM-1447)', () => {
     expect(tabs.current!.history.entries.map((e) => e.address)).toEqual(['/w/home/projects/p12', '/projects/p12/list']);
   });
 
+  it('the projects’ rows should go, the one shown kept as a tab of its own after the pinned (ATM-1448)', () => {
+    const tabs = strip('/projects/open');
+    tabs.syncRows('default', ['a', 'b']);
+    tabs.place(tabs.tabs.at(-1)!.id, true);
+    const shownRow = tabs.tabs.find((t) => t.home === 'b')!;
+    tabs.select(shownRow.id);
+    tabs.unrow();
+    expect(tabs.tabs.map((t) => [t.address, t.home ?? null, !!t.pinned])).toEqual([
+      ['/projects/open', null, true],
+      ['/projects/b', null, false],
+    ]);
+    expect(tabs.active).toBe(shownRow.id);
+  });
+
+  it('without rows, dropping them should change nothing', () => {
+    const tabs = strip('/projects/a', '/projects/b');
+    const before = JSON.stringify(tabs.tabs);
+    tabs.unrow();
+    expect(JSON.stringify(tabs.tabs)).toBe(before);
+  });
+
   it('a pinned tab should stay first, moved among the pinned only, the others among the others', () => {
     const tabs = strip('/projects/a', '/projects/b', '/projects/c');
     tabs.place(tabs.tabs[2].id, true);

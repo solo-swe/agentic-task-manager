@@ -48,6 +48,14 @@ export interface MenuItem {
   items?: MenuItem[];
 }
 
+/** What a strip's tab menu does beyond the sidebar's */
+export interface StripMenu {
+  /** A new tab right of tab `id`, on the top zoom level, shown */
+  newTabRight(id: string): void;
+  reopen(): void;
+  canReopen(): boolean;
+}
+
 /** What the menus act on: the window's tabs and the page (in tests, stand-ins) */
 export interface MenuDeps {
   /** The window's tabs, in order */
@@ -70,6 +78,9 @@ export interface MenuDeps {
   projectItems?(id: string): MenuItem[];
   /** Workspace `id`'s items: Edit, Move left / right, Delete (ATM-884, workspaces/workspace-menu.ts) */
   workspaceItems?(id: string): MenuItem[];
+  /** The zoom shell's strip (docs/zoom-shell-tabs-design.md §5): a tab's menu has New Tab to the Right, Close Tabs to
+   * the Right and Reopen Closed Tab */
+  strip?: StripMenu;
   copy(text: string): Promise<void>;
   canGo(delta: -1 | 1): boolean;
   back(): void;
@@ -117,14 +128,15 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
       const tabs = deps.tabs();
       const tab = tabs.find((t) => t.id === target.id);
       if (!tab) return [];
-      if (tab.home !== undefined)
+      if (tab.home !== undefined && !deps.strip)
         return [
           { id: 'open-tab', label: 'Open in New Tab', run: () => deps.duplicateTab(tab.address) },
           { id: 'copy-link', label: 'Copy Link', run: copyLink(deps, tab.address) },
           ...separatedFirst(projectOf(tab.address, deps)),
         ];
-      const others = tabs.filter((t) => t.id !== tab.id && t.home === undefined && !t.pinned);
-      const { pinTab, freezeTab } = deps;
+      const { pinTab, freezeTab, strip } = deps;
+      const others = tabs.filter((t) => t.id !== tab.id && (strip || t.home === undefined) && !t.pinned);
+      const right = tabs.slice(tabs.indexOf(tab) + 1).filter((t) => !t.pinned);
       const pinning: MenuItem[] = pinTab
         ? [
             tab.pinned
@@ -139,7 +151,22 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
               : { id: 'freeze', label: 'Freeze', run: () => freezeTab(tab.id, true) },
           ]
         : [];
+      const opening: MenuItem[] = strip
+        ? [{ id: 'new-tab-right', label: 'New Tab to the Right', run: () => strip.newTabRight(tab.id) }]
+        : [];
+      const closingMore: MenuItem[] = strip
+        ? [
+            {
+              id: 'close-right',
+              label: 'Close Tabs to the Right',
+              disabled: right.length === 0,
+              run: () => right.forEach((t) => deps.closeTab(t.id)),
+            },
+            { id: 'reopen', label: 'Reopen Closed Tab', disabled: !strip.canReopen(), run: () => strip.reopen() },
+          ]
+        : [];
       return [
+        ...opening,
         ...pinning,
         ...freezing,
         { id: 'duplicate', label: 'Duplicate', run: () => deps.duplicateTab(tab.address) },
@@ -160,6 +187,7 @@ export function menuItems(target: MenuTarget, deps: MenuDeps): MenuItem[] {
           disabled: others.length === 0,
           run: () => others.forEach((t) => deps.closeTab(t.id)),
         },
+        ...closingMore,
       ];
     }
     case 'project': {
