@@ -9,11 +9,11 @@
   const project = $derived(stop ? (dashboard.nameOf(stop.project) ?? stop.project) : '');
 </script>
 
-<!-- Queue mode's bar (ATM-1418, docs/zoom-shell-design.md §5): under the page, the stop shown and what to do with it;
-     the project switcher's place, which hides meanwhile -->
+<!-- Queue mode's controls (ATM-1418, docs/zoom-shell-design.md §5): at the sub-title bar's right end, in Needs you's
+     place (ATM-1411), the stop shown and what to do with it -->
 {#if stop}
   <div class="queue-bar" id="queue-bar" role="region" aria-label="Needs you">
-    <span class="queue-where"
+    <span class="queue-where" title="{project}: {stop.label}"
       ><span class="queue-count">{queueWalk.passed.length + 1} of {total}</span>
       <span class="queue-project">{project}</span>
       <span class="queue-label" id="queue-label">{stop.label}</span></span
@@ -27,25 +27,16 @@
 <style>
   .queue-bar {
     align-items: center;
-    background: var(--surface2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    bottom: calc(24px + var(--space-6));
-    box-shadow: 0 4px 16px color-mix(in srgb, var(--overlay) 40%, transparent);
     display: flex;
-    gap: var(--space-3);
-    left: 50%;
-    max-width: calc(100vw - 2 * var(--space-9));
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-6);
-    position: fixed;
-    translate: -50% 0;
-    z-index: 60;
+    gap: var(--space-2);
+    min-width: 0;
   }
   .queue-where {
     align-items: baseline;
     display: flex;
-    font-size: var(--text-sm);
-    gap: var(--space-3);
+    font-size: var(--text-xs);
+    gap: var(--space-2);
+    max-width: 40ch;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
@@ -67,12 +58,13 @@
     cursor: pointer;
     flex: none;
     font: inherit;
-    font-size: var(--text-sm);
-    padding: var(--space-2) var(--space-5);
+    font-size: var(--text-xs);
+    padding: 0 var(--space-4);
   }
   .queue-button.primary {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
+    font-weight: 600;
   }
 </style>

@@ -26,7 +26,6 @@
   import { addressOf, placeOf, reviewOf, taskPageOf, workspacesOf } from './lib/address';
   import ProjectLevel from './lib/shell/zoom/ProjectLevel.svelte';
   import ProjectSwitcher from './lib/shell/zoom/ProjectSwitcher.svelte';
-  import QueueBar from './lib/shell/zoom/QueueBar.svelte';
   import WorkspaceLevel from './lib/shell/zoom/WorkspaceLevel.svelte';
   import WorkspacesLevel from './lib/shell/zoom/WorkspacesLevel.svelte';
   import TaskPage from './lib/details/TaskPage.svelte';
@@ -134,7 +133,7 @@
   {#if sidebar}<Sidebar />{/if}
   <AppTitleBar title={reviewWindow.title || dashboard.projectName} end={reviewEnd} />
   <main class="review-tab-main" id="app-main"><ReviewsTab /></main>
-  {#if dashboard.zoomShell}<ProjectSwitcher /><QueueBar />{/if}
+  {#if dashboard.zoomShell}<ProjectSwitcher />{/if}
   <!-- As every page: the status bar under it (ATM-887) -->
   <Footer />
 {:else if dashboard.route.page === 'new'}
@@ -167,7 +166,7 @@
   <!-- A review's page in the browser (ATM-574): the whole window -->
   <div class="review-window" id="review-window">
     <main class="review-window-main" id="app-main"><ReviewsTab /></main>
-    {#if dashboard.zoomShell}<ProjectSwitcher /><QueueBar />{/if}
+    {#if dashboard.zoomShell}<ProjectSwitcher />{/if}
     <!-- As every page: the footer under it (ATM-887) -->
     <Footer />
   </div>
@@ -209,7 +208,7 @@
       <LandingPage />
     {/if}
   </main>
-  {#if dashboard.zoomShell}<ProjectSwitcher /><QueueBar />{/if}
+  {#if dashboard.zoomShell}<ProjectSwitcher />{/if}
   <Footer />
 {/if}
 <LoadError />

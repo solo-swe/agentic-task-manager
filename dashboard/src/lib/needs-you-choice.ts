@@ -77,23 +77,6 @@ export function chosenCount(p: ProjectEntry, choice: NeedsYouChoice): number {
   return reviews.length + tasks.length;
 }
 
-const WHY: Record<UserNeedReason, string> = {
-  review: 'to review',
-  blocked: 'a question for you',
-  together: 'to do with you',
-};
-
-/** What a project's count is made of, a line each, as its badge's tooltip lists them: `CR-7 Title`, `ATM-3 Name: a
- * question for you` */
-export function chosenLines(p: ProjectEntry, choice: NeedsYouChoice): string[] {
-  if (p.missing) return [];
-  const { reviews, tasks } = chosenNeeds(p.summary, choice);
-  return [
-    ...reviews.map((r) => `${r.reference} ${r.title}`),
-    ...tasks.map((t) => `${t.key ?? t.id ?? ''} ${t.name}: ${WHY[t.reason]}`.trim()),
-  ];
-}
-
 /** The workspace's total: every project's chosen count */
 export function chosenTotal(projects: readonly ProjectEntry[], choice: NeedsYouChoice): number {
   return projects.reduce((n, p) => n + chosenCount(p, choice), 0);

@@ -52,11 +52,6 @@
 {#snippet entry(item: SwitcherEntry)}
   <span class="switcher-number">{item.number}</span>
   <span class="switcher-name">{item.label}</span>
-  {#if item.needs.length}<span
-      class="switcher-count"
-      aria-label="{item.needs.length} waiting for you"
-      title={['Waiting for you:', ...item.needs].join('\n')}>{item.needs.length}</span
-    >{/if}
 {/snippet}
 
 <!-- The zoom shell's project switcher (ATM-1413, docs/zoom-shell-design.md §5): over the page's bottom, every project
@@ -240,14 +235,6 @@
     color: var(--text-muted);
     font-size: var(--text-2xs);
     font-variant-numeric: tabular-nums;
-  }
-  .switcher-count {
-    background: var(--accent);
-    border-radius: var(--radius-pill);
-    color: var(--on-accent);
-    font-size: var(--text-2xs);
-    font-weight: 600;
-    padding: 0 var(--space-2);
   }
   .switcher-menu {
     bottom: calc(100% + var(--space-3));

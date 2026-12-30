@@ -27,6 +27,7 @@
   import CrumbPins from './zoom/CrumbPins.svelte';
   import OpenTabsMenu from './zoom/OpenTabsMenu.svelte';
   import ProjectSwitcher from './zoom/ProjectSwitcher.svelte';
+  import QueueBar from './zoom/QueueBar.svelte';
   import QueueStart from './zoom/QueueStart.svelte';
   import { titleBar } from './title-bar.svelte';
 
@@ -47,7 +48,9 @@
     void appShell().then((s) => (shell = s));
   });
 
-  const waiting = $derived(dashboard.needsYouTitle ? chosenTotal(dashboard.projects, dashboard.needsYouChoice) : 0);
+  const waiting = $derived(
+    dashboard.needsYouTitle && !dashboard.zoomShell ? chosenTotal(dashboard.projects, dashboard.needsYouChoice) : 0,
+  );
 
   $effect(() => {
     const counted = countedTitle(title, waiting);
@@ -97,7 +100,7 @@
     </div>
   {/if}
   <!-- What needs you in the workspace (ATM-1094), whatever the tab shows in the title's place -->
-  {#if waiting && !dashboard.zoomShell}
+  {#if waiting}
     <span
       class="app-titlebar-count"
       id="app-titlebar-count"
@@ -128,10 +131,14 @@
     </div>
   {/if}
 </header>
-<!-- Under the zoom shell, the crumbs in a bar of their own right under it: the title bar is full (ATM-1408) -->
+<!-- Under the zoom shell, the crumbs in a bar of their own right under it: the title bar is full (ATM-1408); at its right
+     end the one count of what needs you, and while walking it, the stop and what to do with it (ATM-1411) -->
 {#if zoom}
   <div class="app-subtitlebar" id="app-subtitlebar">
-    <CrumbBar /><CrumbPins /><QueueStart /><ProjectSwitcher docked /><OpenTabsMenu />
+    <CrumbBar /><CrumbPins />
+    <div class="app-subtitlebar-end" id="app-subtitlebar-end">
+      <ProjectSwitcher docked /><OpenTabsMenu /><QueueStart /><QueueBar />
+    </div>
   </div>
 {/if}
 
@@ -169,6 +176,14 @@
     position: sticky;
     top: var(--titlebar-height);
     z-index: 49;
+  }
+  .app-subtitlebar-end {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: var(--space-3);
+    margin-left: auto;
+    min-width: 0;
   }
   /* The tab's title; the rest of the bar still drags the window */
   .app-titlebar-title {

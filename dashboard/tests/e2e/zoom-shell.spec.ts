@@ -200,7 +200,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#crumb-pin-add')).toBeVisible();
   });
 
-  test('queue mode (ATM-1418): started, each stop in turn, the switcher hidden, back where it started', async ({
+  test('queue mode (ATM-1418): the one count and the controls in the sub-title bar, each stop in turn, the switcher hidden, back where it started', async ({
     page,
     tasksServer,
   }) => {
@@ -212,11 +212,12 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     tasksServer.addProject('second', 'minimal', 'Second Project');
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/list`);
-    const start = page.locator('#queue-start');
+    const start = page.locator('#app-subtitlebar-end #queue-start');
     await expect(start).toHaveText('Needs you · 3');
+    await expect(page.locator('#project-switcher .switcher-count, #app-titlebar-count')).toHaveCount(0);
     const total = 3;
     await start.click();
-    const bar = page.locator('#queue-bar');
+    const bar = page.locator('#app-subtitlebar-end #queue-bar');
     await expect(bar).toContainText(`1 of ${total}`);
     await expect.poll(() => pathOf(page)).not.toBe(`/projects/${id}/list`);
     await expect(page.locator('#project-switcher')).toHaveCount(0);

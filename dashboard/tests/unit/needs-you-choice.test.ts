@@ -3,7 +3,6 @@ import type { ReviewForYou, TaskForYou } from '$generated/api';
 import type { ProjectEntry } from '../../src/lib/load';
 import {
   chosenCount,
-  chosenLines,
   chosenNeeds,
   chosenTotal,
   countedTitle,
@@ -66,12 +65,13 @@ describe('what needs you, one rule for every count (ATM-1094, ATM-1411)', () => 
     expect(chosenCount(project('a'), only(null))).toBe(0);
   });
 
-  it('the items counted, a line each, as a badge lists them', () => {
-    expect(chosenLines(project('a'), DEFAULT_CHOICE)).toEqual([
-      'CR-1 Review 1',
-      'A-1 Task A-1: to review',
-      'A-2 Task A-2: a question for you',
-      'A-4 Task A-4: to do with you',
+  it('the items counted: the code reviews, then the tasks, of the kinds and scope chosen', () => {
+    const chosen = chosenNeeds(summary(needs), DEFAULT_CHOICE);
+    expect([...chosen.reviews.map((r) => r.reference), ...chosen.tasks.map((t) => t.key)]).toEqual([
+      'CR-1',
+      'A-1',
+      'A-2',
+      'A-4',
     ]);
   });
 
@@ -84,7 +84,6 @@ describe('what needs you, one rule for every count (ATM-1094, ATM-1411)', () => 
   it('nothing for a project without a summary, or whose folder is gone', () => {
     expect(chosenCount({ id: 'a', name: 'a', path: '', missing: false, summary: null }, DEFAULT_CHOICE)).toBe(0);
     expect(chosenCount(project('gone', true), DEFAULT_CHOICE)).toBe(0);
-    expect(chosenLines(project('gone', true), DEFAULT_CHOICE)).toEqual([]);
   });
 
   it('the workspace’s total is its projects’ counts added up; none for no projects', () => {

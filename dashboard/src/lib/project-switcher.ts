@@ -1,19 +1,17 @@
 import { placeAddress, type Place, type Scope } from './address';
 import { ITEM_VIEW } from './crumbs';
 
-/** A project of the workspace, as the switcher numbers it: its ID, its name, and what in it needs you, a line each */
+/** A project of the workspace, as the switcher numbers it: its ID and its name */
 export interface SwitcherProject {
   id: string;
   name: string;
-  needs: readonly string[];
 }
 
-/** One entry of the switcher: its number (0 All projects, then each project), what it says, what needs you there (a
- * line each, its badge counting them), where its click goes, and whether it is where you are */
+/** One entry of the switcher: its number (0 All projects, then each project), what it says, where its click goes, and
+ * whether it is where you are. What needs you is counted in one place, the sub-title bar's Needs you (ATM-1411) */
 export interface SwitcherEntry {
   number: number;
   label: string;
-  needs: readonly string[];
   address: string;
   current: boolean;
 }
@@ -79,7 +77,7 @@ function entryAddress(workspace: string, to: Scope, place: Place, views: ShownVi
 
 /**
  * The switcher of the page `place` shows in `workspace` (docs/zoom-shell-design.md §5, step 2): `0` All projects, then
- * the workspace's projects in their order, numbered from 1, each with what needs you in it; the first five in the bar,
+ * the workspace's projects in their order, numbered from 1; the first five in the bar,
  * the rest in its `…` menu. An entry keeps the view (Kanban to Kanban, All projects' Omniboard to a project's Kanban,
  * a project's level to another's), else opens the first. None under two projects, on the workspace's and Workspaces
  * pages, and in queue mode.
@@ -97,14 +95,12 @@ export function switcherEntries(
   const all: SwitcherEntry = {
     number: 0,
     label: ALL_PROJECTS,
-    needs: projects.flatMap((p) => p.needs.map((line) => `${p.name}: ${line}`)),
     address: entryAddress(workspace, { kind: 'all' }, place, views),
     current: at?.kind === 'all',
   };
   const entries = projects.map((p, i) => ({
     number: i + 1,
     label: p.name,
-    needs: p.needs,
     address: entryAddress(workspace, { kind: 'project', id: p.id }, place, views),
     current: at?.kind === 'project' && at.id === p.id,
   }));

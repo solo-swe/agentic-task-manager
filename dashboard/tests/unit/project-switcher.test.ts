@@ -7,11 +7,7 @@ const VIEWS: ShownViews = {
   all: ['projects', 'board', 'list', 'reviews'],
 };
 const projects = (n: number): SwitcherProject[] =>
-  Array.from({ length: n }, (_, i) => ({
-    id: `p${i + 1}`,
-    name: `Project ${i + 1}`,
-    needs: Array.from({ length: i }, (_, j) => `T-${j + 1} Task: a question for you`),
-  }));
+  Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, name: `Project ${i + 1}` }));
 
 const at = (address: string, list = projects(3), views = VIEWS) =>
   switcherEntries(placeOf(address), 'default', list, views, 'pages');
@@ -24,12 +20,12 @@ describe('the project switcher’s entries (ATM-1412)', () => {
     expect(at('/projects/p1/kanban', projects(1))).toBeNull();
   });
 
-  it('two projects: All projects numbered 0, then each project from 1, with what needs you; All lists them all', () => {
+  it('two projects: All projects numbered 0, then each project from 1, no count (Needs you’s, ATM-1411)', () => {
     const entries = at('/projects/p2/kanban', projects(2))!;
-    expect(entries.bar.map((e) => [e.number, e.label, e.needs, e.current])).toEqual([
-      [0, 'All projects', ['Project 2: T-1 Task: a question for you'], false],
-      [1, 'Project 1', [], false],
-      [2, 'Project 2', ['T-1 Task: a question for you'], true],
+    expect(entries.bar.map((e) => [e.number, e.label, e.current])).toEqual([
+      [0, 'All projects', false],
+      [1, 'Project 1', false],
+      [2, 'Project 2', true],
     ]);
     expect(entries.more).toEqual([]);
   });

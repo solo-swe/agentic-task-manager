@@ -49,12 +49,12 @@ describe('ProjectSwitcher (ATM-1413)', () => {
     dashboard.address = '/';
   });
 
-  it('All projects and each project, numbered, with what needs you; the current one marked; no … menu for three', () => {
+  it('All projects and each project, numbered, no count even where something needs you (Needs you’s, ATM-1411); the current one marked; no … menu for three', () => {
     const { container } = render(ProjectSwitcher);
     expect(entries(container)).toEqual([
-      ['0', 'All projects', '3'],
+      ['0', 'All projects', null],
       ['1', 'Project 1', null],
-      ['2', 'Project 2', '3'],
+      ['2', 'Project 2', null],
       ['3', 'Project 3', null],
     ]);
     expect(container.querySelector('#project-switcher [aria-current="page"]')).toHaveAttribute('data-number', '1');
