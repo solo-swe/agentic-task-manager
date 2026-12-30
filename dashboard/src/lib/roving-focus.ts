@@ -60,11 +60,39 @@ export function nextItem(boxes: readonly ItemBox[], from: number, move: FocusMov
 const activatesItself = (item: HTMLElement, key: string) =>
   item.tagName === 'BUTTON' || (item.tagName === 'A' && key === 'Enter');
 
+const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+const isField = (target: EventTarget | null) => target !== null && (target as Element).matches(FIELDS);
+
+/** Whether something over the page (a panel, a dialog) hides the group: what is at the middle of its part in sight is
+ * not of it */
+function isCovered(group: HTMLElement): boolean {
+  const box = group.getBoundingClientRect();
+  const left = Math.max(box.left, 0);
+  const right = Math.min(box.right, window.innerWidth);
+  const top = Math.max(box.top, 0);
+  const bottom = Math.min(box.bottom, window.innerHeight);
+  if (right <= left || bottom <= top) return true;
+  const atMiddle = document.elementFromPoint?.((left + right) / 2, (top + bottom) / 2);
+  return atMiddle != null && !group.contains(atMiddle);
+}
+
+/** The card an item stands for: the widest box around it in the group that holds no other item */
+function cardOf(group: HTMLElement, items: readonly HTMLElement[], item: HTMLElement): HTMLElement {
+  let card = item;
+  for (let up = item.parentElement; up && up !== group; up = up.parentElement) {
+    if (items.some((other) => other !== item && up.contains(other))) break;
+    card = up;
+  }
+  return card;
+}
+
 /** The keys' rule for a group of items (`{@attach rovingFocus('.task-card')}`): the arrows move to the nearest item
- * that way, Home and End to the first and last, each scrolled into view; Enter and Space open the item as a button
- * does; Tab enters and leaves the group as one stop, back on the item focused last. A key typed in a field inside an
- * item moves nothing. With `arriveOn`, the group takes the focus as it comes: the first item matching it, else its
- * first item */
+ * that way, Home and End to the first and last, each item's card measured and scrolled into view, from the item or from
+ * a link beside it in its card; with nothing focused on the page, an arrow focuses the item focused last; Enter and Space open the item as a
+ * button does; Tab enters and leaves the group as one stop, back on the item focused last. A key typed in a field
+ * moves nothing. With `arriveOn`, the group takes the focus as it comes: the first item matching it, else its first
+ * item */
 export function rovingFocus(selector: string, arriveOn?: string): (group: HTMLElement) => () => void {
   return (group) => {
     let current: HTMLElement | null = null;
@@ -83,44 +111,59 @@ export function rovingFocus(selector: string, arriveOn?: string): (group: HTMLEl
       current = item;
       settle();
     };
+    const show = (item: HTMLElement, all = items()) => {
+      item.focus({ preventScroll: true });
+      cardOf(group, all, item).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isField(event.target)) return;
       const all = items();
-      const from = all.findIndex((one) => one === event.target);
+      const cards = all.map((one) => cardOf(group, all, one));
+      const from = cards.findIndex((card) => card.contains(event.target as Node));
       if (from < 0) return;
+      const item = all[from];
       const move = focusMoveOf(event.key);
       if (move) {
         event.preventDefault();
         const to = nextItem(
-          all.map((item) => item.getBoundingClientRect()),
+          cards.map((card) => card.getBoundingClientRect()),
           from,
           move,
         );
-        if (to === null || to === from) return;
-        all[to].focus({ preventScroll: true });
-        all[to].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (to !== null && to !== from) show(all[to], all);
+        else if (item !== event.target) show(item, all);
         return;
       }
-      if ((event.key === 'Enter' || event.key === ' ') && !activatesItself(all[from], event.key)) {
+      if (item !== event.target) return;
+      if ((event.key === 'Enter' || event.key === ' ') && !activatesItself(item, event.key)) {
         event.preventDefault();
-        all[from].click();
+        item.click();
       }
+    };
+    const onPageKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.target !== document.body || !focusMoveOf(event.key) || isCovered(group)) return;
+      settle();
+      if (!current) return;
+      event.preventDefault();
+      show(current);
     };
     const changed = new MutationObserver(settle);
     changed.observe(group, { childList: true, subtree: true });
     group.addEventListener('focusin', onFocusIn);
     group.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onPageKeyDown);
     settle();
     if (arriveOn !== undefined) {
       const all = items();
       const arrival = all.find((item) => item.matches(arriveOn)) ?? all[0];
-      arrival?.focus({ preventScroll: true });
-      arrival?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (arrival) show(arrival);
     }
     return () => {
       changed.disconnect();
       group.removeEventListener('focusin', onFocusIn);
       group.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onPageKeyDown);
     };
   };
 }

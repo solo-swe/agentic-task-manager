@@ -77,40 +77,66 @@ describe('nextItem with ties and no items', () => {
   });
 });
 
-class FakeItem {
-  tabIndex = 0;
-  focused = false;
-  clicked = 0;
+type Handler = (event: unknown) => void;
+
+class FakeNode {
+  parentElement: FakeNode | null = null;
+  children: FakeNode[] = [];
   scrolled: ScrollIntoViewOptions | null = null;
   constructor(
-    readonly tagName: string,
-    readonly rect: ItemBox,
+    readonly tagName = 'DIV',
     readonly selectors: string[] = [],
+    readonly rect: ItemBox = box(0, 0),
   ) {}
+  add(...children: FakeNode[]) {
+    for (const child of children) {
+      child.parentElement = this;
+      this.children.push(child);
+    }
+    return this;
+  }
+  contains(other: FakeNode): boolean {
+    return other === this || this.children.some((child) => child.contains(other));
+  }
   matches(selector: string) {
     return this.selectors.includes(selector);
   }
   getBoundingClientRect() {
     return this.rect;
   }
-  focus() {
-    this.focused = true;
-  }
   scrollIntoView(options: ScrollIntoViewOptions) {
     this.scrolled = options;
+  }
+}
+
+const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+class FakeItem extends FakeNode {
+  tabIndex = 0;
+  focused = false;
+  clicked = 0;
+  constructor(tagName: string, rect: ItemBox, selectors: string[] = []) {
+    super(tagName, selectors, rect);
+  }
+  focus() {
+    this.focused = true;
   }
   click() {
     this.clicked += 1;
   }
 }
 
-class FakeGroup {
+class FakeGroup extends FakeNode {
   items: FakeItem[] = [];
-  handlers = new Map<string, (event: unknown) => void>();
+  onScreen = { left: 0, top: 0, right: 400, bottom: 300 };
+  handlers = new Map<string, Handler>();
   querySelectorAll() {
     return this.items;
   }
-  addEventListener(type: string, handler: (event: unknown) => void) {
+  getBoundingClientRect() {
+    return { ...this.onScreen, width: 0, height: 0 };
+  }
+  addEventListener(type: string, handler: Handler) {
     this.handlers.set(type, handler);
   }
   removeEventListener(type: string) {
@@ -126,6 +152,42 @@ class FakeGroup {
   }
 }
 
+class FakeDocument {
+  body = new FakeNode('BODY');
+  handlers = new Map<string, Handler>();
+  atMiddle: FakeNode | null = null;
+  elementFromPoint() {
+    return this.atMiddle;
+  }
+  addEventListener(type: string, handler: Handler) {
+    this.handlers.set(type, handler);
+  }
+  removeEventListener(type: string) {
+    this.handlers.delete(type);
+  }
+  key(key: string, target: unknown = this.body) {
+    const event = { key, target, defaultPrevented: false, preventDefault: vi.fn() };
+    this.handlers.get('keydown')?.(event);
+    return event;
+  }
+}
+
+let page: FakeDocument;
+beforeEach(() => {
+  page = new FakeDocument();
+  vi.stubGlobal('document', page);
+  vi.stubGlobal('innerWidth', 1000);
+  vi.stubGlobal('innerHeight', 800);
+  vi.stubGlobal(
+    'MutationObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
+
 describe('rovingFocus on a group of cards', () => {
   const observers: { callback: () => void; disconnected: boolean }[] = [];
   class FakeObserver {
@@ -139,18 +201,19 @@ describe('rovingFocus on a group of cards', () => {
       this.entry.disconnected = true;
     }
   }
-  vi.stubGlobal('MutationObserver', FakeObserver);
   afterEach(() => (observers.length = 0));
 
   let group: FakeGroup;
   let detach: () => void;
   beforeEach(() => {
+    vi.stubGlobal('MutationObserver', FakeObserver);
     group = new FakeGroup();
     group.items = [
       new FakeItem('DIV', box(0, 0)),
       new FakeItem('DIV', box(120, 0)),
       new FakeItem('BUTTON', box(0, 60)),
     ];
+    group.add(...group.items);
     detach = rovingFocus('.task-card')(group as unknown as HTMLElement);
   });
 
@@ -186,8 +249,10 @@ describe('rovingFocus on a group of cards', () => {
     expect(onButton.preventDefault).not.toHaveBeenCalled();
   });
 
-  it('a key typed in a field inside a card, or with a modifier held, or taken already, should move nothing', () => {
-    group.key('ArrowRight', { tagName: 'INPUT' });
+  it('a key typed in a field, or with a modifier held, or taken already, should move nothing', () => {
+    const field = new FakeNode('INPUT', [FIELDS]);
+    group.items[0].add(field);
+    group.key('ArrowRight', field);
     group.key('ArrowRight', group.items[0], { metaKey: true });
     group.key('ArrowRight', group.items[0], { altKey: true });
     group.key('ArrowRight', group.items[0], { ctrlKey: true });
@@ -197,7 +262,7 @@ describe('rovingFocus on a group of cards', () => {
   });
 
   it('a focus outside the cards should change no Tab stop', () => {
-    group.focusIn({ tagName: 'INPUT' });
+    group.focusIn(new FakeNode('INPUT'));
     expect(group.items.map((item) => item.tabIndex)).toEqual([0, -1, -1]);
   });
 
@@ -208,49 +273,148 @@ describe('rovingFocus on a group of cards', () => {
     expect(group.items.map((item) => item.tabIndex)).toEqual([0, -1]);
   });
 
-  it('detaching should stop listening and watching', () => {
+  it('detaching should stop listening and watching, on the page too', () => {
     detach();
     expect(group.handlers.size).toBe(0);
+    expect(page.handlers.size).toBe(0);
     expect(observers.every((observer) => observer.disconnected)).toBe(true);
   });
 });
 
+describe('rovingFocus on cards with a link beside their item', () => {
+  let group: FakeGroup;
+  let beside: FakeNode;
+  let cards: FakeNode[];
+  beforeEach(() => {
+    group = new FakeGroup();
+    group.items = [new FakeItem('A', box(0, 0)), new FakeItem('A', box(0, 60))];
+    beside = new FakeNode('A');
+    cards = [new FakeNode('DIV', [], box(0, 0, 300, 50)), new FakeNode('DIV', [], box(0, 60, 300, 50))];
+    group.add(cards[0].add(group.items[0], beside), cards[1].add(group.items[1]));
+    rovingFocus('.card-link')(group as unknown as HTMLElement);
+  });
+
+  it('an arrow on the link should move as from its card, scrolling the whole next card into view', () => {
+    const event = group.key('ArrowDown', beside);
+    expect(group.items.map((item) => item.focused)).toEqual([false, true]);
+    expect(cards[1].scrolled).toEqual({ block: 'nearest', inline: 'nearest' });
+    expect(event.preventDefault).toHaveBeenCalled();
+  });
+
+  it('an arrow toward no card should bring the focus from the link to its card', () => {
+    group.key('ArrowUp', beside);
+    expect(group.items.map((item) => item.focused)).toEqual([true, false]);
+  });
+
+  it('Enter on the link should be left to the link', () => {
+    const event = group.key('Enter', beside);
+    expect(group.items[0].clicked).toBe(0);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe('rovingFocus on a list whose items are names of different widths', () => {
+  it('down should go to the next card, measured by the cards rather than by the names', () => {
+    const group = new FakeGroup();
+    group.items = [
+      new FakeItem('A', box(0, 0, 40, 20)),
+      new FakeItem('A', box(0, 60, 400, 20)),
+      new FakeItem('A', box(0, 120, 40, 20)),
+    ];
+    group.add(...group.items.map((item, at) => new FakeNode('DIV', [], box(0, at * 60, 500, 50)).add(item)));
+    rovingFocus('.task-name')(group as unknown as HTMLElement);
+    group.key('ArrowDown', group.items[0]);
+    expect(group.items.map((item) => item.focused)).toEqual([false, true, false]);
+  });
+});
+
+describe('rovingFocus on a column holding several cards', () => {
+  it('a key on the column itself should move nothing', () => {
+    const group = new FakeGroup();
+    group.items = [new FakeItem('A', box(0, 0)), new FakeItem('A', box(0, 60))];
+    const column = new FakeNode().add(...group.items);
+    group.add(column);
+    rovingFocus('.card-link')(group as unknown as HTMLElement);
+    const event = group.key('ArrowDown', column);
+    expect(group.items.some((item) => item.focused)).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe('rovingFocus with nothing focused on the page', () => {
+  let group: FakeGroup;
+  beforeEach(() => {
+    group = new FakeGroup();
+    group.items = [new FakeItem('A', box(0, 0)), new FakeItem('A', box(0, 60))];
+    group.add(...group.items);
+    rovingFocus('.card-link')(group as unknown as HTMLElement);
+  });
+
+  it('an arrow should focus the card focused last, scrolled into view, taking the key', () => {
+    group.focusIn(group.items[1]);
+    group.items[1].focused = false;
+    const event = page.key('ArrowDown');
+    expect(group.items.map((item) => item.focused)).toEqual([false, true]);
+    expect(group.items[1].scrolled).toEqual({ block: 'nearest', inline: 'nearest' });
+    expect(event.preventDefault).toHaveBeenCalled();
+  });
+
+  it('with no card focused yet, an arrow should focus the first', () => {
+    page.key('ArrowRight');
+    expect(group.items.map((item) => item.focused)).toEqual([true, false]);
+  });
+
+  it('with the group under a panel, an arrow should be left to the page', () => {
+    page.atMiddle = new FakeNode();
+    const event = page.key('ArrowDown');
+    expect(group.items.some((item) => item.focused)).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('with the group out of sight, an arrow should be left to the page', () => {
+    group.onScreen = { left: 0, top: 900, right: 400, bottom: 1200 };
+    page.key('ArrowDown');
+    expect(group.items.some((item) => item.focused)).toBe(false);
+  });
+
+  it('with what is at its middle its own, an arrow should still focus a card', () => {
+    page.atMiddle = group.items[0];
+    page.key('ArrowDown');
+    expect(group.items[0].focused).toBe(true);
+  });
+
+  it('another key, or a key with a focus elsewhere, should be left to the page', () => {
+    page.key('x');
+    page.key('ArrowDown', new FakeNode('BUTTON'));
+    expect(group.items.some((item) => item.focused)).toBe(false);
+  });
+});
+
 describe('rovingFocus arriving on a group', () => {
-  beforeEach(() =>
-    vi.stubGlobal(
-      'MutationObserver',
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    ),
-  );
-  const cards = () => [
-    new FakeItem('A', box(0, 0)),
-    new FakeItem('A', box(120, 0), ['.last']),
-    new FakeItem('A', box(240, 0)),
-  ];
+  const arrive = (arriveOn?: string) => {
+    const group = new FakeGroup();
+    group.items = [
+      new FakeItem('A', box(0, 0)),
+      new FakeItem('A', box(120, 0), ['.last']),
+      new FakeItem('A', box(240, 0)),
+    ];
+    group.add(...group.items);
+    rovingFocus('.tile', arriveOn)(group as unknown as HTMLElement);
+    return group;
+  };
 
   it('the card matching it should take the focus, scrolled into view', () => {
-    const group = new FakeGroup();
-    group.items = cards();
-    rovingFocus('.tile', '.last')(group as unknown as HTMLElement);
+    const group = arrive('.last');
     expect(group.items.map((item) => item.focused)).toEqual([false, true, false]);
     expect(group.items[1].scrolled).toEqual({ block: 'nearest', inline: 'nearest' });
   });
 
   it('with no card matching it, the first card should take the focus', () => {
-    const group = new FakeGroup();
-    group.items = cards();
-    rovingFocus('.tile', '.active')(group as unknown as HTMLElement);
-    expect(group.items.map((item) => item.focused)).toEqual([true, false, false]);
+    expect(arrive('.active').items.map((item) => item.focused)).toEqual([true, false, false]);
   });
 
   it('without it, no card should take the focus', () => {
-    const group = new FakeGroup();
-    group.items = cards();
-    rovingFocus('.tile')(group as unknown as HTMLElement);
-    expect(group.items.some((item) => item.focused)).toBe(false);
+    expect(arrive().items.some((item) => item.focused)).toBe(false);
   });
 
   it('with no cards, nothing should take the focus', () => {
@@ -260,16 +424,10 @@ describe('rovingFocus arriving on a group', () => {
 });
 
 describe('rovingFocus on an empty group', () => {
-  it('should set no Tab stop and take no key', () => {
-    vi.stubGlobal(
-      'MutationObserver',
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    );
+  it('should set no Tab stop and take no key, on the group or the page', () => {
     const group = new FakeGroup();
     rovingFocus('.task-card')(group as unknown as HTMLElement);
-    expect(group.key('ArrowDown', {}).preventDefault).not.toHaveBeenCalled();
+    expect(group.key('ArrowDown', new FakeNode()).preventDefault).not.toHaveBeenCalled();
+    expect(page.key('ArrowDown').preventDefault).not.toHaveBeenCalled();
   });
 });

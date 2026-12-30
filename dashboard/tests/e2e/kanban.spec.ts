@@ -232,9 +232,37 @@ test.describe('Kanban board', () => {
     await page.keyboard.press(' ');
     await expect(page.locator('#detail-panel h3')).toHaveText(/^T-028 /);
     await expect(card(page, 'T-028').locator('.card-link')).not.toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.kanban-card .card-link:focus')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('#detail-overlay.open')).toHaveCount(0);
     await expect(card(page, 'T-028').locator('.card-link')).toBeFocused();
+  });
+
+  test('by keys with nothing focused, an arrow lands on a card, and from a card’s code review link it moves on', async ({
+    page,
+    tasksServer,
+  }) => {
+    const data = withoutPhases('kanban');
+    Object.assign(
+      data.tasks.find((t) => t.id === 'T-028')!,
+      {
+        status: 'in_review',
+        code_reviews: [{ id: 'u2', ref: 'CR-2' }],
+      },
+    );
+    await openKanban(page, tasksServer, data);
+    const focusedCard = () => page.locator('.kanban-card:has(.card-link:focus)');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('ArrowDown');
+    await expect(focusedCard()).toHaveCount(1);
+
+    const reviewLink = card(page, 'T-028').locator('.review-link');
+    await reviewLink.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(focusedCard()).toHaveCount(1);
+    await expect(focusedCard()).not.toHaveAttribute('data-id', 'T-028');
+    await expect(reviewLink).not.toBeFocused();
   });
 
   test('a card is a link to its details: its address the page’s with ?task=, a plain click in place', async ({

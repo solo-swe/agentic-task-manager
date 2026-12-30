@@ -27,4 +27,22 @@ test.describe('the Task List by keys (ATM-1431)', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('#detail-panel h3')).toContainText(second!);
   });
+
+  test('Down in a short window should go row by row, each next row’s whole card scrolled into sight', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.setViewportSize({ width: 1100, height: 420 });
+    await openDashboard(page, tasksServer, 'standard', { tab: 'list' });
+    const cards = page.locator('#phases .task-card');
+    await expect(cards.first()).toBeVisible();
+    await cards.first().locator('.task-name').focus();
+    for (let row = 1; row < 8; row++) {
+      await page.keyboard.press('ArrowDown');
+      await expect(cards.nth(row).locator('.task-name')).toBeFocused();
+      const card = await cards.nth(row).boundingBox();
+      expect(card!.y + card!.height).toBeLessThanOrEqual(421);
+      expect(card!.y).toBeGreaterThanOrEqual(-1);
+    }
+  });
 });
