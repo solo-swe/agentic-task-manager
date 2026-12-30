@@ -107,4 +107,17 @@ describe('the zoom shell’s tab strip (ATM-1448)', () => {
     await fireEvent.input(menu.querySelector('#tab-strip-filter')!, { target: { value: 'side' } });
     expect(listed()).toEqual(['x3']);
   });
+
+  it('View ▸ Show Sidebar’s key should open all tabs ▾, its filter empty', async () => {
+    render(TabStrip);
+    dashboard.openTabsOpen = true;
+    const menu = await waitFor(() => {
+      const found = document.querySelector('#tab-strip-all-menu');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(menu.querySelector<HTMLInputElement>('#tab-strip-filter')!.value).toBe('');
+    expect(menu.querySelectorAll('.strip-all-tab')).toHaveLength(3);
+    dashboard.openTabsOpen = false;
+  });
 });

@@ -24,8 +24,6 @@
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
   import CrumbBar from './zoom/CrumbBar.svelte';
-  import CrumbPins from './zoom/CrumbPins.svelte';
-  import OpenTabsMenu from './zoom/OpenTabsMenu.svelte';
   import ProjectSwitcher from './zoom/ProjectSwitcher.svelte';
   import QueueBar from './zoom/QueueBar.svelte';
   import QueueStart from './zoom/QueueStart.svelte';
@@ -141,9 +139,9 @@
      end the one count of what needs you, and while walking it, the stop and what to do with it (ATM-1411) -->
 {#if zoom}
   <div class="app-subtitlebar" id="app-subtitlebar">
-    <CrumbBar /><CrumbPins />
+    <CrumbBar />
     <div class="app-subtitlebar-end" id="app-subtitlebar-end">
-      <ProjectSwitcher docked /><OpenTabsMenu /><QueueStart /><QueueBar />
+      <ProjectSwitcher docked /><QueueStart /><QueueBar />
     </div>
   </div>
 {/if}

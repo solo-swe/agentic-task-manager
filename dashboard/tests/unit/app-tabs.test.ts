@@ -306,22 +306,6 @@ describe('pinned tabs (ATM-807)', () => {
     expect(pins(tabs)).toEqual(['/d*', '/c', '/a', '/b']);
   });
 
-  it('pinning an address (the zoom shell’s pins, ATM-1416): a pinned tab after the pinned ones, in the background; the same address once', () => {
-    const tabs = four();
-    const told: string[][] = [];
-    tabs.onPins((_, addresses) => told.push(addresses));
-    tabs.place(tabs.tabs[0].id, true);
-    const active = tabs.active;
-    const id = tabs.pin('/projects/a/reviews/CR-1');
-    expect(pins(tabs)).toEqual(['/a*', '/projects/a/reviews/CR-1*', '/b', '/c', '/d']);
-    expect(tabs.active).toBe(active);
-    expect(told.at(-1)).toEqual(['/a', '/projects/a/reviews/CR-1']);
-    expect(tabs.pin('/projects/a/reviews/CR-1')).toBe(id);
-    expect(tabs.pinnedCount).toBe(2);
-    tabs.close(id);
-    expect(pins(tabs)).toEqual(['/a*', '/b', '/c', '/d']);
-  });
-
   it('a place in its section: within it, or into the other, kept within bounds', () => {
     const tabs = four();
     tabs.place(tabs.tabs[3].id, false, 0);

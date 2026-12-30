@@ -25,7 +25,7 @@ export interface MenuTarget {
   /** Whether the window has a sidebar: the tab-focused layout only (ATM-804) */
   readonly withSidebar: boolean;
   toggleSidebar(): void;
-  /** The zoom shell is on: no sidebar, its open tabs in a menu instead (ATM-1423) */
+  /** The zoom shell is on: no sidebar, its tabs on the strip, all of them in its ▾ (ATM-1448) */
   readonly zoomShell: boolean;
   openTabsOpen: boolean;
   /** What the zoom shell's places are named from: where its New Tab opens */

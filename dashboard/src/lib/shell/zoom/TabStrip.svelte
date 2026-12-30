@@ -87,6 +87,9 @@
   }
 
   let filter = $state('');
+  $effect(() => {
+    if (dashboard.openTabsOpen) filter = '';
+  });
   const listed = $derived(all.filter((tab) => shownOf(tab).title.toLowerCase().includes(filter.trim().toLowerCase())));
 </script>
 
@@ -137,7 +140,7 @@
   <button class="strip-button" id="tab-strip-new" title="New tab" aria-label="New tab" onclick={newTab}
     ><Icon name="plus" size={14} /></button
   >
-  <DropdownMenu.Root onOpenChange={(open) => open && (filter = '')}>
+  <DropdownMenu.Root bind:open={dashboard.openTabsOpen}>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
         <button {...props} class="strip-button" id="tab-strip-all" title="All tabs" aria-label="All tabs"

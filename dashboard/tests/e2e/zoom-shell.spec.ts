@@ -183,24 +183,20 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     },
   );
 
-  test('pins (ATM-1416): a review pinned, left, gone back to through its pin; unpinned from its menu', async ({
+  test('pins are pinned tabs (ATM-1452): none in the sub-title bar, nor the open tabs stack; Pin on a tab’s menu makes it an icon at the strip’s start', async ({
     page,
     tasksServer,
   }) => {
     await inTheApp(tasksServer);
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/reviews/CR-2`);
-    await page.locator('#crumb-pin-add').click();
-    const pin = page.locator(`#crumb-pins .crumb-pin[data-address="/projects/${id}/reviews/CR-2"]`);
-    await expect(pin).toHaveText('CR-2');
-    await crumb(page, 'project').click();
-    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
-    await pin.click();
-    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/reviews/CR-2`);
-    await pin.click({ button: 'right' });
-    await page.locator('#crumb-unpin').click();
-    await expect(pin).toHaveCount(0);
-    await expect(page.locator('#crumb-pin-add')).toBeVisible();
+    await expect(page.locator('#app-subtitlebar #crumb-bar')).toBeVisible();
+    await expect(page.locator('#crumb-pins, #crumb-pin-add, #open-tabs')).toHaveCount(0);
+    const shown = page.locator('#tab-strip .strip-tab:has([aria-selected="true"])');
+    await shown.click({ button: 'right' });
+    await page.locator('#app-context-menu [data-item="pin"]').click();
+    await expect(page.locator('#tab-strip .strip-tab.pinned')).toHaveCount(1);
+    await expect(page.locator('#tab-strip .strip-tab.pinned .strip-tab-title')).toHaveCount(0);
   });
 
   test('queue mode (ATM-1418): the one count and the controls in the sub-title bar, each stop in turn, the switcher hidden, back where it started', async ({
