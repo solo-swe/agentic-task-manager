@@ -2,8 +2,9 @@
   import { untrack } from 'svelte';
   import { placeAddress } from '../../address';
   import { navigate } from '../../navigation';
-  import ProjectCard from '../../overview/ProjectCard.svelte';
+  import type { ProjectEntry } from '../../load';
   import { orderProjects } from '../../projects';
+  import ProjectLogo from '../../ui/ProjectLogo.svelte';
   import RemoteStatus from '../../machines/RemoteStatus.svelte';
   import { absentWhy, homeOf, type AbsentMachine } from '../../remote-projects';
   import { dashboard } from '../../state.svelte';
@@ -46,6 +47,16 @@
     none = !projects.length;
   });
 
+  const projectLevel = (id: string) => placeAddress({ level: 'project', workspace, scope: { kind: 'project', id } });
+
+  function projectLine(project: ProjectEntry): string {
+    const s = project.summary;
+    if (project.missing) return 'Folder not found';
+    if (!s) return 'Loading…';
+    if (s.active_sprint) return `Sprint: ${s.active_sprint.id}`;
+    return `${s.done} of ${s.total - s.skipped} done`;
+  }
+
   function follow(e: MouseEvent, href: string) {
     e.preventDefault();
     if (wantsNewTab(e)) tabs.open(href);
@@ -53,8 +64,9 @@
   }
 </script>
 
-<!-- A workspace's level in the zoom shell (ATM-1394, docs/zoom-shell-design.md §2, §4): its projects as cards, All
-     projects first and Add a project last; the workspace edited here, in place -->
+<!-- A workspace's level in the zoom shell (ATM-1394, docs/zoom-shell-design.md §2, §4): its projects as simple cards,
+     All projects first and Add a project last, the rich cards being All projects' Overview's; the workspace edited
+     here, in place -->
 <section class="workspace-level" id="workspace-level">
   <header class="workspace-level-head">
     <h2 class="workspace-level-name">{entry ? workspaceName(entry) : workspace}</h2>
@@ -92,11 +104,30 @@
         id="workspace-level-all"
         href={allProjects}
         onclick={(e) => follow(e, allProjects)}
-        ><span class="workspace-level-card-name">All projects</span><span class="workspace-level-card-line"
-          >{projects.length} project{projects.length === 1 ? '' : 's'}</span
+        ><span class="workspace-level-card-mark"><Icon name="layout-grid" size={20} /></span><span
+          class="workspace-level-card-text"
+          ><span class="workspace-level-card-name">All projects</span><span class="workspace-level-card-line"
+            >{projects.length} project{projects.length === 1 ? '' : 's'}</span
+          ></span
         ></a
       >
-      {#each projects as project (project.id)}<ProjectCard {project} />{/each}
+      {#each projects as project (project.id)}
+        {@const href = projectLevel(project.id)}
+        <a
+          class="workspace-level-card project"
+          data-id={project.id}
+          data-project-menu={project.id}
+          {href}
+          title={[project.name, project.summary?.description].filter(Boolean).join('\n')}
+          onclick={(e) => follow(e, href)}
+          ><span class="workspace-level-card-mark"><ProjectLogo {project} size={24} /></span><span
+            class="workspace-level-card-text"
+            ><span class="workspace-level-card-name">{dashboard.nameOf(project.id) ?? project.name}</span><span
+              class="workspace-level-card-line">{projectLine(project)}</span
+            ></span
+          ></a
+        >
+      {/each}
       {#each waiting as { project, absent } (project.id)}
         <div
           class="workspace-level-card waiting"
@@ -104,8 +135,11 @@
           aria-disabled="true"
           title="{absent.machineName}: {absentWhy(absent)}"
         >
-          <span class="workspace-level-card-name">{project.name}</span><span class="workspace-level-card-line"
-            >Not available: {absentWhy(absent)}</span
+          <span class="workspace-level-card-mark"><ProjectLogo {project} size={24} /></span><span
+            class="workspace-level-card-text"
+            ><span class="workspace-level-card-name">{project.name}</span><span class="workspace-level-card-line"
+              >Not available: {absentWhy(absent)}</span
+            ></span
           >
         </div>
       {/each}
@@ -176,26 +210,41 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
+    align-items: center;
     color: var(--text);
     display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    justify-content: center;
+    gap: var(--space-4);
     padding: var(--space-6);
     text-decoration: none;
   }
   .workspace-level-card.add {
-    align-items: center;
     border-style: dashed;
     color: var(--text-muted);
-    flex-direction: row;
+    gap: var(--space-2);
     justify-content: center;
   }
   .workspace-level-card:hover {
     border-color: var(--text-muted);
   }
+  .workspace-level-card-mark {
+    align-items: center;
+    color: var(--text-muted);
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    width: 32px;
+  }
+  .workspace-level-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
   .workspace-level-card-name {
     font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .workspace-level-card-line {
     color: var(--text-muted);

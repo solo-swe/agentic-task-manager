@@ -58,7 +58,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await crumb(page, 'workspace').click();
     await expect.poll(() => pathOf(page)).toBe('/projects');
     await expect(page.locator('#workspace-level #workspace-level-all')).toBeVisible();
-    await page.locator('#workspace-level .project-card[data-id="second"] .project-card-open').click();
+    await page.locator('#workspace-level .workspace-level-card.project[data-id="second"]').click();
     await expect.poll(() => pathOf(page)).toBe('/projects/second');
     await expect(crumbs(page)).toHaveText(['atm', 'Minimal Project']);
   });

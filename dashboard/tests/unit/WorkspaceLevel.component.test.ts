@@ -73,11 +73,31 @@ describe('WorkspaceLevel (ATM-1394)', () => {
     expect(grid.firstElementChild?.id).toBe('workspace-level-all');
     expect(grid.firstElementChild).toHaveTextContent('2 projects');
     expect(grid.lastElementChild?.id).toBe('workspace-level-add');
-    expect([...grid.querySelectorAll('.project-card')].map((c) => c.getAttribute('data-id'))).toEqual(['a', 'b']);
+    const cards = [...grid.querySelectorAll('.workspace-level-card.project')];
+    expect(cards.map((c) => c.getAttribute('data-id'))).toEqual(['a', 'b']);
+    expect(grid.querySelector('.project-card')).toBeNull();
     await fireEvent.click(grid.querySelector('#workspace-level-all')!);
     expect(navigate).toHaveBeenLastCalledWith('/all');
-    await fireEvent.click(grid.querySelector('.project-card[data-id="b"] .project-card-open')!);
+    await fireEvent.click(grid.querySelector('.workspace-level-card.project[data-id="b"]')!);
     expect(navigate).toHaveBeenLastCalledWith('/projects/b');
+  });
+
+  it('a project’s card is simple, as All projects’: its logo, its name, and one line', () => {
+    dashboard.projects = [
+      { ...project('a', 'Alpha'), summary: summary({ active_sprint: { id: 'Launch' } as never }) },
+      { ...project('b', 'Beta'), summary: summary({ total: 10, done: 4, skipped: 2 }) },
+      { ...project('c', 'Gone'), missing: true, summary: null },
+    ] as unknown as typeof dashboard.projects;
+    const { container } = render(WorkspaceLevel, { workspace: 'default' });
+    const line = (id: string) =>
+      container.querySelector(`.workspace-level-card.project[data-id="${id}"] .workspace-level-card-line`);
+    expect(container.querySelector('.workspace-level-card.project[data-id="a"]')).toHaveTextContent('Alpha');
+    expect(line('a')).toHaveTextContent('Sprint: Launch');
+    expect(line('b')).toHaveTextContent('4 of 8 done');
+    expect(line('c')).toHaveTextContent('Folder not found');
+    expect(
+      container.querySelector('.workspace-level-card.project[data-id="a"] .workspace-level-card-mark'),
+    ).not.toBeNull();
   });
 
   describe('the first run (ATM-1396)', () => {
@@ -120,7 +140,7 @@ describe('WorkspaceLevel (ATM-1394)', () => {
       const banner = container.querySelector('[data-absent="box"] .remote-status')!;
       expect(banner).toHaveTextContent('Connecting to work-box…');
       expect(banner.querySelector('.remote-status-spinner')).not.toBeNull();
-      expect(container.querySelectorAll('#workspace-level-grid .project-card')).toHaveLength(0);
+      expect(container.querySelectorAll('#workspace-level-grid .workspace-level-card.project')).toHaveLength(0);
       const waiting = [...container.querySelectorAll('#workspace-level-grid .workspace-level-card.waiting')];
       expect(waiting.map((c) => c.getAttribute('data-project'))).toEqual(['x@box', 'y@box', 'z@box']);
       expect(waiting[0]).toHaveTextContent('Not available: connecting');
@@ -161,9 +181,11 @@ describe('WorkspaceLevel (ATM-1394)', () => {
       dashboard.projects = [project('a', 'Alpha'), remote('x')] as unknown as typeof dashboard.projects;
       machineLinks.states = { box: { state: { kind: 'offline' }, words: null, toldAt: 0 } };
       const { container } = render(WorkspaceLevel, { workspace: 'default' });
-      expect(container.querySelectorAll('#workspace-level-grid .project-card')).toHaveLength(1);
+      expect(container.querySelectorAll('#workspace-level-grid .workspace-level-card.project')).toHaveLength(1);
       machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
-      await waitFor(() => expect(container.querySelectorAll('#workspace-level-grid .project-card')).toHaveLength(2));
+      await waitFor(() =>
+        expect(container.querySelectorAll('#workspace-level-grid .workspace-level-card.project')).toHaveLength(2),
+      );
       expect(container.querySelector('[data-absent]')).toBeNull();
       expect(container.querySelector('.workspace-level-card.waiting')).toBeNull();
     });
