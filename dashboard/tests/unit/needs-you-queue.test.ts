@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CHOICE } from '../../src/lib/needs-you-choice';
-import { needsYouQueue, nextInQueue, type QueueProject } from '../../src/lib/needs-you-queue';
+import { needsYouQueue, nextInQueue, onStop, type QueueProject } from '../../src/lib/needs-you-queue';
 import { summary } from './summary.helpers';
 
 const review = (n: number) => ({
@@ -102,5 +102,16 @@ describe('what queue mode walks (ATM-1417)', () => {
       ),
     ).toBeNull();
     expect(nextInQueue([], [])).toBeNull();
+  });
+
+  it.each([
+    ['its page', '/projects/a/reviews/CR-1', true],
+    ['its page with a query', '/projects/a/reviews/CR-1?file=src/a.rs', true],
+    ['a part of it', '/projects/a/reviews/CR-1/files', true],
+    ['the page before it', '/projects/a/kanban', false],
+    ['another review', '/projects/a/reviews/CR-10', false],
+    ['the list it is in', '/projects/a/reviews', false],
+  ])('a stop shown: %s is on it, %s', (_, address, on) => {
+    expect(onStop(address, '/projects/a/reviews/CR-1')).toBe(on);
   });
 });

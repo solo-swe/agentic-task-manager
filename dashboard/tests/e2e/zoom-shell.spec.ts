@@ -231,6 +231,35 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#project-switcher')).toBeVisible();
   });
 
+  for (const how of ['the Back button', 'Back from the menu, its key Cmd or Ctrl and [']) {
+    test(`queue mode ends when the window goes back, by ${how} (ATM-1464): out of the walk, where Back went`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await inTheApp(tasksServer);
+      const data = loadFixture('v4');
+      data.tasks = data.tasks.map((t) => (t.id === 'T-005' || t.id === 'T-006' ? { ...t, waiting_on: 'user' } : t));
+      tasksServer.use(data);
+      tasksServer.withAtmSummary();
+      const id = tasksServer.projectId;
+      await page.goto(`/projects/${id}/list`);
+      await expect.poll(() => tasksServer.menuState?.zoom_shell).toBe(true);
+      const start = page.locator('#app-subtitlebar-end #queue-start');
+      await start.click();
+      const bar = page.locator('#queue-bar');
+      await expect(bar).toContainText('1 of');
+      const first = pathOf(page);
+      await page.locator('#queue-skip').click();
+      await expect(bar).toContainText('2 of');
+      await expect.poll(() => pathOf(page)).not.toBe(first);
+      if (how === 'the Back button') await page.locator('#app-back').click();
+      else await tasksServer.chooseMenu({ kind: 'back' });
+      await expect.poll(() => pathOf(page)).toBe(first);
+      await expect(bar).toHaveCount(0);
+      await expect(start).toBeVisible();
+    });
+  }
+
   test('queue mode ends with its tab: Close Tab mid-walk shows the tab left of it, out of the walk (CR-651)', async ({
     page,
     tasksServer,

@@ -122,6 +122,45 @@ describe('queue mode (ATM-1418)', () => {
     appTabs.active = '';
   });
 
+  describe('the window moved, not by the walk (ATM-1464)', () => {
+    const arrive = async (address: string) => {
+      dashboard.address = address;
+      await tick();
+    };
+    afterEach(() => {
+      dashboard.address = '/';
+    });
+
+    it.each([
+      ['Back to where it started', '/projects/a/kanban'],
+      ['a link to another page', '/projects/p1/inbox'],
+      ['Back to a stop passed', '/projects/p0/reviews/CR-1'],
+    ])('%s: the walk ends where the window is, going nowhere', async (_, address) => {
+      const { start, bar } = both();
+      await fireEvent.click(start.querySelector('#queue-start')!);
+      await arrive('/projects/p0/reviews/CR-1');
+      await fireEvent.click(bar.querySelector('#queue-done')!);
+      await arrive('/projects/p0/tasks/A-1');
+      expect(queueWalk.mode).toBe('queue');
+      navigate.mockClear();
+      await arrive(address);
+      expect(queueWalk.mode).toBe('pages');
+      expect(navigate).not.toHaveBeenCalled();
+      expect(bar.querySelector('#queue-bar')).toBeNull();
+    });
+
+    it('a part of the stop (a review’s file), or the window still on its way there: the walk goes on', async () => {
+      const { start, bar } = both();
+      await fireEvent.click(start.querySelector('#queue-start')!);
+      await arrive('/projects/a/kanban');
+      expect(queueWalk.mode).toBe('queue');
+      await arrive('/projects/p0/reviews/CR-1?file=src/a.rs');
+      await arrive('/projects/p0/reviews/CR-1/files');
+      expect(queueWalk.mode).toBe('queue');
+      expect(bar.querySelector('#queue-bar')).toHaveTextContent('1 of 3');
+    });
+  });
+
   it('nothing waiting: no button', () => {
     withProjects(waiting(0, []));
     const { start } = both();

@@ -3,7 +3,7 @@
   import { dashboard } from '../../state.svelte';
   import { pageQueue, queueWalk } from './queue.svelte';
 
-  $effect(() => queueWalk.follow(appTabs.active));
+  $effect(() => queueWalk.follow(appTabs.active, dashboard.address));
 
   const stop = $derived(queueWalk.stop);
   const total = $derived(

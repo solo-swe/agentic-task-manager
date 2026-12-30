@@ -71,6 +71,13 @@ export function needsYouQueue(
   return projects.flatMap((p) => projectItems(workspace, p, choice));
 }
 
+/** Whether `address` shows the stop at `stop`: its page, or a part of it (a review's section, its file, a filter),
+ * whatever the query */
+export function onStop(address: string, stop: string): boolean {
+  const [path, stopPath] = [address.split('?')[0], stop.split('?')[0]];
+  return path === stopPath || path.startsWith(`${stopPath}/`);
+}
+
 /** The stop after those `passed` (done or skipped, by their addresses); none at the end */
 export function nextInQueue(queue: readonly QueueItem[], passed: readonly string[]): QueueItem | null {
   return queue.find((item) => !passed.includes(item.address)) ?? null;

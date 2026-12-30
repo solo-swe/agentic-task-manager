@@ -1,6 +1,6 @@
 import { appTabs } from '../../app-tabs.svelte';
 import { currentAddress, navigate } from '../../navigation';
-import { needsYouQueue, nextInQueue, type QueueItem } from '../../needs-you-queue';
+import { needsYouQueue, nextInQueue, onStop, type QueueItem } from '../../needs-you-queue';
 import type { ShellMode } from '../../project-switcher';
 import { dashboard } from '../../state.svelte';
 
@@ -14,11 +14,12 @@ export function pageQueue(): QueueItem[] {
 }
 
 /** A walk through the queue (ATM-1418): the page it was started from, the tab it walks in, and the stops done or
- * skipped since */
+ * skipped since. The walk alone moves the window while it lasts: wherever else the window goes, it ends (`follow`) */
 export class QueueWalk {
   from = $state<string | null>(null);
   passed = $state<string[]>([]);
   tab = $state<string | null>(null);
+  #going: string | null = null;
 
   get mode(): ShellMode {
     return this.from === null ? 'pages' : 'queue';
@@ -35,20 +36,34 @@ export class QueueWalk {
     this.from = currentAddress();
     this.passed = [];
     this.tab = appTabs.active;
-    navigate(first.address);
+    this.#go(first.address);
   }
 
-  /** The tab shown is now `active`: the walk ends, where the window is, when its tab closed or another is shown
-   * (Hakan, CR-651) */
-  follow(active: string) {
-    if (this.from === null || active === this.tab) return;
-    this.#end();
+  /**
+   * The window shows `address` in tab `active`. Anywhere the walk didn't take it ends the walk, where the window is:
+   * another tab (Hakan, CR-651), Back or its key, a link (ATM-1464). The one way out besides `leave`
+   */
+  follow(active: string, address: string) {
+    if (this.from === null) return;
+    if (active !== this.tab) return this.#end();
+    if (this.#going !== null) {
+      if (onStop(address, this.#going)) this.#going = null;
+      return;
+    }
+    const stop = this.stop;
+    if (!stop || !onStop(address, stop.address)) this.#end();
+  }
+
+  #go(address: string) {
+    this.#going = address;
+    navigate(address);
   }
 
   #end() {
     this.from = null;
     this.passed = [];
     this.tab = null;
+    this.#going = null;
   }
 
   /** The stop shown passed (done or skipped): on to the next, or back where the walk started after the last */
@@ -57,7 +72,7 @@ export class QueueWalk {
     if (!stop) return this.leave();
     this.passed = [...this.passed, stop.address];
     const next = this.stop;
-    if (next) navigate(next.address);
+    if (next) this.#go(next.address);
     else this.leave();
   }
 
