@@ -17,6 +17,8 @@
 // }
 // Strings in args, env and expect may use {root} (the project's real path), {version} (atm's version) and
 // {build} (the shipped dashboard's build ID); setup only {version} and {build}.
+// A record's `clocks` are left out of the JSON compared: each atm run stamps with an ID of its own (ADR-022), and the
+// Rust tests check them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,11 +44,22 @@ function checkFile(root, file, expected) {
   assert.ok(fs.existsSync(full), `${file} should exist`);
   if (expected === true) return;
   const text = fs.readFileSync(full, 'utf8');
-  if (typeof expected === 'string') assert.equal(text, expected, file);
+  if (typeof expected === 'string')
+    assert.equal(text.replace(/,\n( *)"clocks": \{\n[^{}]*\n\1\}/g, ''), expected, file);
   else if (expected && typeof expected === 'object' && '$subset' in expected) {
-    const actual = JSON.parse(text);
+    const actual = withoutClocks(JSON.parse(text));
     assert.deepEqual(subset(actual, expected.$subset), expected.$subset, file);
-  } else assert.deepEqual(JSON.parse(text), expected, file);
+  } else assert.deepEqual(withoutClocks(JSON.parse(text)), expected, file);
+}
+
+function withoutClocks(value) {
+  if (Array.isArray(value)) return value.map(withoutClocks);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key, held]) => !(key === 'clocks' && held && typeof held === 'object'))
+      .map(([key, held]) => [key, withoutClocks(held)]),
+  );
 }
 
 /** What of `actual` the shape of `expected` reaches: an object's keys `expected` has, an array's items in order. */
@@ -75,7 +88,7 @@ describe('scenarios', () => {
         const context = `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`;
         assert.equal(r.code, e.exit ?? 0, `exit code\n${context}`);
         if ('stdout' in e) assert.equal(r.stdout, e.stdout, context);
-        if ('json' in e) assert.deepEqual(JSON.parse(r.stdout), e.json, context);
+        if ('json' in e) assert.deepEqual(withoutClocks(JSON.parse(r.stdout)), e.json, context);
         for (const s of e.stdoutIncludes || [])
           assert.ok(r.stdout.includes(s), `stdout should include "${s}"\n${context}`);
         for (const s of e.stderrIncludes || [])

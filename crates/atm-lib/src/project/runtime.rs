@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use atm_common::{
-    Clock, Environment, Processes, ProjectAddress, ProjectEntry, Result, Revision, WorkspaceId,
+    Clock, Environment, Processes, ProjectAddress, ProjectEntry, ReplicaId, Result, Revision,
+    WorkspaceId,
 };
 
 use atm_db::{StoreRegistry, UndoStore, WatchStore, WorkspaceStore};
@@ -24,6 +25,9 @@ pub struct ListedWorkspace {
 pub trait ProjectRuntime: Send + Sync {
     /// Where the time comes from.
     fn clock(&self) -> &Arc<dyn Clock>;
+
+    /// The clone ID every field its changes write is stamped with (ADR-022): one per running atm.
+    fn replica(&self) -> &ReplicaId;
 
     /// Where environment variables come from.
     fn environment(&self) -> &Arc<dyn Environment>;

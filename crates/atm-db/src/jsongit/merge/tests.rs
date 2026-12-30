@@ -126,6 +126,31 @@ fn the_side_further_along_wins_the_progress_and_notes_are_merged() {
 }
 
 #[test]
+fn clocks_both_sides_changed_should_merge_field_by_field_to_the_later_clock_with_no_conflict() {
+    let base = json!({"tasks": [{"id": "T-1", "name": "One", "clocks": {"name": "1000.0@aa"}}]});
+    let ours = json!({"tasks": [{"id": "T-1", "name": "One", "status": "done",
+        "clocks": {"name": "1000.0@aa", "status": "3000.0@aa", "priority": "soon"}, "deleted": "1500.0@aa"}]});
+    let theirs = json!({"tasks": [{"id": "T-1", "name": "Uno", "status": "todo",
+        "clocks": {"name": "2000.0@bb", "status": "2000.0@bb"}, "deleted": "2500.0@bb"}]});
+    let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(
+        merged["tasks"][0]["clocks"],
+        json!({"name": "2000.0@bb", "status": "3000.0@aa"})
+    );
+    assert_eq!(merged["tasks"][0]["deleted"], json!("2500.0@bb"));
+    let unreadable =
+        json!({"tasks": [{"id": "T-1", "name": "One", "clocks": "soon", "deleted": 7}]});
+    let (merged, conflicts) = merge_task_files(&base, &unreadable, &base);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(
+        merged["tasks"][0].get("clocks"),
+        Some(&json!({"name": "1000.0@aa"}))
+    );
+    assert_eq!(merged["tasks"][0].get("deleted"), None);
+}
+
+#[test]
 fn both_sides_commits_are_kept_in_order_and_the_last_shows() {
     let task = |fields: Value| {
         let mut task = json!({"id": "T-1", "status": "in_progress"});

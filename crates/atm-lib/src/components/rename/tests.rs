@@ -44,7 +44,10 @@ fn the_tasks_of_both_files_follow_and_the_rest_of_the_component_stays() {
     );
     assert_eq!(
         doc["tasks"][0],
-        json!({"id": "T-1", "components": ["dashboard"], "updated_at": "2026-01-01T00:00:00Z"})
+        json!({
+            "id": "T-1", "components": ["dashboard"], "updated_at": "2026-01-01T00:00:00Z",
+            "clocks": {"components": "1777622430000.0@a1"}
+        })
     );
     assert_eq!(doc["tasks"][1]["components"], json!(["web", "dashboard"]));
     assert_eq!(doc["tasks"][2]["components"], json!(["cli"]));

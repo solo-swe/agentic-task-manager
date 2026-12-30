@@ -27,6 +27,7 @@ pub mod document;
 pub mod environment;
 pub mod error;
 pub mod field_change;
+pub mod hlc;
 pub mod home;
 pub mod ids;
 pub mod inbox;
@@ -41,6 +42,7 @@ pub mod keys;
 pub mod kind_counts;
 pub mod machine;
 pub mod manual_order;
+pub mod merge_rule;
 pub mod pathtext;
 pub mod person;
 pub mod processes;
@@ -106,6 +108,7 @@ pub use date::Date;
 pub use environment::{Environment, FakeEnvironment, SystemEnvironment};
 pub use error::{Error, Result};
 pub use field_change::FieldChange;
+pub use hlc::{FieldClocks, Hlc, ReplicaId};
 pub use ids::{
     BranchName, CommitSha, ComponentId, DocumentPath, ForeignReference, ItemId, Label, ObjectId,
     PriorityId, ProjectKey, ProjectPath, ProjectReference, ProjectUid, ReleaseId, ReplyId, Source,
@@ -121,6 +124,7 @@ pub use machine::{
     Machine, MachineHost, MachineId, MachineOs, MachineRoute, MachineUser, MachinesRecord,
 };
 pub use manual_order::{ManualOrder, ManuallyOrdered};
+pub use merge_rule::{ClockedRecord, resolve};
 pub use pathtext::PathText;
 pub use person::Person;
 pub use processes::{CommandLine, EnvironmentVariable, FakeProcesses, ProcessIdentity, Processes};

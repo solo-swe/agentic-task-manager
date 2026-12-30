@@ -630,13 +630,47 @@ fn the_schema_is_upgraded_once_from_the_first_version() {
     schema::upgrade(&db).unwrap();
     schema::upgrade(&db).unwrap();
     let after = versions();
-    assert_eq!(after.len(), 8, "{after:?}");
+    assert_eq!(after.len(), 9, "{after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
     let parents: std::collections::HashSet<_> = after
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 7, "one chain: {after:?}");
+    assert_eq!(parents.len(), 8, "one chain: {after:?}");
+}
+
+#[test]
+fn a_database_takes_a_tasks_clocks_and_deletion_from_the_ninth_version_its_first_unchanged() {
+    use atm_fs::sidedb::lines::{ImportLine, ItemOp, LineTarget};
+    use sidedb::Repository as _;
+    let db = InMemoryRepository::new()
+        .create_with(DEFAULT_DATABASE)
+        .schema(&schema::schema())
+        .build()
+        .unwrap();
+    let line = ImportLine {
+        target: LineTarget::Create(schema::TASK),
+        ops: vec![
+            ItemOp::Set {
+                field: schema::CLOCKS.into(),
+                value: Scalar::Map(
+                    [("name".to_owned(), Scalar::String("1000.0@aa".into()))]
+                        .into_iter()
+                        .collect(),
+                ),
+            },
+            ItemOp::Set {
+                field: schema::DELETED.into(),
+                value: Scalar::String("2000.0@aa".into()),
+            },
+        ],
+    };
+    assert!(
+        write_lines(&db, std::slice::from_ref(&line)).is_err(),
+        "the first version has no clocks"
+    );
+    schema::upgrade(&db).unwrap();
+    assert!(write_lines(&db, &[line]).is_ok());
 }
 
 #[test]
@@ -768,7 +802,7 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
         .map(|v| v.unwrap())
         .map(|v| (v.parent, v.head))
         .collect();
-    assert_eq!(after.len(), 8, "{after:?}");
+    assert_eq!(after.len(), 9, "{after:?}");
     assert!(
         after
             .iter()
@@ -779,7 +813,7 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 7, "one chain: {after:?}");
+    assert_eq!(parents.len(), 8, "one chain: {after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
 }
 

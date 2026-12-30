@@ -26,6 +26,7 @@ pub use values::{
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
 
+use crate::hlc::{FieldClocks, Hlc};
 use crate::ids::{
     CommitSha, ComponentId, Label, PriorityId, ProjectPath, ProjectReference, ReleaseId, Source,
     SprintId, StatusId, TaskAlias, TaskId, TaskKey, TaskReference, TypeId,
@@ -462,6 +463,20 @@ pub struct Task {
     )]
     #[specta(type = Heartbeat)]
     heartbeat: Option<Heartbeat>,
+    #[serde(
+        default,
+        deserialize_with = "lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = FieldClocks)]
+    clocks: Option<FieldClocks>,
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[specta(type = Hlc)]
+    deleted: Option<Hlc>,
     #[serde(rename = "read_version", default, skip_serializing)]
     #[specta(skip)]
     version: VersionSlot,
@@ -529,9 +544,35 @@ crate::record_fields::record_fields!(
         Owner => owner,
         Worker => worker,
         Heartbeat => heartbeat,
+        Clocks => clocks,
+        Deleted => deleted,
     }
-    stamps [UpdatedAt, UpdatedBy]
+    stamps [UpdatedAt, UpdatedBy, Clocks]
 );
+
+impl crate::merge_rule::ClockedRecord for Task {
+    const BOOKKEEPING: &'static [TaskField] = &[TaskField::Clocks, TaskField::Deleted];
+
+    fn clocks(&self) -> Option<&FieldClocks> {
+        self.clocks.as_ref()
+    }
+
+    fn set_clocks(&mut self, clocks: FieldClocks) {
+        self.clocks = (!clocks.is_empty()).then_some(clocks);
+    }
+
+    fn deleted(&self) -> Option<&Hlc> {
+        self.deleted.as_ref()
+    }
+
+    fn set_deleted(&mut self, at: Option<Hlc>) {
+        self.deleted = at;
+    }
+
+    fn written_at(&self) -> Option<Instant> {
+        self.updated_at
+    }
+}
 
 impl Task {
     /// A task with no fields yet.

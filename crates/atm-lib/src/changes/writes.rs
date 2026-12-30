@@ -2,9 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 
 use atm_common::project::ProjectField;
+use atm_common::task::TaskField;
 use atm_common::{
-    Claim, Collection, Error, Project, ProjectRecord, ProjectUid, RecordFields, Release, ReleaseId,
-    Result, Sprint, SprintId, Task, TaskId,
+    Claim, ClockedRecord, Collection, Error, Instant, Project, ProjectRecord, ProjectUid,
+    RecordFields, Release, ReleaseId, ReplicaId, Result, Sprint, SprintId, Task, TaskId,
 };
 use atm_db::{Dao, TaskPlace, TaskStore};
 
@@ -124,20 +125,28 @@ impl RecordWrite {
         }
     }
 
-    fn apply(&self, store: &TaskStore) -> Result<()> {
+    fn apply(&self, store: &TaskStore, origin: Option<&WriteOrigin>) -> Result<()> {
+        let stamp_task = |task: &mut Task, fields: &[TaskField]| {
+            if let Some(origin) = origin {
+                task.stamp(fields, origin.at, &origin.replica);
+            }
+        };
         match self {
             Self::CreateTask(place, task) => {
                 let id = task
                     .id()
                     .ok_or_else(|| Error::Invalid("a task is made with its ID".into()))?;
+                let mut made = (**task).clone();
+                let fields = unclocked(&made);
+                stamp_task(&mut made, &fields);
                 match place {
-                    TaskPlace::Working => create(store.task_dao()?, id, &**task),
-                    TaskPlace::Archive => create(store.archive_dao()?, id, &**task),
+                    TaskPlace::Working => create(store.task_dao()?, id, &made),
+                    TaskPlace::Archive => create(store.archive_dao()?, id, &made),
                 }
             }
             Self::UpdateTask(place, id, changes) => match place {
-                TaskPlace::Working => update(store.task_dao()?, id, changes),
-                TaskPlace::Archive => update(store.archive_dao()?, id, changes),
+                TaskPlace::Working => update(store.task_dao()?, id, changes, stamp_task),
+                TaskPlace::Archive => update(store.archive_dao()?, id, changes, stamp_task),
             },
             Self::RemoveTask(place, id) => match place {
                 TaskPlace::Working => delete(store.task_dao()?, id),
@@ -145,14 +154,16 @@ impl RecordWrite {
             },
             Self::UpdateProject(id, changes) => update_project(store.project_dao()?, id, changes),
             Self::CreateSprint(sprint) => create(store.sprint_dao()?, sprint.id(), sprint),
-            Self::UpdateSprint(id, changes) => update(store.sprint_dao()?, id, changes),
+            Self::UpdateSprint(id, changes) => update(store.sprint_dao()?, id, changes, unstamped),
             Self::RenameSprint(from, sprint) => {
                 delete(store.sprint_dao()?, from)?;
                 create(store.sprint_dao()?, sprint.id(), sprint)
             }
             Self::DeleteSprint(id) => delete(store.sprint_dao()?, id),
             Self::CreateRelease(release) => create(store.release_dao()?, release.id(), release),
-            Self::UpdateRelease(id, changes) => update(store.release_dao()?, id, changes),
+            Self::UpdateRelease(id, changes) => {
+                update(store.release_dao()?, id, changes, unstamped)
+            }
             Self::DeleteRelease(id) => delete(store.release_dao()?, id),
         }
     }
@@ -414,17 +425,36 @@ fn write_onto<T: RecordFields, I: Display>(
     id: &I,
     changes: &FieldChanges<T>,
     current: &T,
+    stamp: impl Fn(&mut T, &[T::Field]),
 ) -> Result<WriteStep> {
     match changes.against(current) {
         UpdateOutcome::Held => Ok(WriteStep::Done),
         UpdateOutcome::Clash(field) => Err(Error::Conflict(format!(
             "{id}'s {field} was changed by another write since this command read it"
         ))),
-        UpdateOutcome::Write(merged) => match dao.update(&merged) {
-            Err(Error::Conflict(_)) => Ok(WriteStep::Again),
-            written => written.map(|_| WriteStep::Done),
-        },
+        UpdateOutcome::Write(mut merged) => {
+            stamp(&mut merged, changes.fields());
+            match dao.update(&merged) {
+                Err(Error::Conflict(_)) => Ok(WriteStep::Again),
+                written => written.map(|_| WriteStep::Done),
+            }
+        }
     }
+}
+
+fn unstamped<T: RecordFields>(_: &mut T, _: &[T::Field]) {}
+
+fn unclocked(task: &Task) -> Vec<TaskField> {
+    Task::FIELDS
+        .iter()
+        .copied()
+        .filter(|field| task.field_text(*field) != "null")
+        .filter(|field| {
+            task.clocks()
+                .and_then(|clocks| clocks.of(Task::field_name(*field)))
+                .is_none()
+        })
+        .collect()
 }
 
 fn kept_changing(id: &impl Display) -> Error {
@@ -435,12 +465,13 @@ fn update<T: RecordFields, I: Display>(
     mut dao: impl Dao<T, Id = I>,
     id: &I,
     changes: &FieldChanges<T>,
+    stamp: impl Fn(&mut T, &[T::Field]),
 ) -> Result<()> {
     for _ in 0..TRIES {
         let current = dao
             .read(id)?
             .ok_or_else(|| Error::Conflict(format!("{id} is gone since this command read it")))?;
-        if let WriteStep::Done = write_onto(&mut dao, id, changes, &current)? {
+        if let WriteStep::Done = write_onto(&mut dao, id, changes, &current, &stamp)? {
             return Ok(());
         }
     }
@@ -466,7 +497,7 @@ fn update_project(
                 "the project's ID is {own} since this command read it, not {id}"
             )));
         }
-        if let WriteStep::Done = write_onto(&mut dao, id, changes, &current)? {
+        if let WriteStep::Done = write_onto(&mut dao, id, changes, &current, unstamped)? {
             return Ok(());
         }
     }
@@ -489,9 +520,42 @@ fn delete<T, I>(mut dao: impl Dao<T, Id = I>, id: &I) -> Result<()> {
 /// `Conflict` when another write set one of the same fields, or made a different record with the same ID, since the
 /// decision read (decide again); the store can't be read or written.
 pub fn write_records(store: &TaskStore, writes: &[RecordWrite]) -> Result<()> {
+    write_in_order(store, writes, None)
+}
+
+/// When and in which clone a decision's writes are made: what every task field they change is stamped with
+/// (ADR-022).
+#[derive(Debug, Clone)]
+pub struct WriteOrigin {
+    pub at: Instant,
+    pub replica: ReplicaId,
+}
+
+/// [`write_records`], each task field the writes set stamped with a clock of `origin`'s, later than every clock its
+/// task holds: a task made, each of its fields that has no clock of its own yet (a task moved keeps its own).
+///
+/// # Errors
+/// As [`write_records`].
+pub fn write_stamped(
+    store: &TaskStore,
+    writes: &[RecordWrite],
+    origin: &WriteOrigin,
+) -> Result<()> {
+    write_in_order(store, writes, Some(origin))
+}
+
+fn write_in_order(
+    store: &TaskStore,
+    writes: &[RecordWrite],
+    origin: Option<&WriteOrigin>,
+) -> Result<()> {
     let mut ordered: Vec<&RecordWrite> = writes.iter().collect();
     ordered.sort_by_key(|write| write.rank());
-    store.batch(|store| ordered.iter().try_for_each(|write| write.apply(store)))
+    store.batch(|store| {
+        ordered
+            .iter()
+            .try_for_each(|write| write.apply(store, origin))
+    })
 }
 
 #[cfg(test)]

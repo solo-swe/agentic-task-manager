@@ -5,7 +5,7 @@ use atm_common::PathText;
 use atm_common::home::write_text_atomic;
 use atm_common::ids::{KEYS_FORMAT, task_key};
 use atm_common::json_text::to_json;
-use atm_common::{Collection, Error, Progress, Result, Vocabulary};
+use atm_common::{Collection, Error, Hlc, Progress, Result, Vocabulary};
 use serde_json::{Map, Value, json};
 
 use crate::jsongit::files::read_json;
@@ -170,6 +170,29 @@ fn merge_set(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Value>)
     (!merged.is_empty()).then_some(Value::Array(merged))
 }
 
+fn clock_of(value: Option<&Value>) -> Option<Hlc> {
+    value.and_then(Value::as_str).and_then(Hlc::parse)
+}
+
+fn later_clock(ours: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
+    clock_of(ours)
+        .max(clock_of(theirs))
+        .map(|clock| Value::String(clock.to_string()))
+}
+
+fn merge_clocks(ours: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
+    let fields =
+        |side: Option<&Value>| side.and_then(Value::as_object).cloned().unwrap_or_default();
+    let (ours, theirs) = (fields(ours), fields(theirs));
+    let mut merged = Map::new();
+    for field in keys_of(&Map::new(), &ours, &theirs) {
+        if let Some(clock) = later_clock(ours.get(&field), theirs.get(&field)) {
+            merged.insert(field, clock);
+        }
+    }
+    (!merged.is_empty()).then_some(Value::Object(merged))
+}
+
 fn keys_of(
     base: &Map<String, Value>,
     ours: &Map<String, Value>,
@@ -215,6 +238,10 @@ fn merge_task(
             Some(merge_history(o, t))
         } else if key == "related" {
             merge_set(b, o, t)
+        } else if key == "clocks" {
+            merge_clocks(o, t)
+        } else if key == "deleted" {
+            later_clock(o, t)
         } else {
             let (mut value, mut conflict) = merge_value(b, o, t);
             if conflict

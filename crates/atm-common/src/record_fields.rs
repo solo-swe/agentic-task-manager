@@ -23,6 +23,9 @@ pub trait RecordFields: Clone {
 
     /// `field`'s name, as the record is written.
     fn field_name(field: Self::Field) -> &'static str;
+
+    /// What `field` holds, as canonical JSON: `null` when it holds nothing.
+    fn field_text(&self, field: Self::Field) -> String;
 }
 
 macro_rules! record_fields {
@@ -63,6 +66,13 @@ macro_rules! record_fields {
                 match field {
                     $($field::$variant => stringify!($name)),*
                 }
+            }
+
+            fn field_text(&self, field: $field) -> String {
+                match field {
+                    $($field::$variant => serde_json::to_string(&self.$name)),*
+                }
+                .unwrap_or_default()
             }
         }
 
@@ -105,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn each_record_lists_its_fields_once_with_when_and_by_whom_as_a_tasks_stamps() {
+    fn each_record_lists_its_fields_once_with_when_by_whom_and_its_clocks_as_a_tasks_stamps() {
         for listed in [
             names::<Task>(),
             names::<Project>(),
@@ -118,7 +128,7 @@ mod tests {
             assert_eq!(once.len(), listed.len(), "{listed:?}");
         }
         let stamps: Vec<&str> = Task::STAMPS.iter().map(|f| Task::field_name(*f)).collect();
-        assert_eq!(stamps, ["updated_at", "updated_by"]);
+        assert_eq!(stamps, ["updated_at", "updated_by", "clocks"]);
         assert_eq!(Sprint::STAMPS, []);
         assert_eq!(
             (

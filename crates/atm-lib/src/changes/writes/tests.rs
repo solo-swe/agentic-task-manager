@@ -3,7 +3,7 @@ use atm_db::TaskPlace::{Archive, Working};
 use atm_db::{Dao, MemoryStore, Query, SharedMemoryStore, TaskStore};
 use serde_json::{Value, json};
 
-use super::{ClaimChange, FieldChanges, RecordWrite, write_records};
+use super::{ClaimChange, FieldChanges, RecordWrite, WriteOrigin, write_records, write_stamped};
 use crate::runtime::MemoryRuntime;
 
 const ONE: &str = "01a00000-0000-7000-8000-000000000001";
@@ -579,4 +579,101 @@ fn a_project_writes_the_records_then_the_claims_to_its_local_record() {
         .unwrap();
     project.write_records(&[], &[]).unwrap();
     assert_eq!(project.local_record().read().claim(&id(ONE)), None);
+}
+
+fn origin(seconds: i64) -> WriteOrigin {
+    WriteOrigin {
+        at: Instant::from_unix_seconds(seconds),
+        replica: atm_common::ReplicaId::parse("b2").unwrap(),
+    }
+}
+
+fn clocks_of(task: &Task) -> Value {
+    serde_json::to_value(task).unwrap()["clocks"].clone()
+}
+
+#[test]
+fn a_stamped_update_should_clock_the_fields_it_sets_after_every_clock_its_task_holds() {
+    let store = store();
+    written_elsewhere(&store, ONE, &[("clocks", json!({"status": "9000.2@c3"}))]);
+    let rename = update(&store, ONE, &[("name", json!("Renamed"))]);
+    write_stamped(&store, &[rename], &origin(5)).unwrap();
+    assert_eq!(
+        clocks_of(&task(&store, ONE).unwrap()),
+        json!({"status": "9000.2@c3", "name": "9000.3@b2"})
+    );
+}
+
+#[test]
+fn a_stamped_update_another_write_set_already_should_change_no_clock() {
+    let store = store();
+    let rename = update(&store, ONE, &[("name", json!("Renamed"))]);
+    written_elsewhere(&store, ONE, &[("name", json!("Renamed"))]);
+    write_stamped(&store, &[rename], &origin(5)).unwrap();
+    assert_eq!(clocks_of(&task(&store, ONE).unwrap()), Value::Null);
+}
+
+#[test]
+fn a_stamped_create_should_clock_every_field_it_holds_but_a_moved_task_keeps_its_own() {
+    let store = store();
+    let made: Task = record(json!({"id": NEW, "name": "New", "status": "todo"}));
+    let moved: Task = record(json!({
+        "id": TWO, "name": "Two", "status": "done", "clocks": {"name": "1000.0@c3", "status": "2000.0@c3"}
+    }));
+    let writes = [
+        RecordWrite::CreateTask(Working, Box::new(made)),
+        RecordWrite::RemoveTask(Working, id(TWO)),
+        RecordWrite::CreateTask(Archive, Box::new(moved)),
+    ];
+    write_stamped(&store, &writes, &origin(5)).unwrap();
+    assert_eq!(
+        clocks_of(&task(&store, NEW).unwrap()),
+        json!({"id": "5000.0@b2", "name": "5000.0@b2", "status": "5000.0@b2"})
+    );
+    let archived = store
+        .archive_dao()
+        .unwrap()
+        .read(&id(TWO))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        clocks_of(&archived),
+        json!({"id": "5000.0@b2", "name": "1000.0@c3", "status": "2000.0@c3"})
+    );
+}
+
+#[test]
+fn writes_unstamped_should_keep_the_records_as_recorded() {
+    let store = store();
+    let rename = update(&store, ONE, &[("name", json!("Renamed"))]);
+    let made: Task = record(json!({"id": NEW, "name": "New"}));
+    write_records(
+        &store,
+        &[rename, RecordWrite::CreateTask(Working, Box::new(made))],
+    )
+    .unwrap();
+    assert_eq!(clocks_of(&task(&store, ONE).unwrap()), Value::Null);
+    assert_eq!(clocks_of(&task(&store, NEW).unwrap()), Value::Null);
+}
+
+#[test]
+fn a_project_should_stamp_its_writes_with_its_runtimes_clock_and_replica() {
+    let mut project = MemoryRuntime::of(tasks()).open("p1");
+    let read = project.read_task(&id(ONE)).unwrap().unwrap();
+    let started = with(&read, &[("status", json!("in_progress"))]);
+    let writes = [RecordWrite::UpdateTask(
+        Working,
+        id(ONE),
+        FieldChanges::between(&read, &started),
+    )];
+    project.write_records(&writes, &[]).unwrap();
+    let one = project.read_task(&id(ONE)).unwrap().unwrap();
+    assert_eq!(
+        clocks_of(&one),
+        json!({"status": format!(
+            "{}000.0@{}",
+            MemoryRuntime::NOW.unix_seconds(),
+            MemoryRuntime::REPLICA
+        )})
+    );
 }

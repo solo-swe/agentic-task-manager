@@ -6,19 +6,17 @@ rule), ATM-1439 (following a switch), ATM-1440 (what a store needs). The scenari
 
 ## 1. The clock
 
-A **hybrid logical clock** (`Hlc`, atm-common): `wall` (milliseconds since 1970, from the runtime's clock), `count`
-(a counter for changes in the same millisecond), `replica` (the clone's ID). Ordered by `wall`, then `count`, then
-`replica`: a total order, the same in every clone.
+A **hybrid logical clock** (`Hlc`, atm-common's `hlc`): `wall` (milliseconds since 1970, from the runtime's clock,
+which counts whole seconds today), `count` (a counter for changes in the same millisecond), `replica` (the ID of the
+atm that made the change). Ordered by `wall`, then `count`, then `replica`: a total order, the same in every clone.
 
-- **The clone's ID** (`ReplicaId`): made once, a UUID v7, kept in the clone's own state (beside where its data is,
-  §5), never in the repository. Two clones never share one; a clone recloned gets a new one.
-- **Ticking**: a new clock is `max(now, last) + 1` in the order above (`count` + 1 within the same millisecond), so a
-  clone's clocks only go forward even when its wall clock steps back.
-- **Seeing**: when a clone reads a record from elsewhere (a sync, a pull, a conversion's source), its `last` moves to
-  the highest clock seen, so its next change is later than everything it has seen.
-- **Far ahead**: a clock seen more than a minute ahead of the clone's wall time is taken, and atm warns once that a
-  clone's clock seems off.
-- **Written as text** (`1798617977910.3@01a2c5b0…`), parsed strictly; one that can't be read counts as missing (§3.3).
+- **The replica** (`ReplicaId`): a UUID v7 each running atm makes once (the runtime's `replica()`, a fixed one in the
+  tests' memory runtime). It only tells two changes of the same moment apart, so it needs keeping nowhere; two atms
+  never share one.
+- **Ticking**: a change's clock is later than every clock of the record it changes: the wall time when that is later,
+  else the record's latest clock with `count` + 1. So a field changed after its value was seen always wins over that
+  value, even when a clone's wall clock is behind or steps back; no clone keeps a "last clock" of its own.
+- **Written as text** (`1798617977000.3@01a2c5b0…`), parsed strictly; one that can't be read counts as missing (§3.3).
 
 ## 2. The record
 
@@ -30,11 +28,15 @@ as part of atm-common's Rust types, with specta, so every front end and store se
 
 A field's value and its clock always travel together. How a store keeps them is its own: the files keep `clocks` as an
 object on the record; sidedb keeps each field's clock as a field of its own, written in the same change as its value,
-so Loro's order picks a value and its clock together.
+so Loro's order picks a value and its clock together (ATM-1438; until then, sidedb's ninth schema version keeps
+`clocks` as one field, and `deleted`).
+
+Tasks carry them first (ATM-1436); inbox items, reviews and comments follow as `ClockedRecord`s of their own.
 
 ## 3. The merge rule
 
-`resolve(a, b) → record` (atm-lib, pure):
+`resolve(a, b) → record` (atm-common's `merge_rule`, pure, beside the records, so the stores' merge driver and settling
+below atm-lib use it too), over any `ClockedRecord`:
 
 1. For every field either side has, the value with the higher clock; the other's value is dropped.
 2. `deleted`: the higher clock of the two, if any. A record is deleted when its `deleted` clock is higher than the
@@ -46,14 +48,15 @@ so Loro's order picks a value and its clock together.
 4. A field one side has and the other doesn't is kept: absence isn't a change.
 
 Its properties, checked over generated records (ATM-1436): `resolve(a, b) = resolve(b, a)`;
-`resolve(resolve(a, b), c) = resolve(a, resolve(b, c))`; `resolve(a, a) = a`; and `resolve(a, b)` holds every field
-change whose clock is the highest seen.
+`resolve(resolve(a, b), c) = resolve(a, resolve(b, c))`; `resolve(a, a)` is `a` with the clocks of its fields written
+before clocks written out, and merging that again changes nothing; and `resolve(a, b)` holds every field change whose
+clock is the highest seen.
 
 ## 4. Where it applies
 
 | Where two versions meet | How |
 |---|---|
-| A change set applied (ADR-021) | not a meeting: the change set's create, set and unset stamp their fields with a new clock (§1) |
+| A decision's writes (ADR-021) | not a meeting: a project's writes (`write_stamped`) stamp each field they set with a new clock (§1); a task made, each field without a clock of its own, so a task moved into or out of the archive keeps its own. A deletion stamps `deleted` once the stores keep deleted records (ATM-1438) |
 | `atm db convert` into a store with data | each source record resolved with the store's, the result written with its clocks as they are, nothing minted, nothing deleted |
 | The files' merge driver (`tasks.json`, the archive, the inbox, review folders) | each record by ID resolved with the other side's; a record on one side only kept |
 | A sync, any store | the store reports each item the sync changed, as it was before and is after; atm resolves the two and writes the result, with its clocks as they are, when it differs from what the store shows |
@@ -64,8 +67,8 @@ its value back; when it picks this side's although the other's is higher, the ot
 own sync. After each clone has synced once more, every clone holds the highest clock of every field. The correction is
 written with its original clock, so a clone writing it again writes the same: it stops there.
 
-**Writing as recorded.** The store layer gets one generic way to write a record with its clocks as they are (used by
-convert and settling), beside the change sets that stamp. No store's name appears above its own module.
+**Writing as recorded.** atm-lib's `write_records` writes records with their clocks as they are (convert and
+settling), beside `write_stamped`, which stamps. No store's name appears above its own module.
 
 ## 5. Following a store switch
 

@@ -36,13 +36,22 @@ fn a_label_becomes_the_component_on_every_task_of_both_files_and_leaves_the_labe
     let doc = document(&p);
     assert_eq!(
         doc["tasks"][0],
-        json!({"id": "T-1", "labels": ["x"], "components": ["ui"]})
+        json!({
+            "id": "T-1", "labels": ["x"], "components": ["ui"],
+            "clocks": {"components": "1777622430000.0@a1", "labels": "1777622430000.0@a1"}
+        })
     );
-    assert_eq!(doc["tasks"][1], json!({"id": "T-2", "components": ["ui"]}));
+    assert_eq!(
+        doc["tasks"][1],
+        json!({"id": "T-2", "components": ["ui"], "clocks": {"labels": "1777622430000.0@a1"}})
+    );
     assert_eq!(doc["tasks"][2], json!({"id": "T-3", "labels": ["x"]}));
     assert_eq!(
         archived(&p, "T-0"),
-        json!({"id": "T-0", "components": ["cli", "ui"]})
+        json!({
+            "id": "T-0", "components": ["cli", "ui"],
+            "clocks": {"components": "1777622430000.0@a1", "labels": "1777622430000.0@a1"}
+        })
     );
     assert_eq!(doc["meta"]["labels"], json!(["x"]));
 }
@@ -208,6 +217,9 @@ fn a_task_with_the_label_and_matching_files_counts_as_moved_from_the_label() {
     );
     assert_eq!(
         document(&p)["tasks"][0],
-        json!({"id": "T-1", "files": ["dashboard/a.ts"], "components": ["ui"]})
+        json!({
+            "id": "T-1", "files": ["dashboard/a.ts"], "components": ["ui"],
+            "clocks": {"components": "1777622430000.0@a1", "labels": "1777622430000.0@a1"}
+        })
     );
 }

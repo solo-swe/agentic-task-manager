@@ -79,6 +79,9 @@ impl MemoryRuntime {
     /// Its clock's time unless a test sets another: 2026-05-01T08:00:30Z
     pub const NOW: Instant = Instant::from_unix_seconds(1_777_622_430);
 
+    /// The clone ID its changes are stamped with.
+    pub const REPLICA: &str = "a1";
+
     /// `default` listing the project holding `tasks` as `p1`.
     #[must_use]
     pub fn of(tasks: MemoryStore) -> Self {
@@ -345,6 +348,7 @@ impl MemoryRuntime {
         let stores = crate::stores::register_known_stores(atm_db::StoreRegistry::default(), &git);
         runtime
             .with_clock(Arc::clone(&self.clock) as Arc<dyn atm_common::Clock>)
+            .with_replica(atm_common::ReplicaId::parse(Self::REPLICA).unwrap_or_default())
             .with_environment(Arc::new(self.environment.clone()))
             .with_processes(Arc::clone(&self.processes) as Arc<dyn atm_common::Processes>)
             .with_git(git)

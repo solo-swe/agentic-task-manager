@@ -44,10 +44,15 @@ fn an_edit_says_what_changed_or_that_nothing_did() {
         task(&mut f, &["edit", "T-1", "--name", "First"], TEXT).unwrap(),
         "T-1: nothing changed\n"
     );
-    let edited: Value =
+    let mut edited: Value =
         serde_json::from_str(&task(&mut f, &["edit", "T-1", "--add-label", "api"], JSON).unwrap())
             .unwrap();
-    assert_eq!(edited, first(&mut f));
+    let mut kept = first(&mut f);
+    assert!(kept["clocks"]["labels"].is_string(), "{kept}");
+    for task in [&mut edited, &mut kept] {
+        task.as_object_mut().unwrap().remove("clocks");
+    }
+    assert_eq!(edited, kept, "the task stored, its clocks aside");
     assert_eq!(edited["labels"], json!(["api"]));
 }
 

@@ -103,7 +103,7 @@ fn components_auto_puts_the_task_in_them_and_nothing_is_suggested() {
 }
 
 #[test]
-fn an_added_task_as_json_is_the_task_stored_and_a_named_agent_adds_it() {
+fn an_added_task_as_json_is_the_task_stored_its_clocks_aside_and_a_named_agent_adds_it() {
     let mut f = folder(json!([]), json!([]), json!({}));
     let added = task(
         &mut f,
@@ -114,7 +114,10 @@ fn an_added_task_as_json_is_the_task_stored_and_a_named_agent_adds_it() {
     )
     .unwrap();
     let added: Value = serde_json::from_str(&added).unwrap();
-    assert_eq!(added, json!([stored(&mut f)[0].clone()]));
+    let mut kept = stored(&mut f)[0].clone();
+    assert!(kept["clocks"]["name"].is_string(), "{kept}");
+    kept.as_object_mut().unwrap().remove("clocks");
+    assert_eq!(added, json!([kept]));
     assert_eq!(added[0]["created_by"], json!("codex:b"));
 }
 

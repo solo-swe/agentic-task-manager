@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use atm_common::{
-    Clock, ConfigValues, Environment, Processes, ProjectAddress, Result, SystemClock,
+    Clock, ConfigValues, Environment, Processes, ProjectAddress, ReplicaId, Result, SystemClock,
     SystemEnvironment,
 };
 use atm_db::{
@@ -43,6 +43,7 @@ pub struct AtmRuntime {
     workspaces: Arc<dyn WorkspaceStore>,
     schemes: ProjectSchemes,
     clock: Arc<dyn Clock>,
+    replica: ReplicaId,
     environment: Arc<dyn Environment>,
     processes: Arc<dyn Processes>,
     git: Git,
@@ -108,6 +109,7 @@ impl AtmRuntime {
             workspaces,
             schemes: ProjectSchemes::files(),
             clock: Arc::new(SystemClock),
+            replica: ReplicaId::new(),
             environment: Arc::new(SystemEnvironment),
             processes: Arc::new(SystemProcesses),
             git: Git::system(),
@@ -258,6 +260,13 @@ impl AtmRuntime {
         self
     }
 
+    /// The same, stamping its changes with `replica`.
+    #[must_use]
+    pub fn with_replica(mut self, replica: ReplicaId) -> Self {
+        self.replica = replica;
+        self
+    }
+
     /// The same, in `environment`.
     #[must_use]
     pub fn with_environment(mut self, environment: Arc<dyn Environment>) -> Self {
@@ -328,6 +337,10 @@ impl AtmRuntime {
 impl ProjectRuntime for AtmRuntime {
     fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
+    }
+
+    fn replica(&self) -> &ReplicaId {
+        &self.replica
     }
 
     fn environment(&self) -> &Arc<dyn Environment> {

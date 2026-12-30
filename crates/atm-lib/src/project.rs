@@ -569,9 +569,10 @@ impl Project {
         })
     }
 
-    /// Write what a decision decided: `writes` to its store in one batch ([`crate::changes::write_records`]), then
-    /// `claims` to its local record. Each write is done when the store holds it already, so a decision whose writes
-    /// stopped halfway is finished by writing them again.
+    /// Write what a decision decided: `writes` to its store in one batch, each task field they set stamped with a
+    /// clock of its runtime's ([`crate::changes::write_stamped`]), then `claims` to its local record. Each write is
+    /// done when the store holds it already, so a decision whose writes stopped halfway is finished by writing them
+    /// again.
     ///
     /// # Errors
     /// As [`crate::changes::write_records`]; the local record can't be held or written.
@@ -581,7 +582,11 @@ impl Project {
         claims: &[crate::changes::ClaimChange],
     ) -> Result<()> {
         self.vocabularies.clear();
-        crate::changes::write_records(&self.parts.store, writes)?;
+        let origin = crate::changes::WriteOrigin {
+            at: self.now(),
+            replica: self.runtime.replica().clone(),
+        };
+        crate::changes::write_stamped(&self.parts.store, writes, &origin)?;
         if claims.is_empty() {
             return Ok(());
         }
