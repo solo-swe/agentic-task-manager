@@ -42,13 +42,21 @@ function itemLabel(item: PageItem, sources: CrumbSources): string {
 
 /** The crumbs of the page `address` shows (§2, §3): the app mark first, always, opening the highest level that holds a
  * choice; the workspace's only with several workspaces; then the project (or All projects), the view and the item, as
- * deep as the address goes. Settings, Help and the new tab are the mark and the page */
+ * deep as the address goes. With one workspace of one project the mark is that project's level and the project has no
+ * crumb of its own: a first user sees no workspace and no projects to choose from (ATM-1411). Settings, Help and the
+ * new tab are the mark and the page */
 export function crumbsOf(address: string, sources: CrumbSources): Crumb[] {
   const place = placeOf(address);
   const workspace = 'workspace' in place ? place.workspace : workspaceOf(address);
   const several = sources.workspaces.length > 1;
+  const only = !several && sources.projects.length === 1 ? sources.projects[0].id : null;
   const workspacePlace: Place = { level: 'workspace', workspace };
-  const crumbs = [crumb(several ? { level: 'workspaces' } : workspacePlace, APP_MARK)];
+  const top: Place = several
+    ? { level: 'workspaces' }
+    : only !== null
+      ? { level: 'project', workspace, scope: { kind: 'project', id: only } }
+      : workspacePlace;
+  const crumbs = [crumb(top, APP_MARK)];
   if (place.level === 'workspaces') return crumbs;
   if (place.level === 'page') return [...crumbs, crumb(place, PAGE_LABELS[place.page])];
   if (several) {
@@ -59,7 +67,8 @@ export function crumbsOf(address: string, sources: CrumbSources): Crumb[] {
   const scope: Scope = place.level === 'item' ? { kind: 'project', id: place.project } : place.scope;
   const projectName =
     scope.kind === 'all' ? ALL_PROJECTS : sources.projects.find((p) => p.id === scope.id)?.name || scope.id;
-  crumbs.push(crumb({ level: 'project', workspace, scope }, projectName));
+  if (!(scope.kind === 'project' && scope.id === only))
+    crumbs.push(crumb({ level: 'project', workspace, scope }, projectName));
   if (place.level === 'project') return crumbs;
   const view = place.level === 'item' ? ITEM_VIEW[place.item.kind] : place.view;
   crumbs.push(crumb({ level: 'view', workspace, scope, view }, viewLabel(scope, view)));

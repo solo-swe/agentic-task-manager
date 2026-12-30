@@ -25,11 +25,10 @@ describe('the crumbs of an address', () => {
   it.each([
     ['no project: the mark alone, opening the workspace’s page', '/', NONE, [['workspace', 'atm', '/projects']]],
     [
-      'one project, its Kanban',
+      'one project, its Kanban: the mark opens its level, no workspace and no project crumb (ATM-1411)',
       '/projects/atm/kanban',
       ONE,
       [
-        ['workspace', 'atm', '/projects'],
         ['project', 'atm', '/projects/atm'],
         ['view', 'Kanban', '/projects/atm/kanban'],
       ],
@@ -69,7 +68,7 @@ describe('the crumbs of an address', () => {
     [
       'a project the list doesn’t have, by its ID',
       '/projects/gone/inbox',
-      ONE,
+      MANY,
       [
         ['workspace', 'atm', '/projects'],
         ['project', 'gone', '/projects/gone'],
@@ -82,12 +81,14 @@ describe('the crumbs of an address', () => {
 
   it.each([
     ['the Workspaces page: the mark', '/workspaces', WORKSPACES, ['workspaces']],
-    ['the workspace’s page, one workspace: the mark', '/projects', ONE, ['workspace']],
+    ['the workspace’s page, one workspace: the mark', '/projects', MANY, ['workspace']],
     ['the workspace’s page, several: the mark and the workspace', '/projects', WORKSPACES, ['workspaces', 'workspace']],
     ['the landing page is the workspace’s', '/', MANY, ['workspace']],
-    ['a project’s level', '/projects/atm', ONE, ['workspace', 'project']],
-    ['a view', '/projects/atm/timeline', ONE, ['workspace', 'project', 'view']],
-    ['All projects’ level', '/all', ONE, ['workspace', 'project']],
+    ['a project’s level', '/projects/atm', MANY, ['workspace', 'project']],
+    ['the only project’s level: the mark alone', '/projects/atm', ONE, ['project']],
+    ['a view', '/projects/atm/timeline', MANY, ['workspace', 'project', 'view']],
+    ['the only project’s view: the mark and the view', '/projects/atm/timeline', ONE, ['project', 'view']],
+    ['All projects’ level', '/all', MANY, ['workspace', 'project']],
     ['an All projects view', '/board', WORKSPACES, ['workspaces', 'workspace', 'project', 'view']],
   ] as [string, string, CrumbSources, Level[]][])('each level: %s', (_, address, sources, levels) => {
     expect(crumbsOf(address, sources).map((c) => c.level)).toEqual(levels);
@@ -129,7 +130,7 @@ describe('the crumbs of an address', () => {
       'x.md',
     ],
   ])('each kind of item, %s, with no address of its own', (_, address, view, viewAddress, item) => {
-    expect(shown(address, ONE).slice(2)).toEqual([
+    expect(shown(address, MANY).slice(2)).toEqual([
       ['view', view, viewAddress],
       ['item', item, null],
     ]);
@@ -163,13 +164,15 @@ describe('one level up', () => {
     ['a view: its project’s level', '/projects/atm/list', ONE, '/projects/atm'],
     ['an All projects view: All projects’ level', '/board', ONE, '/all'],
     ['All projects’ Overview: All projects’ level', '/all/projects', ONE, '/all'],
-    ['a project’s level, one workspace: the workspace’s page', '/projects/atm', ONE, '/projects'],
+    ['a project’s level, one workspace: the workspace’s page', '/projects/atm', MANY, '/projects'],
+    ['the only project’s level: the top', '/projects/atm', ONE, null],
     ['All projects’ level: the workspace’s page', '/w/home/all', WORKSPACES, '/w/home/projects'],
     ['the workspace’s page, several workspaces: Workspaces', '/projects', WORKSPACES, '/workspaces'],
     ['the workspace’s page, one workspace: the top', '/projects', ONE, null],
     ['the Workspaces page: the top', '/workspaces', WORKSPACES, null],
     ['no project: the top', '/', NONE, null],
-    ['Settings: the mark’s level', '/settings', ONE, '/projects'],
+    ['Settings: the mark’s level', '/settings', MANY, '/projects'],
+    ['Settings, one project: its level', '/settings', ONE, '/projects/atm'],
   ] as [string, string, CrumbSources, string | null][])('%s', (_, address, sources, up) => {
     expect(levelUp(address, sources)).toBe(up);
   });

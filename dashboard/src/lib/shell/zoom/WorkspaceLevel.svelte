@@ -37,17 +37,26 @@
     untrack(() => void dashboard.loader.machinesChanged(before));
   });
 
+  const onlyProject = $derived(
+    dashboard.workspaces.length === 1 && dashboard.projects.length === 1 ? dashboard.projects[0].id : null,
+  );
+
   let none = untrack(() => dashboard.projectsLoaded && !projects.length);
   $effect(() => {
     if (!dashboard.projectsLoaded) return;
     if (none && projects.length === 1) {
       const scope = { kind: 'project', id: projects[0].id } as const;
       untrack(() => navigate(placeAddress({ level: 'view', workspace, scope, view: 'kanban' })));
+    } else if (onlyProject !== null && !editing) {
+      const only = onlyProject;
+      untrack(() => navigate(projectLevel(only), { replace: true }));
     }
     none = !projects.length;
   });
 
-  const projectLevel = (id: string) => placeAddress({ level: 'project', workspace, scope: { kind: 'project', id } });
+  function projectLevel(id: string): string {
+    return placeAddress({ level: 'project', workspace, scope: { kind: 'project', id } });
+  }
 
   function projectLine(project: ProjectEntry): string {
     const s = project.summary;
@@ -66,14 +75,19 @@
 
 <!-- A workspace's level in the zoom shell (ATM-1394, docs/zoom-shell-design.md §2, §4): its projects as simple cards,
      All projects first and Add a project last, the rich cards being All projects' Overview's; the workspace edited
-     here, in place -->
+     here, in place. A first user meets none of it (ATM-1411): with no project only Add your first project, with one
+     project its own page in this one's place, New workspace once there are two -->
 <section class="workspace-level" id="workspace-level">
   <header class="workspace-level-head">
     <h2 class="workspace-level-name">{entry ? workspaceName(entry) : workspace}</h2>
-    <button class="workspace-level-button" id="workspace-level-edit" onclick={() => (editing = editing ? null : 'edit')}
-      >{editing ? 'Done' : 'Edit workspace'}</button
-    >
-    {#if dashboard.workspaces.length === 1}
+    {#if !noProjects || editing}
+      <button
+        class="workspace-level-button"
+        id="workspace-level-edit"
+        onclick={() => (editing = editing ? null : 'edit')}>{editing ? 'Done' : 'Edit workspace'}</button
+      >
+    {/if}
+    {#if dashboard.workspaces.length === 1 && dashboard.projects.length > 1}
       <button
         class="workspace-level-button"
         id="workspace-level-new"

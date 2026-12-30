@@ -79,6 +79,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     });
     const zooms = () => page.evaluate(() => (window as unknown as { zooms: string[] }).zooms);
     await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/kanban`);
     await crumb(page, 'project').click();
@@ -232,22 +233,43 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#project-switcher')).toBeVisible();
   });
 
-  test('a task’s and a review’s page: the item’s crumb, the view’s the way back', async ({ page, tasksServer }) => {
+  test('a task’s and a review’s page: the item’s crumb, the view’s the way back (the only project’s, so no crumb of its own)', async ({
+    page,
+    tasksServer,
+  }) => {
     await inTheApp(tasksServer);
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/tasks/T-001`);
-    await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Kanban', 'T-001']);
+    await expect(crumbs(page)).toHaveText(['atm', 'Kanban', 'T-001']);
     await crumb(page, 'view').click();
     await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/kanban`);
 
     await page.goto(`/projects/${id}/reviews/CR-2`);
-    await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Code Reviews', 'CR-2']);
+    await expect(crumbs(page)).toHaveText(['atm', 'Code Reviews', 'CR-2']);
     await crumb(page, 'view').click();
     await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/reviews`);
 
     tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nOne part.\n'));
     await page.goto(`/projects/${id}/documents/docs/design.md`);
-    await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Documents', 'The design']);
+    await expect(crumbs(page)).toHaveText(['atm', 'Documents', 'The design']);
+  });
+
+  test('one project (ATM-1411): its page is the top, no workspace shown; Add another project there, in place', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    await page.goto('/projects');
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await expect(page.locator('#workspace-level')).toHaveCount(0);
+    await expect(crumbs(page)).toHaveText(['atm']);
+    await page.keyboard.press('Backspace');
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await page.locator('#project-level-add').click();
+    await expect(page.locator('#project-level-adding')).toBeVisible();
+    await page.locator('#project-level-add-done').click();
+    await expect(page.locator('#project-level .level-tile[data-view="kanban"]')).toBeVisible();
   });
 
   test('a review’s file in view: a crumb after the review’s, its tree unfolding from the bar (ATM-1422); the switcher there too', async ({

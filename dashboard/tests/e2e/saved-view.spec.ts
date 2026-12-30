@@ -7,6 +7,7 @@ import {
   openDashboard,
   openFilters,
   openView,
+  TasksServer,
   test,
 } from './helpers';
 
@@ -73,6 +74,9 @@ test.describe('the tab’s view', () => {
     await filterButton(page, 'type', 'feature').click();
     await closeFilters(page);
     const fresh = await context.newPage();
+    const served = new TasksServer(fresh);
+    await served.install();
+    served.use(project('p1'));
     await fresh.goto(`/projects/p1/kanban`);
     await expect(fresh.locator('#panel-kanban')).toBeVisible();
     await expect(fresh.locator('.filter-chip')).toHaveCount(0);

@@ -58,8 +58,19 @@ describe('? opens the list (§3.6)', () => {
 });
 
 describe('⌫ goes one level up under the zoom shell (ATM-1397)', () => {
-  const sources = { workspaces: [{ id: 'default', name: '' }], projects: [{ id: 'atm', name: 'atm' }] };
+  const sources = {
+    workspaces: [{ id: 'default', name: '' }],
+    projects: [
+      { id: 'atm', name: 'atm' },
+      { id: 'web', name: 'web' },
+    ],
+  };
   const backspace = (more: Partial<Parameters<typeof isKeysKey>[0]> = {}) => press('Backspace', more);
+
+  it('from the only project’s level: nowhere, as it is the top', () => {
+    const only = { ...sources, projects: [{ id: 'atm', name: 'atm' }] };
+    expect(levelUpTarget(backspace(), MAC, '/projects/atm', only)).toBe(null);
+  });
 
   it.each([
     ['an item: its view', '/projects/atm/reviews/CR-4', '/projects/atm/reviews'],

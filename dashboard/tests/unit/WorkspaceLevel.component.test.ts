@@ -121,6 +121,34 @@ describe('WorkspaceLevel (ATM-1394)', () => {
       await new Promise((r) => setTimeout(r));
       expect(navigate).not.toHaveBeenCalled();
     });
+
+    it('one workspace with one project: its page in this one’s place, so a first user never sees a workspace', () => {
+      dashboard.projects = [project('a', 'Alpha')] as unknown as typeof dashboard.projects;
+      render(WorkspaceLevel, { workspace: 'default' });
+      expect(navigate).toHaveBeenCalledWith('/projects/a', { replace: true });
+    });
+
+    it('one project of several workspaces: this level stays, the workspaces being there already', () => {
+      dashboard.workspaces = [
+        { id: 'default', projects: 1 },
+        { id: 'home', projects: 0 },
+      ];
+      dashboard.projects = [project('a', 'Alpha')] as unknown as typeof dashboard.projects;
+      render(WorkspaceLevel, { workspace: 'default' });
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('New workspace only once there are two projects; Edit workspace only once there is one', () => {
+      dashboard.projects = [];
+      const { container, unmount } = render(WorkspaceLevel, { workspace: 'default' });
+      expect(container.querySelector('#workspace-level-edit')).toBeNull();
+      expect(container.querySelector('#workspace-level-new')).toBeNull();
+      unmount();
+      dashboard.projects = [project('a', 'Alpha'), project('b', 'Beta')] as unknown as typeof dashboard.projects;
+      const two = render(WorkspaceLevel, { workspace: 'default' });
+      expect(two.container.querySelector('#workspace-level-edit')).not.toBeNull();
+      expect(two.container.querySelector('#workspace-level-new')).not.toBeNull();
+    });
   });
 
   describe('projects on a machine that isn’t connected (found trying it, ATM-1411)', () => {
