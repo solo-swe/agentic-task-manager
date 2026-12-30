@@ -274,6 +274,39 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#project-level .level-tile[data-view="kanban"]')).toBeVisible();
   });
 
+  test('views walked through the crumb’s menu are one Back step each, the back list each once, under its button (found trying the app, ATM-1411)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    for (const view of ['list', 'graph', 'reviews']) {
+      await page.locator('#crumb-siblings').click();
+      await page.locator(`#crumb-siblings-menu [data-view="${view}"]`).click();
+      await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/${view}`);
+    }
+    const back = page.locator('#app-back');
+    const box = (await back.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    const menu = page.locator('#app-back-menu');
+    await expect(menu).toBeVisible();
+    await page.mouse.up();
+    await expect(menu.locator('.app-history-menu-item')).toHaveText([
+      'Dependencies — Standard Project',
+      'Task List — Standard Project',
+      'Kanban — Standard Project',
+    ]);
+    expect((await menu.boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height - 1);
+    await page.keyboard.press('Escape');
+    await back.click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/graph`);
+    await back.click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/list`);
+  });
+
   test('the atm mark’s menu (ATM-1411): Add a project and New workspace from any page, Settings', async ({
     page,
     tasksServer,

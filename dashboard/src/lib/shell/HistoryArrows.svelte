@@ -23,11 +23,12 @@
     pressed = false;
     if (e.pointerType !== 'mouse' || e.button !== 0) return;
     const target = e.currentTarget as HTMLElement;
-    const { clientX, clientY } = e;
     pressTimer = setTimeout(() => {
       pressTimer = null;
       pressed = true;
-      target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY }));
+      const under = target.getBoundingClientRect();
+      const at = { clientX: under.left, clientY: under.bottom };
+      target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ...at }));
     }, LONG_PRESS_MS);
   }
 

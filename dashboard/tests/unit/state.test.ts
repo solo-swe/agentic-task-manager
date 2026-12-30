@@ -1009,6 +1009,23 @@ describe('the filters and the search', () => {
     expect(f.went.at(-1)).toEqual(['/projects/p1/kanban?type=feature&q=Task', { replace: true }]);
   });
 
+  it('another view arrived on: its filters written in place, not a step, so Back leaves the view in one (found trying the app, ATM-1411)', async () => {
+    f.readView.mockImplementation(() => ({ ...defaultView(), filters: { ...defaultView().filters, sprint: [] } }));
+    f.address = '/projects/p1/kanban';
+    const s = new DashboardState();
+    await s.loader.load();
+    s.view.toggleFilter('type', 'feature');
+    s.syncFilterParams();
+    f.address = '/projects/p1/list';
+    s.onNavigate();
+    f.went = [];
+    s.syncFilterParams();
+    expect(f.went).toEqual([['/projects/p1/list?type=feature', { replace: true }]]);
+    s.view.toggleFilter('type', 'bugfix');
+    s.syncFilterParams();
+    expect(f.went.at(-1)?.[1]).toEqual({ replace: false });
+  });
+
   it('a project’s level under the zoom shell (ATM-1408): no view, nothing written, so Forward stays', async () => {
     const { everything, withFeature } = await import('../../src/lib/customization');
     f.inApp = true;

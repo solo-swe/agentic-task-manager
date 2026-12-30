@@ -514,7 +514,9 @@ export class DashboardState {
   }
 
   #showTab(address: string) {
+    const before = this.tab;
     this.tab = tabOf(address);
+    if (this.tab !== before && this.#sprintParam === 'synced') this.#sprintParam = 'restored';
     if (this.route.page === 'project' && this.route.id && namesView(address)) rememberTab(this.route.id, this.tab);
     this.#followCollection();
   }
