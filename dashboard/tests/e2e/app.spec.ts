@@ -311,7 +311,7 @@ test.describe('the dashboard in the atm app', () => {
     if (await bar.locator('#review-poke').count()) await gap('#review-poke', request);
   });
 
-  test('tab-focused, the Submit review form opened from the title bar stays open until it is used @webkit', async ({
+  test('tab-focused, the Submit form opened from the title bar stays open until it is used @webkit', async ({
     page,
     tasksServer,
   }) => {
@@ -724,7 +724,7 @@ test.describe('the dashboard in the atm app', () => {
     expect(await page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)).toBeLessThanOrEqual(1);
   });
 
-  test('tab-focused, a draft written on the page turns Approve into Submit review, whose form opens @webkit', async ({
+  test('tab-focused, a draft written on the page turns Approve into Submit, whose form opens @webkit', async ({
     page,
     tasksServer,
   }) => {
@@ -800,7 +800,7 @@ test.describe('the dashboard in the atm app', () => {
       });
   });
 
-  test('a Submit review form left open is there again on its tab, Settings opened in a tab of its own meanwhile', async ({
+  test('a Submit form left open is there again on its tab, Settings opened in a tab of its own meanwhile', async ({
     page,
     tasksServer,
   }) => {

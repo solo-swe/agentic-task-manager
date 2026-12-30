@@ -74,6 +74,7 @@ until that is built, they are the edge cases this task was opened for.
 | R19 | A person drafts comments; an agent comments at once | agent refused | drafts are a person's batch, sent with a decision | (a) | Keep. |
 | R20 | A person pokes; an agent answers pokes | agent refused | a poke wakes the review's agent | (a) | Keep, for ATM-577's reviewer agents too (Hakan, CR-512 c3). |
 | R21 | An approval counts until a new commit on the task | everyone | | — | **Settled** (ATM-1112, the CMD-697 case). |
+| R22 | An approved or closed review's tasks don't change | everyone | a task added after the decision was never decided on | (a) | Keep (Hakan, CR-650, 2026-12-30): adding a task to a decided review is worth a person's look. Reopen it with a round, name the task, and it waits on its reviewers again. Missed by this audit at first. |
 
 ## 4. The inbox (`crates/atm-lib/src/inbox.rs`)
 

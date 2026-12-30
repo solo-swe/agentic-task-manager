@@ -37,7 +37,7 @@ export type StatusFilter = Status | 'open';
  * (ATM-1123) is answered beside them */
 export type ReviewAction = 'approve' | 'request_changes' | 'comment' | 'round' | 'close' | 'reopen' | 'skip';
 
-/** The decisions among them: what the page's Submit review offers */
+/** The decisions among them: what the page's Submit offers */
 export const DECISIONS: ReviewAction[] = ['approve', 'request_changes', 'comment', 'round', 'close'];
 
 /** What the reviews page lists by: each one given (not empty) must fit */

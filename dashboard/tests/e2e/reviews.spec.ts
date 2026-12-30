@@ -3524,7 +3524,7 @@ test.describe('the diff viewer on a review’s page', () => {
     expect(tasksServer.reviewChanges.filter((c) => c.method === 'POST' && c.path === '/CR-2/drafts')).toHaveLength(1);
   });
 
-  test('tab-focused, with drafts, Submit review in the title bar opens its form and it stays open @webkit', async ({
+  test('tab-focused, with drafts, Submit in the title bar opens its form and it stays open @webkit', async ({
     page,
     tasksServer,
   }) => {
@@ -3952,7 +3952,7 @@ test.describe('the diff viewer on a review’s page', () => {
       }),
     );
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await page.getByRole('button', { name: 'Submit review' }).click();
+    await page.getByRole('button', { name: 'Submit' }).click();
     await expect(page.locator('#review-approve, [data-decision="approve"]').first()).toBeDisabled();
     await expect(page.locator('#review-approve-why')).toContainText(why);
     await expect(page.locator('[data-decision="request_changes"]')).toHaveCount(0);
@@ -3971,7 +3971,7 @@ test.describe('the diff viewer on a review’s page', () => {
     ['live', ['comment', 'approve']],
     ['changes_requested', ['comment', 'approve']],
   ] as const) {
-    test(`a ${status} review offers ${offered.join(', ')}, and Close under More; Edit on your own comments`, async ({
+    test(`a ${status} review offers ${offered.join(', ')}, and Close under Actions; Edit on your own comments`, async ({
       page,
       tasksServer,
     }) => {
@@ -3981,7 +3981,7 @@ test.describe('the diff viewer on a review’s page', () => {
       chains[2] = { ...chains[2], comments: [{ ...comment('c3', 'Nice and small.'), replies: [theirs] }] };
       tasksServer.setReview('CR-2', reviewPage({ review: header(2, status), chains }));
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      await page.getByRole('button', { name: /Submit review|Publish comments/ }).click();
+      await page.getByRole('button', { name: /^Submit|Publish comments/ }).click();
       await expect(page.locator('.review-submit [data-decision]')).toHaveCount(offered.length);
       for (const decision of offered) await expect(page.locator(`[data-decision="${decision}"]`)).toBeVisible();
       await expect(page.locator('[data-decision="approve"]')).toBeDisabled();
@@ -4045,7 +4045,7 @@ test.describe('the diff viewer on a review’s page', () => {
     tasksServer.setReview('CR-2', reviewPage({ review: header(2, 'closed') }));
     await page.reload();
     await expect(page.locator('#review-turn')).toHaveText('Closed');
-    await expect(page.getByRole('button', { name: /Submit review|Other decisions|^More$/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Submit|Other decisions|^Actions/ })).toHaveCount(0);
     await expect(page.locator('#review-reopen')).toBeVisible();
   });
 
@@ -4085,7 +4085,7 @@ test.describe('the diff viewer on a review’s page', () => {
     tasksServer.setReview('CR-2', reviewPage({ review: header(2, 'approved'), chains }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
     await expect(page.locator('#review-page')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Submit review|Approve|Other decisions|Poke/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Submit|Approve|Other decisions|Poke/ })).toHaveCount(0);
     await expect(
       page
         .locator('.review-conversation [data-comment="c3"] > .chain-meta')
@@ -4101,7 +4101,7 @@ test.describe('the diff viewer on a review’s page', () => {
       .toMatchObject({ method: 'POST', path: '/CR-2/reopenings', body: { reason: 'One more case.' } });
   });
 
-  test('every comment resolved: Submit review is Approve, and one click approves', async ({ page, tasksServer }) => {
+  test('every comment resolved: Submit is Approve, and one click approves', async ({ page, tasksServer }) => {
     await openReviews(page, tasksServer);
     const resolved = reviewPage().chains.map((c) => ({
       ...c,
@@ -4109,7 +4109,7 @@ test.describe('the diff viewer on a review’s page', () => {
     }));
     tasksServer.setReview('CR-2', reviewPage({ chains: resolved }));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    await expect(page.getByRole('button', { name: 'Submit review' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Submit' })).toHaveCount(0);
     await page.locator('#review-approve').click();
     await expect
       .poll(() => tasksServer.reviewChanges.at(-1))
@@ -4150,7 +4150,7 @@ test.describe('the diff viewer on a review’s page', () => {
       });
     const titleRow = await look(page.locator('#review-request-changes'));
     expect(titleRow.radius).not.toBe('0px');
-    await page.getByRole('button', { name: /^(Submit review|Other decisions)/ }).click();
+    await page.getByRole('button', { name: /^(Submit|Other decisions)/ }).click();
     const submit = page.locator('.review-submit.floating[aria-label="Submit"]');
     await expect(submit).toBeVisible();
     const decisions = submit.locator('.review-actions .review-button');
@@ -4226,7 +4226,7 @@ test.describe('the diff viewer on a review’s page', () => {
 
   test('submit: a decision is sent; a refusal is shown, and nothing else changes', async ({ page, tasksServer }) => {
     await openReviews(page, tasksServer, 'CR-2');
-    await page.getByRole('button', { name: 'Submit review' }).click();
+    await page.getByRole('button', { name: 'Submit' }).click();
     await page.getByLabel('Summary').fill('Two things.');
     await page.locator('section.review-submit').getByRole('button', { name: 'Request changes' }).click();
     await expect
@@ -4237,7 +4237,7 @@ test.describe('the diff viewer on a review’s page', () => {
         body: { decision: 'request_changes', body: 'Two things.' },
       });
     tasksServer.answerReviewChanges(403, { error: "the review's author can't decide it" });
-    await page.getByRole('button', { name: 'Submit review' }).click();
+    await page.getByRole('button', { name: 'Submit' }).click();
     const approve = page.getByRole('button', { name: 'Approve' });
     await expect(approve).toBeDisabled();
     await expect(approve).toHaveAccessibleDescription('CR-2 can’t be approved while comments are open: c1, c2');
@@ -4404,7 +4404,7 @@ test.describe('a live review (ATM-576)', () => {
     tasksServer.setReview('CR-5', livePage(file('README.md', PATCH_C)));
     await openReviews(page, tasksServer, 'CR-5');
     await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Submit review/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Submit/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Request changes' })).toHaveCount(0);
     await page.locator('#review-more').click();
     await page.locator('#review-more-menu [data-more="close"]').click();

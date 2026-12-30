@@ -114,9 +114,9 @@ describe('ReviewHeader: the decisions', () => {
     expect(onsubmit.mock.calls).toEqual([['approve', '']]);
   });
 
-  it('Approve blocked: Submit review instead, its Approve disabled saying why, and Request changes sent with the summary', async () => {
+  it('Approve blocked: Submit instead, its Approve disabled saying why, and Request changes sent with the summary', async () => {
     const { onsubmit } = show(blocked());
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription(
       'CR-7 can’t be approved while comments are open: c-t1',
@@ -131,13 +131,13 @@ describe('ReviewHeader: the decisions', () => {
     const shared = blocked();
     shared.delivery = 'next_push';
     show(shared);
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(document.getElementById('review-delivery-note')).toHaveTextContent('Pushed with your next pull and push');
   });
 
   it('says nothing of pushing where everyone reads the decision', async () => {
     show(blocked());
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(document.getElementById('review-delivery-note')).toBeNull();
   });
 
@@ -153,7 +153,7 @@ describe('ReviewHeader: the decisions', () => {
       'Other decisions',
       'review-more',
     ]);
-    await fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Actions/ }));
     await settled();
     expect(
       [...document.querySelectorAll<HTMLElement>('#review-more-menu [data-more]')].map((item) => [
@@ -166,7 +166,7 @@ describe('ReviewHeader: the decisions', () => {
     ]);
     unmount();
     show(pageData());
-    expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Actions/ })).toBeNull();
   });
 
   it('no decision allowed: no decisions, and no Poke', () => {
@@ -174,26 +174,26 @@ describe('ReviewHeader: the decisions', () => {
       Object.keys(REVIEWER).map((action) => [action, { ok: false, why: 'not yours' }]),
     ) as ReviewPage['can'];
     show(pageData({ can: none }), { onpoke: vi.fn() });
-    expect(screen.queryByRole('button', { name: /Approve|Submit review|Poke/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Approve|^Submit|Poke/ })).toBeNull();
   });
 
   it('the summary being written stays when the review changes under it, and empties once its decision is seen', async () => {
     const page = blocked();
     const { rerender } = show(page);
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     const summary = () => screen.getByLabelText('Summary');
     await fireEvent.input(summary(), { target: { value: 'Half written' } });
     await rerender({ page: { ...page, review: { ...page.review, updated: '2026-11-17T11:00:00Z' } } });
     expect(summary()).toHaveValue('Half written');
     await fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
     await rerender({ page: { ...page, review: { ...page.review, updated: '2026-11-17T12:00:00Z' } } });
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(summary()).toHaveValue('');
   });
 
   it('a form left open on an app tab is there again on that tab, as it was, and on no other', async () => {
     const first = show(blocked(), { appTab: 't1' });
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Kept' } });
     first.unmount();
     const other = show(blocked(), { appTab: 't2' });

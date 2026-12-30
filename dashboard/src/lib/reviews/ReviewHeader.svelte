@@ -299,9 +299,9 @@
             onclick={() => openFor('request_changes')}>Request changes</button
           >
         {/if}
-        <!-- Its button is Approve's ▾ while Approve may be pressed, else Submit review: a new popover for each
+        <!-- Its button is Approve's ▾ while Approve may be pressed, else Submit: a new popover for each
                  (ATM-886). Bits UI's keeps the button it was given and draws its form against it: once a draft blocked
-                 Approve, the form opened against the ▾ that was gone, unseen. Request changes and More open the same
+                 Approve, the form opened against the ▾ that was gone, unseen. Request changes and Actions open the same
                  form, for their decision alone -->
         {#key !!approveBlocked}
           <Popover.Root bind:open={submitting} onOpenChange={(open) => open && (intent = 'submit')}>
@@ -331,7 +331,7 @@
               <Popover.Trigger>
                 {#snippet child({ props })}
                   <button {...props} class="review-button primary review-submit-toggle"
-                    >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit review'}{#if pendingDrafts}<span
+                    >{sentBack && pendingDrafts ? 'Publish comments' : 'Submit'}{#if pendingDrafts}<span
                         class="review-pending"
                         id="review-pending"
                         title="Your drafts, sent with your review">{pendingDrafts}</span
@@ -359,8 +359,8 @@
                   {...props}
                   class="review-button"
                   id="review-more"
-                  title="More decisions: close the review, skip its task"
-                  >More <Icon name="chevron-down" size={15} /></button
+                  title="The other decisions: close the review, skip its task"
+                  >Actions <Icon name="chevron-down" size={15} /></button
                 >
               {/snippet}
             </DropdownMenu.Trigger>

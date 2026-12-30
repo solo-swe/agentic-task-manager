@@ -1014,16 +1014,16 @@ describe('ReviewPage: drafts (ATM-612)', () => {
     remove: vi.fn(async () => null),
   });
 
-  it('the drafts show among the comments, marked, counted on Submit review, and said in its box', async () => {
+  it('the drafts show among the comments, marked, counted on Submit, and said in its box', async () => {
     const can = { ...REVIEWER, approve: no('CR-7 can’t be approved while comments are open: d1 (your draft)') };
     const { container } = show(data({ drafts: [drafted('d1'), drafted('d2', null)], can }), {
       ondrafts: handlers(),
     });
-    expect(screen.getByRole('button', { name: /Submit review/ })).toHaveTextContent('2');
+    expect(screen.getByRole('button', { name: /^Submit/ })).toHaveTextContent('2');
     expect(container.querySelector('#review-pending')).toHaveTextContent('2');
     expect(container.querySelector('.review-conversation [data-comment="d2"] .chain-draft')).toBeTruthy();
     expect(container.querySelector('#review-threads-toggle .review-count')).toHaveTextContent('2');
-    await fireEvent.click(screen.getByRole('button', { name: /Submit review/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Submit/ }));
     expect(document.querySelector('#review-pending-note')).toHaveTextContent('2 drafts will be sent with it');
   });
 
@@ -1031,7 +1031,7 @@ describe('ReviewPage: drafts (ATM-612)', () => {
     const why = 'CR-7 can’t be approved while comments are open: d1 (your draft)';
     const can = { ...REVIEWER, approve: no(why) };
     const { onsubmit } = show(data({ drafts: [drafted('d1')], can }), { ondrafts: handlers() });
-    await fireEvent.click(screen.getByRole('button', { name: /Submit review/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Submit/ }));
     const approve = screen.getByRole('button', { name: 'Approve' });
     expect(approve).toBeDisabled();
     expect(approve).toHaveAccessibleDescription(why);
@@ -1082,16 +1082,16 @@ describe('ReviewPage: submit', () => {
   const decision = (which: string) =>
     document.querySelector(`section.review-submit [data-decision="${which}"]`) as HTMLButtonElement;
   const more = async (which: 'close' | 'skip') => {
-    await fireEvent.click(screen.getByRole('button', { name: /^More$/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Actions/ }));
     await settled();
     await fireEvent.click(document.querySelector(`#review-more-menu [data-more="${which}"]`) as HTMLElement);
     await vi.waitFor(() => expect(document.querySelector('section.review-submit')).not.toBeNull());
   };
 
-  it('Submit review opens the decision: request changes, with or without a summary; comment only with one', async () => {
+  it('Submit opens the decision: request changes, with or without a summary; comment only with one', async () => {
     const { onsubmit } = show(open());
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
-    const toggle = screen.getByRole('button', { name: 'Submit review' });
+    const toggle = screen.getByRole('button', { name: 'Submit' });
     await fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(form().getByRole('button', { name: 'Comment' })).toBeDisabled();
@@ -1126,7 +1126,7 @@ describe('ReviewPage: submit', () => {
 
   it('the decision’s form is drawn out of the bar its button is in, and closes on Escape', async () => {
     const { container } = show(open());
-    const toggle = screen.getByRole('button', { name: 'Submit review' });
+    const toggle = screen.getByRole('button', { name: 'Submit' });
     await fireEvent.click(toggle);
     const form = screen.getByRole('region', { name: 'Submit' });
     expect(container.querySelector('.review-top')!.contains(form)).toBe(false);
@@ -1141,7 +1141,7 @@ describe('ReviewPage: submit', () => {
     ['with no reason given', undefined, 'not allowed now'],
   ])('atm refusing Approve (%s), it is disabled and says why', async (_, given, why) => {
     const { onsubmit } = show(open({ can: { ...REVIEWER, approve: { ok: false, why: given } } }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     const approve = screen.getByRole('button', { name: 'Approve' });
     expect(approve).toBeDisabled();
     expect(approve).toHaveAccessibleDescription(why);
@@ -1155,20 +1155,20 @@ describe('ReviewPage: submit', () => {
     const can = { ...REVIEWER, approve: no(OPEN_WHY), request_changes: no('not now'), close: no('not yours') };
     const live = { ...open({ can }), review: { ...open().review, status: 'live' as const } };
     const { unmount } = show(live, { onclose: vi.fn() });
-    expect(screen.queryByRole('button', { name: /^More$/ })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    expect(screen.queryByRole('button', { name: /^Actions/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(screen.queryByRole('button', { name: /^(Request changes|Close review)$/ })).toBeNull();
     expect(form().getByRole('button', { name: 'Comment' })).toBeTruthy();
     unmount();
     show(open({ can: { ...can, comment: no('not yours'), request_changes: yes } }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(form().queryByRole('button', { name: 'Comment' })).toBeNull();
     expect(form().getByRole('button', { name: 'Request changes' })).toBeTruthy();
   });
 
   it('nothing allowed (an ended review, or not yours to decide): no decisions at all', () => {
     show(open({ can: ENDED }), { onpoke: vi.fn() });
-    expect(screen.queryByRole('button', { name: /Submit review|Approve|Poke/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Submit|Approve|Poke/ })).toBeNull();
   });
 
   it('nothing standing in the way, Approve in the panel is enabled, with no reason shown', async () => {
@@ -1197,13 +1197,13 @@ describe('ReviewPage: submit', () => {
 
   it('sent back with a comment open: Approve is disabled, saying so', async () => {
     show(openAs('changes_requested'));
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(screen.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription(OPEN_WHY);
   });
 
-  it('Submit review left open is there again on its tab, as it was; not on another, nor in the browser', async () => {
+  it('Submit left open is there again on its tab, as it was; not on another, nor in the browser', async () => {
     const first = show(open(), { appTab: 't1' });
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Half written' } });
     first.unmount();
     const other = show(open(), { appTab: 't2' });
@@ -1215,7 +1215,7 @@ describe('ReviewPage: submit', () => {
 
   it('in the browser (no tab), a form left open isn’t kept', async () => {
     const first = show(open());
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Gone' } });
     first.unmount();
     show(open());
@@ -1224,7 +1224,7 @@ describe('ReviewPage: submit', () => {
 
   it('a refresh keeps the summary being written; a decision made (the review updated) empties it', async () => {
     const { rerender } = show(open());
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await fireEvent.input(screen.getByLabelText('Summary'), { target: { value: 'Half written' } });
     await rerender({ page: open() });
     expect(screen.getByLabelText('Summary')).toHaveValue('Half written');
@@ -1233,7 +1233,7 @@ describe('ReviewPage: submit', () => {
     await rerender({ page: replied });
     expect(screen.getByLabelText('Summary')).toHaveValue('Half written');
     await fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     const decided = open();
     decided.review = { ...decided.review, updated: '2026-11-17T11:00:00Z' };
     await rerender({ page: decided });
@@ -1243,7 +1243,7 @@ describe('ReviewPage: submit', () => {
   it('a review sent back still takes the reviewer’s words, as Publish comments; it isn’t sent back again (ATM-597, CR-2)', async () => {
     const { onsubmit } = show(openAs('changes_requested'));
     expect(screen.getByRole('button', { name: 'Comment on the review' })).toBeEnabled();
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(screen.queryByRole('button', { name: 'Request changes' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Comment' })).toBeNull();
     const publish = screen.getByRole('button', { name: 'Publish comments' });
@@ -1284,7 +1284,7 @@ describe('ReviewPage: submit', () => {
     it.each([
       ['a reviewer', REVIEWER],
       ['its author', AUTHOR],
-    ])('%s: Close under More, with why; and the option to reject its task too', async (_, can) => {
+    ])('%s: Close under Actions, with why; and the option to reject its task too', async (_, can) => {
       const onclose = vi.fn();
       show(open({ can: { ...can, approve: no(OPEN_WHY) } }), { onclose });
       await more('close');
@@ -1321,14 +1321,14 @@ describe('ReviewPage: submit', () => {
 
     it('someone else, or a decided review: no Close, and no option', async () => {
       const { unmount } = show(open({ can: { ...SOMEONE_ELSE, approve: no(OPEN_WHY) } }), { onclose: vi.fn() });
-      expect(screen.queryByRole('button', { name: /^More$/ })).toBeNull();
-      await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+      expect(screen.queryByRole('button', { name: /^Actions/ })).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
       expect(screen.queryByRole('button', { name: 'Close review' })).toBeNull();
       expect(screen.queryByLabelText(/also reject/)).toBeNull();
       unmount();
       const page = open({ can: ENDED });
       show({ ...page, review: { ...page.review, status: 'approved' } }, { onclose: vi.fn() });
-      expect(screen.queryByRole('button', { name: /Submit review|Close review/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Submit|Close review/ })).toBeNull();
     });
 
     it('a review of no task: Close without the option', async () => {
@@ -1344,12 +1344,12 @@ describe('ReviewPage: submit', () => {
     for (const page of [open(), data()]) {
       for (const status of ['approved', 'closed'] as const) {
         const { unmount } = show({ ...page, review: { ...page.review, status }, can: ENDED }, { onpoke: vi.fn() });
-        expect(screen.queryByRole('button', { name: /Submit review|Approve|Poke/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /^Submit|Approve|Poke/ })).toBeNull();
         unmount();
       }
     }
     show(open(), { busy: true });
-    await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
     for (const button of screen.getAllByRole('button', { name: 'Request changes' })) expect(button).toBeDisabled();
   });
@@ -1360,7 +1360,7 @@ describe('ReviewPage: submit', () => {
       { ...data(), review: { ...data().review, status: 'approved' }, can: REOPENABLE },
       { onreopen, onpoke: vi.fn() },
     );
-    expect(screen.queryByRole('button', { name: /Submit review|Approve|Poke/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Submit|Approve|Poke/ })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: /Reopen/ }));
     const form = screen.getByRole('form', { name: 'Reopen' });
     const send = within(form).getByRole('button', { name: 'Reopen' });
@@ -1403,7 +1403,7 @@ describe('ReviewPage: submit', () => {
   it('Skip tasks for a review of several; none where atm allows none or the host offers none', async () => {
     const several = { ...data(), review: { ...data().review, tasks: ['ATM-1', 'ATM-2'] }, can: SKIPPABLE };
     let shown = show(several, { onskip: vi.fn() });
-    await fireEvent.click(screen.getByRole('button', { name: /^More$/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Actions/ }));
     await settled();
     expect(document.querySelector('#review-more-menu [data-more="skip"]')).toHaveTextContent(/^Skip tasks/);
     shown.unmount();
@@ -1412,16 +1412,16 @@ describe('ReviewPage: submit', () => {
       [SKIPPABLE, undefined],
     ] as const) {
       shown = show({ ...data(), can }, { onskip, onclose: vi.fn() });
-      await fireEvent.click(screen.getByRole('button', { name: /^More$/ }));
+      await fireEvent.click(screen.getByRole('button', { name: /^Actions/ }));
       await settled();
       expect(document.querySelector('#review-more-menu [data-more="skip"]')).toBeNull();
       shown.unmount();
     }
   });
 
-  it('every comment resolved (or none made): Submit review is Approve, one click; the other decisions beside it', async () => {
+  it('every comment resolved (or none made): Submit is Approve, one click; the other decisions beside it', async () => {
     const { onsubmit, unmount } = show(data({ chains: [chain('t1', 'src/a.rs', {}, true)] }));
-    expect(screen.queryByRole('button', { name: 'Submit review' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     expect(onsubmit).toHaveBeenCalledWith('approve', '');
     const more = screen.getByRole('button', { name: 'Other decisions' });
