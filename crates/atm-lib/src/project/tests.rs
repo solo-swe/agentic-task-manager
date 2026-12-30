@@ -277,6 +277,44 @@ fn a_projects_subscription_is_told_of_its_local_records_changes() {
     drop(subscription);
 }
 
+struct KeptSynced(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for KeptSynced {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn a_projects_subscription_should_keep_its_reviews_synced_until_it_is_dropped() {
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let kept = Arc::clone(&ended);
+    let mut store = atm_review::MockReviewStore::new();
+    store
+        .expect_keep_synced()
+        .times(1)
+        .return_once(move || Ok(Some(atm_db::Subscription::new(KeptSynced(kept)))));
+    let project = MemoryRuntime::of(tasks())
+        .with_reviews("p1", Arc::new(Mutex::new(store)))
+        .open("p1");
+    let subscription = project.subscribe(Arc::new(|| {})).unwrap();
+    assert!(!ended.load(std::sync::atomic::Ordering::SeqCst));
+    drop(subscription);
+    assert!(ended.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+#[test]
+fn reviews_that_cant_be_read_should_leave_the_project_watched_all_the_same() {
+    let mut store = atm_review::MockReviewStore::new();
+    store
+        .expect_keep_synced()
+        .returning(|| Err(atm_common::Error::failed("the reviews can't be read")));
+    let project = MemoryRuntime::of(tasks())
+        .with_reviews("p1", Arc::new(Mutex::new(store)))
+        .open("p1");
+    assert!(project.subscribe(Arc::new(|| {})).is_ok());
+}
+
 #[test]
 fn a_project_works_on_one_collection_at_a_time_and_a_copy_on_other_tasks_has_only_its_own() {
     use atm_common::Collection;

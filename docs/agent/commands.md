@@ -65,7 +65,8 @@ run:
 - `atm sync`: on a project on sidedb, sync its tasks and reviews with the remote now (before taking work another
   machine may have taken, and to get yours out once a task is done or before you stop). A command reads and writes the
   project's own copy and never waits for the remote: your writes go out with `atm sync`, or through `atm service`
-  while it runs. On the task files it says git carries them (`atm docs claims`)
+  while it shows the project, its tasks and its reviews alike. When one of the two syncs and the other fails, it says
+  which. On the task files it says git carries them (`atm docs claims`)
 - `atm vcs commit <id> --file F …`: commit the task's files (`atm docs rules`)
 - `atm code annotate <path>[:<first>-<last>] [--at REV] [--json]`: what is behind lines before you change them: the
   task that wrote each, every commit that changed it, the review rounds it went through and the comments on it (on an

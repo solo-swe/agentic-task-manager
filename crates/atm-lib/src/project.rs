@@ -410,14 +410,24 @@ impl Project {
         }
     }
 
-    /// Be told when its task data or its local record changes, until the [`Subscription`] is dropped.
+    /// Be told when its task data or its local record changes, until the [`Subscription`] is dropped; its reviews kept
+    /// synced meanwhile, as its tasks are, when they can be read (ATM-1441).
     ///
     /// # Errors
     /// When either can't be watched.
     pub fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         let tasks = self.store().subscribe(Arc::clone(&on_change))?;
         let local = self.parts.local.subscribe(on_change)?;
-        Ok(Subscription::merged(vec![tasks, local]))
+        let reviews = self
+            .parts
+            .reviews
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keep_synced()
+            .unwrap_or(None);
+        Ok(Subscription::merged(
+            [tasks, local].into_iter().chain(reviews),
+        ))
     }
 
     /// Change the working task `id` alone: read by itself, changed by `rule`, and the fields `rule` changed written

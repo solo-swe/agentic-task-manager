@@ -756,6 +756,22 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
         })
     }
 
+    fn keep_synced(&self) -> Result<Option<Subscription>> {
+        if self.db().is_none() {
+            return Ok(None);
+        }
+        let start = self.read(|snapshot| snapshot.cursor)?;
+        let syncer = feed::syncer(
+            &self.repo,
+            self.root.as_deref(),
+            self.database.as_str(),
+            start,
+            "atm-reviews-sync",
+            |_| {},
+        )?;
+        Ok(syncer.map(Subscription::new))
+    }
+
     fn set_data(&mut self, id: &ReviewId, data: ReviewData) -> Result<ReviewRevision> {
         self.edit_header(id, |record| {
             record.set_data(data);

@@ -35,6 +35,20 @@ fn an_empty_store_lists_and_finds_nothing() {
 }
 
 #[test]
+fn keeping_a_store_with_no_reviews_yet_synced_should_hold_nothing_and_make_no_database() {
+    let store = store();
+    assert!(store.keep_synced().unwrap().is_none());
+    assert!(store.db().is_none(), "no database was made");
+}
+
+#[test]
+fn keeping_reviews_with_no_remote_synced_should_hold_nothing() {
+    let mut store = store();
+    contract::a_new_review_is_kept_numbered_with_its_first_round(&mut store);
+    assert!(store.keep_synced().unwrap().is_none());
+}
+
+#[test]
 fn a_new_review_is_kept_numbered_with_its_first_round() {
     contract::a_new_review_is_kept_numbered_with_its_first_round(&mut store());
 }

@@ -470,6 +470,15 @@ pub trait ReviewStore {
         }
     }
 
+    /// What keeps it synced with its other replicas while its project is watched, as the project's tasks are kept,
+    /// until it is dropped: none for a store with nothing to sync, or no reviews yet.
+    ///
+    /// # Errors
+    /// The store can't be read.
+    fn keep_synced(&self) -> Result<Option<Subscription>> {
+        Ok(None)
+    }
+
     /// Its writes from now on are by `author`, for a store that records who wrote each change in its history. A store
     /// that doesn't keeps who did what in the reviews alone, and ignores it.
     fn write_as(&mut self, author: &Actor) {

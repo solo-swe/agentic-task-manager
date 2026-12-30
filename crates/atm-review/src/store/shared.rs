@@ -150,6 +150,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.sync(urgency)
             }
+            fn keep_synced(&self) -> Result<Option<Subscription>> {
+                let $this = self;
+                $get.keep_synced()
+            }
             fn write_as(&mut self, author: &Actor) {
                 let $this = self;
                 $get_mut.write_as(author);

@@ -219,6 +219,16 @@ fn comments_replies_and_resolutions_made_apart_are_all_kept_after_a_sync() {
 }
 
 #[test]
+fn keeping_a_clones_reviews_synced_should_hold_its_syncer_once_it_has_reviews() {
+    let dir = TestDir::new();
+    let (ada_root, _) = machines(dir.path());
+    let mut writer = store(&ada_root, &ada());
+    assert!(writer.keep_synced().unwrap().is_none(), "no reviews yet");
+    open_review(&mut writer, "Kept synced");
+    assert!(writer.keep_synced().unwrap().is_some());
+}
+
+#[test]
 fn a_store_opened_after_a_write_in_the_same_clone_reads_it_at_once() {
     let dir = TestDir::new();
     let (ada_root, _) = machines(dir.path());
