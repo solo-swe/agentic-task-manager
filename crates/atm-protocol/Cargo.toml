@@ -19,6 +19,9 @@ corridor = { workspace = true }
 # A request's or reply's body in the call's JSON as base64 rather than an array of numbers (approved by Hakan in CR-384,
 # ATM-1032). Already in the tree through Tauri
 base64.workspace = true
+# A reply's body gzipped when its call asks, so a large project's answer fits in one call (approved by Hakan, ATM-1411).
+# Already in the tree through ureq, png and Tauri's updater
+flate2.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

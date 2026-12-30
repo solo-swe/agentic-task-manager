@@ -5,8 +5,8 @@ use atm_common::home::is_platform_state_dir;
 use atm_common::{Environment, PathText, ProjectId, WorkspaceId};
 use atm_lib::{AtmRuntime, OnChange};
 use atm_protocol::{
-    Call, HttpBody, HttpHeader, HttpHeaders, HttpStatus, MAX_BODY, RemoteId, Reply, SOCKET,
-    Subscription,
+    ACCEPT_ENCODING, CONTENT_ENCODING, Call, GZIP, HttpBody, HttpHeader, HttpHeaders, HttpStatus,
+    MAX_BODY, MAX_UNZIPPED, RemoteId, Reply, SOCKET, Subscription,
 };
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -16,13 +16,14 @@ use corridor::RemoteError;
 
 use crate::{SESSION_HEADER, ServerFacts, serve_request};
 
-const FILLED_IN: [&str; 6] = [
+const FILLED_IN: [&str; 7] = [
     "host",
     "origin",
     SESSION_HEADER,
     "sec-fetch-site",
     "content-length",
     "transfer-encoding",
+    ACCEPT_ENCODING,
 ];
 
 pub(crate) fn socket_path(home: &Path) -> PathBuf {
@@ -96,8 +97,14 @@ impl CorridorLink {
     }
 
     pub(crate) async fn answer(&self, call: Call) -> Result<Reply, RemoteError> {
+        let Call::Http { headers, .. } = &call;
+        let gzip = headers.asks_gzip();
         let request = self.request(call)?;
-        reply(serve_request(State(Arc::clone(&self.served)), request).await).await
+        reply(
+            serve_request(State(Arc::clone(&self.served)), request).await,
+            gzip,
+        )
+        .await
     }
 
     pub(crate) fn watch(
@@ -171,19 +178,34 @@ fn error_kind(error: &atm_common::Error) -> &'static str {
     }
 }
 
-async fn reply(response: Response) -> Result<Reply, RemoteError> {
+/// The router's `response` as a reply: its body gzipped when the call asked (`gzip`) and the router left it uncoded,
+/// so a body up to `MAX_UNZIPPED` fits in a call; as it is otherwise, up to `MAX_BODY` (ATM-1411)
+async fn reply(response: Response, gzip: bool) -> Result<Reply, RemoteError> {
     let internal = |e: atm_protocol::ProtocolError| RemoteError::new("internal", e.to_string());
+    let too_large = || RemoteError::new("too_large", "the response is larger than a call carries");
     let status = HttpStatus::new(response.status().as_u16()).map_err(internal)?;
-    let headers = response
+    let mut headers: Vec<HttpHeader> = response
         .headers()
         .iter()
-        .filter_map(|(name, value)| HttpHeader::new(name.as_str(), value.to_str().ok()?).ok());
-    let headers = HttpHeaders::new(headers.collect()).map_err(internal)?;
-    let too_large = |_| RemoteError::new("too_large", "the response is larger than a call carries");
-    let bytes = axum::body::to_bytes(response.into_body(), MAX_BODY)
+        .filter_map(|(name, value)| HttpHeader::new(name.as_str(), value.to_str().ok()?).ok())
+        .collect();
+    let zip = gzip && !HttpHeaders::new(headers.clone()).is_ok_and(|h| h.says_coding());
+    let limit = if zip { MAX_UNZIPPED } else { MAX_BODY };
+    let bytes = axum::body::to_bytes(response.into_body(), limit)
         .await
-        .map_err(too_large)?;
-    let body = HttpBody::new(bytes.to_vec()).map_err(internal)?;
+        .map_err(|_| too_large())?;
+    let bytes = if zip {
+        headers.retain(|h| {
+            !h.name()
+                .eq_ignore_ascii_case(header::CONTENT_LENGTH.as_str())
+        });
+        headers.push(HttpHeader::new(CONTENT_ENCODING, GZIP).map_err(internal)?);
+        atm_protocol::gzip(&bytes).map_err(|_| too_large())?
+    } else {
+        bytes.to_vec()
+    };
+    let headers = HttpHeaders::new(headers).map_err(internal)?;
+    let body = HttpBody::new(bytes).map_err(|_| too_large())?;
     Ok(Reply::Http {
         status,
         headers,

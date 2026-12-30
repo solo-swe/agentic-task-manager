@@ -279,7 +279,7 @@ fn a_request_the_router_cant_be_given_is_a_bad_request() {
 #[test]
 fn a_response_too_large_is_refused_and_a_header_not_text_left_out() {
     let large = Response::new(Body::from(vec![b'x'; MAX_BODY + 1]));
-    let error = block_on(reply(large)).unwrap_err();
+    let error = block_on(reply(large, false)).unwrap_err();
     assert_eq!(error.code(), "too_large");
     let mut response = Response::new(Body::from(vec![b'x'; MAX_BODY]));
     *response.status_mut() = StatusCode::CREATED;
@@ -290,11 +290,78 @@ fn a_response_too_large_is_refused_and_a_header_not_text_left_out() {
         status,
         headers,
         body,
-    } = block_on(reply(response)).unwrap();
+    } = block_on(reply(response, false)).unwrap();
     assert_eq!(status.code(), 201);
     let names: Vec<_> = headers.as_slice().iter().map(HttpHeader::name).collect();
     assert_eq!(names, ["x-text"]);
     assert_eq!(body.as_bytes().len(), MAX_BODY, "at the limit, carried");
+}
+
+#[test]
+fn asked_for_gzip_a_reply_past_a_calls_limit_comes_gzipped_and_says_so() {
+    let tasks = br#"{"id":"T-1","name":"a task","status":"todo"},"#.repeat(MAX_BODY / 40 * 2);
+    assert!(tasks.len() > MAX_BODY);
+    let mut response = Response::new(Body::from(tasks.clone()));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_LENGTH, HeaderValue::from(tasks.len()));
+    let Reply::Http { headers, body, .. } = block_on(reply(response, true)).unwrap();
+    assert!(headers.says_gzip());
+    assert!(
+        !headers
+            .as_slice()
+            .iter()
+            .any(|h| h.name().eq_ignore_ascii_case("content-length")),
+        "the unzipped length isn't the body's"
+    );
+    assert!(body.as_bytes().len() < MAX_BODY);
+    assert_eq!(atm_protocol::gunzip(body.as_bytes()).unwrap(), tasks);
+}
+
+#[test]
+fn gzip_only_when_asked_and_never_over_a_coding_the_router_set() {
+    let plain = |gzip: bool, coded: bool| {
+        let mut response = Response::new(Body::from("{}"));
+        if coded {
+            response
+                .headers_mut()
+                .insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
+        }
+        let Reply::Http { headers, body, .. } = block_on(reply(response, gzip)).unwrap();
+        (headers.says_gzip(), body.into_bytes())
+    };
+    assert_eq!(plain(false, false), (false, b"{}".to_vec()));
+    assert_eq!(plain(true, true), (false, b"{}".to_vec()));
+    assert!(plain(true, false).0);
+}
+
+#[test]
+fn a_reply_that_even_gzipped_is_past_a_calls_limit_is_refused() {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let noise: Vec<u8> = (0..MAX_BODY + 1024)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect();
+    let error = block_on(reply(Response::new(Body::from(noise)), true)).unwrap_err();
+    assert_eq!(error.code(), "too_large");
+}
+
+#[test]
+fn the_calls_accept_encoding_isnt_the_routers() {
+    let link = link();
+    let request = link
+        .request(call(
+            HttpMethod::Get,
+            customization(),
+            &[("Accept-Encoding", "gzip")],
+            "",
+        ))
+        .unwrap();
+    assert!(request.headers().get(header::ACCEPT_ENCODING).is_none());
 }
 
 fn link_of(atm: &MemoryRuntime) -> CorridorLink {

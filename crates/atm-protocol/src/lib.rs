@@ -19,8 +19,11 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use corridor::{Endpoint, Protocol};
 use serde::{Deserialize, Serialize};
 
+mod gzip;
 #[cfg(test)]
 mod tests;
+
+pub use gzip::{ACCEPT_ENCODING, CONTENT_ENCODING, GZIP, MAX_UNZIPPED, gunzip, gzip};
 
 /// Where `atm service` listens for corridor's bridge on a Linux or macOS server: a fixed path under the SSH user's
 /// home, as corridor names it before it knows the server's platform, in a folder of its own outside atm's state folder
@@ -196,6 +199,8 @@ pub enum ProtocolError {
     BodyTooLarge(usize),
     #[error("the body isn't base64")]
     BodyEncoding,
+    #[error("the body isn't gzip, or unzips past {MAX_UNZIPPED} bytes")]
+    Gzip,
     #[error("{0} isn't an HTTP status (100 to 599)")]
     Status(u16),
     #[error(

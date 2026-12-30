@@ -120,8 +120,11 @@ fn a_request_is_carried_by_a_call_with_each_method_atm_answers() {
             Call::Http {
                 method,
                 path: RequestPath::new("api/v1/x?a=1").unwrap(),
-                headers: HttpHeaders::new(vec![HttpHeader::new("If-None-Match", "\"t\"").unwrap()])
-                    .unwrap(),
+                headers: HttpHeaders::new(vec![
+                    HttpHeader::new("If-None-Match", "\"t\"").unwrap(),
+                    HttpHeader::new("accept-encoding", "gzip").unwrap(),
+                ])
+                .unwrap(),
                 body: HttpBody::new(b"{}".to_vec()).unwrap(),
             }
         );
@@ -167,13 +170,63 @@ fn a_reply_is_what_a_browser_gets() {
         body: HttpBody::new(Vec::new()).unwrap(),
     };
     assert_eq!(
-        RemoteReply::from(reply),
+        RemoteReply::try_from(reply).unwrap(),
         RemoteReply {
             status: 304,
             headers: vec![("etag".into(), "\"t\"".into())],
             body: Vec::new(),
         }
     );
+}
+
+#[test]
+fn a_call_asks_for_gzip_once_whatever_the_page_asked() {
+    let Call::Http { headers, .. } = request("GET", "api", &[("Accept-Encoding", "br")], b"")
+        .call()
+        .unwrap();
+    let asked: Vec<_> = headers
+        .as_slice()
+        .iter()
+        .filter(|h| h.name().eq_ignore_ascii_case("accept-encoding"))
+        .map(HttpHeader::value)
+        .collect();
+    assert_eq!(asked, ["gzip"]);
+}
+
+#[test]
+fn a_gzipped_reply_is_unzipped_as_a_browser_does_its_coding_dropped() {
+    let tasks = br#"{"tasks":[{"id":"T-1"}]}"#.to_vec();
+    let reply = Reply::Http {
+        status: HttpStatus::new(200).unwrap(),
+        headers: HttpHeaders::new(vec![
+            HttpHeader::new("etag", "\"t\"").unwrap(),
+            HttpHeader::new("Content-Encoding", "gzip").unwrap(),
+        ])
+        .unwrap(),
+        body: HttpBody::new(atm_protocol::gzip(&tasks).unwrap()).unwrap(),
+    };
+    assert_eq!(
+        RemoteReply::try_from(reply).unwrap(),
+        RemoteReply {
+            status: 200,
+            headers: vec![("etag".into(), "\"t\"".into())],
+            body: tasks,
+        }
+    );
+}
+
+#[test]
+fn a_reply_that_says_gzip_and_isnt_fails() {
+    let reply = Reply::Http {
+        status: HttpStatus::new(200).unwrap(),
+        headers: HttpHeaders::new(vec![HttpHeader::new("content-encoding", "gzip").unwrap()])
+            .unwrap(),
+        body: HttpBody::new(b"not gzip".to_vec()).unwrap(),
+    };
+    assert!(matches!(
+        RemoteReply::try_from(reply),
+        Err(Error::Failed { .. })
+    ));
 }
 
 fn told() -> (

@@ -239,7 +239,7 @@ impl<'a> Machines<'a> {
         let machine = self.get(id)?;
         let link = self.runtime.links().link(&machine)?;
         match link.request(call).await {
-            Ok(reply) => Ok(reply.into()),
+            Ok(reply) => RemoteReply::try_from(reply),
             Err(lost @ (::corridor::Error::LinkLost | ::corridor::Error::Canceled)) => {
                 let now = after_loss(link.states(), LOSS_TOLD_WITHIN).await;
                 Err(call_failure_in(machine.name(), &lost, &now))
@@ -353,7 +353,13 @@ impl<'a> Machines<'a> {
                 links.forget(machine.id());
                 return Err(call_failure(machine.name(), &e));
             }
-            Ok(reply) => RemoteReply::from(reply),
+            Ok(reply) => match RemoteReply::try_from(reply) {
+                Ok(reply) => reply,
+                Err(e) => {
+                    links.forget(machine.id());
+                    return Err(e);
+                }
+            },
         };
         let Some(version) = atm_version(&reply) else {
             links.forget(machine.id());

@@ -8,8 +8,8 @@ use atm_common::{
 };
 use atm_db::subscription::{OnChange, Subscription};
 use atm_protocol::{
-    Call, Event, HttpBody, HttpHeader, HttpHeaders, HttpMethod, ProtocolError, RemoteId, Reply,
-    RequestPath,
+    ACCEPT_ENCODING, CONTENT_ENCODING, Call, Event, GZIP, HttpBody, HttpHeader, HttpHeaders,
+    HttpMethod, ProtocolError, RemoteId, Reply, RequestPath, gunzip,
 };
 use corridor::{Fix, Update, Versions};
 use tokio::sync::watch;
@@ -482,12 +482,14 @@ impl RemoteRequest {
                 )));
             }
         };
-        let headers = self
+        let mut headers = self
             .headers
             .into_iter()
+            .filter(|(name, _)| !name.eq_ignore_ascii_case(ACCEPT_ENCODING))
             .map(|(name, value)| HttpHeader::new(name, value))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| refusal(&e))?;
+        headers.push(HttpHeader::new(ACCEPT_ENCODING, GZIP).map_err(|e| refusal(&e))?);
         Ok(Call::Http {
             method,
             path: RequestPath::new(self.path).map_err(|e| refusal(&e))?,
@@ -507,7 +509,7 @@ fn refusal(error: &ProtocolError) -> Error {
 }
 
 /// What `atm service` on the machine answered: a browser's response, a refusal's status too, as the page's `fetch`
-/// would get it.
+/// would get it, a gzipped body unzipped as a browser does.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct RemoteReply {
     pub status: u16,
@@ -515,18 +517,34 @@ pub struct RemoteReply {
     pub body: Vec<u8>,
 }
 
-impl From<Reply> for RemoteReply {
-    fn from(reply: Reply) -> Self {
+impl TryFrom<Reply> for RemoteReply {
+    type Error = Error;
+
+    /// # Errors
+    /// `Failed` for a body that says it is gzip and isn't, or unzips past `MAX_UNZIPPED`.
+    fn try_from(reply: Reply) -> Result<Self> {
         let Reply::Http {
             status,
             headers,
             body,
         } = reply;
-        Self {
+        let zipped = headers.says_gzip();
+        let body = if zipped {
+            gunzip(body.as_bytes())
+                .map_err(|e| Error::failed(format!("the machine's answer: {e}")))?
+        } else {
+            body.into_bytes()
+        };
+        let headers = Vec::from(headers)
+            .into_iter()
+            .map(<(String, String)>::from)
+            .filter(|(name, _)| !(zipped && name.eq_ignore_ascii_case(CONTENT_ENCODING)))
+            .collect();
+        Ok(Self {
             status: status.code(),
-            headers: Vec::from(headers).into_iter().map(Into::into).collect(),
-            body: body.into_bytes(),
-        }
+            headers,
+            body,
+        })
     }
 }
 

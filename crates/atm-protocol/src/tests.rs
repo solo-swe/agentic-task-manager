@@ -391,4 +391,63 @@ fn errors_say_what_is_wrong() {
         ProtocolError::Id("a b".into()).to_string(),
         "\"a b\" isn't a workspace or project ID: 1 to 128 letters, digits, `-`, `_` or `.`"
     );
+    assert_eq!(
+        ProtocolError::Gzip.to_string(),
+        "the body isn't gzip, or unzips past 67108864 bytes"
+    );
+}
+
+fn headers(pairs: &[(&str, &str)]) -> HttpHeaders {
+    HttpHeaders::new(pairs.iter().map(|(n, v)| header(n, v)).collect()).unwrap()
+}
+
+#[test]
+fn a_call_asks_for_gzip_by_its_accept_encoding() {
+    for (asked, gzip) in [
+        (vec![], false),
+        (vec![("Accept-Encoding", "gzip")], true),
+        (vec![("accept-encoding", "br, GZIP;q=0.5")], true),
+        (vec![("accept-encoding", "br, deflate")], false),
+        (vec![("accept-encoding", "gzipped")], false),
+        (vec![("x-accept-encoding", "gzip")], false),
+    ] {
+        assert_eq!(headers(&asked).asks_gzip(), gzip, "{asked:?}");
+    }
+}
+
+#[test]
+fn a_reply_says_its_coding_by_its_content_encoding() {
+    assert!(headers(&[("Content-Encoding", " gzip ")]).says_gzip());
+    assert!(!headers(&[("content-encoding", "br")]).says_gzip());
+    assert!(headers(&[("content-encoding", "br")]).says_coding());
+    assert!(!headers(&[("etag", "\"t\"")]).says_coding());
+}
+
+#[test]
+fn gzip_round_trips_and_shrinks_repetitive_json() {
+    let tasks = br#"{"id":"T-1","status":"todo"},"#.repeat(10_000);
+    let zipped = gzip(&tasks).unwrap();
+    assert!(
+        zipped.len() * 10 < tasks.len(),
+        "{} of {}",
+        zipped.len(),
+        tasks.len()
+    );
+    assert_eq!(gunzip(&zipped).unwrap(), tasks);
+    assert_eq!(gunzip(&gzip(b"").unwrap()).unwrap(), b"");
+}
+
+#[test]
+fn gunzip_refuses_what_isnt_gzip_and_what_unzips_past_its_limit() {
+    assert_eq!(gunzip(b"not gzip"), Err(ProtocolError::Gzip));
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    let zeros = vec![0; 1024 * 1024];
+    for _ in 0..=MAX_UNZIPPED / zeros.len() {
+        std::io::Write::write_all(&mut encoder, &zeros).unwrap();
+    }
+    let bomb = encoder.finish().unwrap();
+    assert!(bomb.len() < MAX_BODY);
+    assert_eq!(gunzip(&bomb), Err(ProtocolError::Gzip));
+    let exactly = gzip(&vec![0; MAX_UNZIPPED]).unwrap();
+    assert_eq!(gunzip(&exactly).unwrap().len(), MAX_UNZIPPED);
 }
