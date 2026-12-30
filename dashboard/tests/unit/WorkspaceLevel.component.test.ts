@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceMember } from '../../src/lib/api/workspace-changes';
 import { defaultCustomization, withFeature } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
+import { machineLinks } from '../../src/lib/machines/links.svelte';
 import WorkspaceLevel from '../../src/lib/shell/zoom/WorkspaceLevel.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import { summary } from './summary.helpers';
@@ -97,6 +98,37 @@ describe('WorkspaceLevel (ATM-1394)', () => {
       dashboard.projects = [project('a', 'Alpha'), project('b', 'Beta')] as unknown as typeof dashboard.projects;
       await new Promise((r) => setTimeout(r));
       expect(navigate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('projects on a machine that isn’t connected (found trying it, ATM-1411)', () => {
+    const remote = (id: string) => ({
+      ...project(`${id}@box`, id),
+      home: { machine: 'box', machineName: 'work-box', workspace: 'default', project: id },
+    });
+    afterEach(() => {
+      machineLinks.states = {};
+    });
+
+    it('not the first run: the workspace has projects, and the page says whose aren’t shown and why', () => {
+      dashboard.projects = [remote('x'), remote('y'), remote('z')] as unknown as typeof dashboard.projects;
+      machineLinks.states = { box: { state: { kind: 'connecting' }, words: null, toldAt: 0 } };
+      const { container } = render(WorkspaceLevel, { workspace: 'default' });
+      expect(container.querySelector('#workspace-level-first')).toBeNull();
+      expect(container.querySelector('[data-absent="box"]')).toHaveTextContent(
+        'work-box’s 3 projects aren’t shown: connecting',
+      );
+      expect(container.querySelectorAll('#workspace-level-grid .project-card')).toHaveLength(0);
+    });
+
+    it('once the machine connects, its projects’ cards, the line gone', async () => {
+      dashboard.projects = [project('a', 'Alpha'), remote('x')] as unknown as typeof dashboard.projects;
+      machineLinks.states = { box: { state: { kind: 'offline' }, words: null, toldAt: 0 } };
+      const { container } = render(WorkspaceLevel, { workspace: 'default' });
+      expect(container.querySelectorAll('#workspace-level-grid .project-card')).toHaveLength(1);
+      machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
+      await waitFor(() => expect(container.querySelectorAll('#workspace-level-grid .project-card')).toHaveLength(2));
+      expect(container.querySelector('[data-absent]')).toBeNull();
     });
   });
 

@@ -4,6 +4,7 @@
   import { navigate } from '../../navigation';
   import ProjectCard from '../../overview/ProjectCard.svelte';
   import { orderProjects } from '../../projects';
+  import { absentLine, type AbsentMachine } from '../../remote-projects';
   import { dashboard } from '../../state.svelte';
   import { tabActions, wantsNewTab } from '../../tab-actions';
   import Icon from '../../ui/Icon.svelte';
@@ -18,6 +19,16 @@
   const projects = $derived(orderProjects(dashboard.present));
   const allProjects = $derived(placeAddress({ level: 'project', workspace, scope: { kind: 'all' } }));
   let editing = $state<'edit' | 'add' | null>(null);
+
+  const noProjects = $derived(dashboard.projectsLoaded && !dashboard.projects.length);
+
+  let absentBefore: AbsentMachine[] = [];
+  $effect(() => {
+    const now = dashboard.absent;
+    const before = absentBefore;
+    absentBefore = now;
+    untrack(() => void dashboard.loader.machinesChanged(before));
+  });
 
   let none = untrack(() => dashboard.projectsLoaded && !projects.length);
   $effect(() => {
@@ -55,7 +66,7 @@
   </header>
   {#if editing && entry}
     {#key entry.id}<WorkspaceEditor workspace={entry} adding={editing === 'add'} />{/key}
-  {:else if dashboard.projectsLoaded && !projects.length}
+  {:else if noProjects}
     <div class="workspace-level-first" id="workspace-level-first">
       <h3>Add your first project</h3>
       <p>A project is a folder atm keeps tasks for: your agents work through them, and you see them here.</p>
@@ -64,6 +75,9 @@
       >
     </div>
   {:else}
+    {#each dashboard.absent as absent (absent.machine)}
+      <p class="workspace-level-absent" data-absent={absent.machine}>{absentLine(absent)}</p>
+    {/each}
     <div class="workspace-level-grid" id="workspace-level-grid">
       <a
         class="workspace-level-card"
@@ -93,6 +107,11 @@
     align-items: center;
     display: flex;
     gap: var(--space-4);
+  }
+  .workspace-level-absent {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    margin: 0;
   }
   .workspace-level-name {
     font-size: var(--text-lg);
