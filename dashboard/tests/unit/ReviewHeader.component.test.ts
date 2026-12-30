@@ -94,6 +94,15 @@ describe('ReviewHeader: the title row', () => {
     expect(document.querySelector('#host[data-hosted]')).not.toBeNull();
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
   });
+
+  it('with no place given and no way back, as in the zoom shell, is drawn in its page with no back link, Approve in it (ATM-1450)', async () => {
+    const { container, onsubmit } = show();
+    const row = container.querySelector('.review-title-row') as HTMLElement;
+    expect(within(row).getByRole('heading', { level: 1 })).toHaveTextContent('CR-7');
+    expect(container.querySelector('.review-back')).toBeNull();
+    await fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    expect(onsubmit).toHaveBeenCalledWith('approve', '');
+  });
 });
 
 describe('ReviewHeader: the decisions', () => {

@@ -410,7 +410,7 @@
           {page}
           onwant={(files) => want(page, files)}
           appTab={tab}
-          titleHost={inTitleBar}
+          titleHost={dashboard.zoomShell ? undefined : inTitleBar}
           project={shortName}
           file={at.file}
           comment={at.comment}
@@ -421,9 +421,9 @@
           taskHref={taskPage}
           tasks={taskLinks}
           annotations={lineLinks}
-          backHref={inApp ? undefined : (cameFrom ?? homeAddress)}
+          backHref={inApp || dashboard.zoomShell ? undefined : (cameFrom ?? homeAddress)}
           backLabel={placeName(cameFrom ?? homeAddress)}
-          onback={inApp ? undefined : () => (cameFrom ? goBack() : go(homeAddress, true))}
+          onback={inApp || dashboard.zoomShell ? undefined : () => (cameFrom ? goBack() : go(homeAddress, true))}
           {busy}
           {problem}
           updates={held

@@ -254,6 +254,46 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(crumbs(page)).toHaveText(['atm', 'Documents', 'The design']);
   });
 
+  test('a review’s head in its page (ATM-1450): not in the title bar, no way back of its own, approved from there', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    const pageOf = (status: string) => ({
+      review: {
+        id: 'r2',
+        reference: 'CR-2',
+        number: 2,
+        title: 'Trim the names',
+        status,
+        tasks: ['T-004'],
+        author: 'claude:a',
+        reviewers: [],
+        created: '2026-11-17T10:00:00Z',
+        updated: '2026-11-17T10:00:00Z',
+      },
+      summary: '',
+      branch: null,
+      rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+      chains: [],
+      view: { round: 1, against: null, files: [] },
+      needs_you: true,
+      you: 'Ana',
+    });
+    tasksServer.setReview('CR-2', pageOf('waiting'));
+    await page.goto(`/projects/${id}/reviews/CR-2`);
+    const head = page.locator('#review-page .review-top .review-title-row');
+    await expect(head.locator('.review-ref')).toHaveText('CR-2');
+    await expect(page.locator('#app-titlebar .review-title-row')).toHaveCount(0);
+    await expect(page.locator('#review-page .review-back')).toHaveCount(0);
+    tasksServer.setReview('CR-2', pageOf('approved'));
+    const made = tasksServer.reviewChanges.length;
+    await head.locator('#review-approve').click();
+    await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);
+    await expect(page.locator('#review-turn')).toHaveAttribute('data-status', 'approved');
+  });
+
   test('search, Filters and the counts only where they apply (ATM-1443): each in its screen’s own bar, a task view’s counts in the status bar', async ({
     page,
     tasksServer,
