@@ -4,6 +4,7 @@
   import CompMd from '../documents/CompMd.svelte';
   import type { DocumentRef } from '../documents';
   import Dialog from '../ui/Dialog.svelte';
+  import { shrinkTransform } from '../ui/shrink';
   import type { FileTotals, RoundNote } from './page';
   import RoundNoteCard from './RoundNoteCard.svelte';
 
@@ -32,9 +33,42 @@
   const review = $derived(page.review);
   const title = $derived(review.number ? `${review.reference} ${review.title}` : review.title);
   const roundNoteShown = $derived(shownNote && shownNote.note !== page.summary.trimEnd() ? shownNote : null);
+
+  const SHRINK_MS = 240;
+  let shrinking = false;
+
+  function shrinkIntoPill() {
+    if (shrinking) return;
+    const panel = document.getElementById('review-about-panel');
+    const pill = document.getElementById('review-about-open');
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!panel?.animate || !pill || still) return onclose();
+    shrinking = true;
+    const timing: KeyframeAnimationOptions = {
+      duration: SHRINK_MS,
+      easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+      fill: 'forwards',
+    };
+    const dim = document
+      .getElementById('review-about-overlay')
+      ?.animate([{}, { backgroundColor: 'transparent' }], timing);
+    const shrink = panel.animate(
+      [{}, { transform: shrinkTransform(panel.getBoundingClientRect(), pill.getBoundingClientRect()), opacity: 0.3 }],
+      timing,
+    );
+    const done = () => {
+      shrinking = false;
+      onclose();
+      requestAnimationFrame(() => {
+        shrink.cancel();
+        dim?.cancel();
+      });
+    };
+    shrink.finished.then(done, done);
+  }
 </script>
 
-<Dialog id="review-about" {title} {open} {onclose}>
+<Dialog id="review-about" {title} {open} onclose={shrinkIntoPill}>
   <div class="review-about-text" id="review-about-text">
     {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
         No description.

@@ -323,10 +323,11 @@ describe('ReviewPage: the top bar', () => {
 describe('ReviewPage: its About (ATM-1456)', () => {
   const popup = (container: HTMLElement) => container.querySelector('#review-about-overlay') as HTMLElement;
 
-  it('the ABOUT pill by the title should open its description and facts; the threads hold only the comments', async () => {
+  it('the MORE pill by the title should open its description and facts; the threads hold only the comments', async () => {
     const { container } = show(data({ chains: [chain('t1', 'src/a.rs'), chain('t2', null, {}, true)] }));
     expect(popup(container)).not.toHaveClass('open');
     const pill = container.querySelector('.review-title-row #review-about-open') as HTMLButtonElement;
+    expect(pill).toHaveTextContent('More');
     expect(pill.previousElementSibling).toHaveClass('review-title');
     expect(pill.nextElementSibling).toHaveClass('review-states');
     await fireEvent.click(pill);
@@ -1081,7 +1082,7 @@ describe('ReviewPage: submit', () => {
   const decision = (which: string) =>
     document.querySelector(`section.review-submit [data-decision="${which}"]`) as HTMLButtonElement;
   const more = async (which: 'close' | 'skip') => {
-    await fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^More$/ }));
     await settled();
     await fireEvent.click(document.querySelector(`#review-more-menu [data-more="${which}"]`) as HTMLElement);
     await vi.waitFor(() => expect(document.querySelector('section.review-submit')).not.toBeNull());
@@ -1154,7 +1155,7 @@ describe('ReviewPage: submit', () => {
     const can = { ...REVIEWER, approve: no(OPEN_WHY), request_changes: no('not now'), close: no('not yours') };
     const live = { ...open({ can }), review: { ...open().review, status: 'live' as const } };
     const { unmount } = show(live, { onclose: vi.fn() });
-    expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More$/ })).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
     expect(screen.queryByRole('button', { name: /^(Request changes|Close review)$/ })).toBeNull();
     expect(form().getByRole('button', { name: 'Comment' })).toBeTruthy();
@@ -1320,7 +1321,7 @@ describe('ReviewPage: submit', () => {
 
     it('someone else, or a decided review: no Close, and no option', async () => {
       const { unmount } = show(open({ can: { ...SOMEONE_ELSE, approve: no(OPEN_WHY) } }), { onclose: vi.fn() });
-      expect(screen.queryByRole('button', { name: /^More/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^More$/ })).toBeNull();
       await fireEvent.click(screen.getByRole('button', { name: 'Submit review' }));
       expect(screen.queryByRole('button', { name: 'Close review' })).toBeNull();
       expect(screen.queryByLabelText(/also reject/)).toBeNull();
@@ -1402,7 +1403,7 @@ describe('ReviewPage: submit', () => {
   it('Skip tasks for a review of several; none where atm allows none or the host offers none', async () => {
     const several = { ...data(), review: { ...data().review, tasks: ['ATM-1', 'ATM-2'] }, can: SKIPPABLE };
     let shown = show(several, { onskip: vi.fn() });
-    await fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^More$/ }));
     await settled();
     expect(document.querySelector('#review-more-menu [data-more="skip"]')).toHaveTextContent(/^Skip tasks/);
     shown.unmount();
@@ -1411,7 +1412,7 @@ describe('ReviewPage: submit', () => {
       [SKIPPABLE, undefined],
     ] as const) {
       shown = show({ ...data(), can }, { onskip, onclose: vi.fn() });
-      await fireEvent.click(screen.getByRole('button', { name: /^More/ }));
+      await fireEvent.click(screen.getByRole('button', { name: /^More$/ }));
       await settled();
       expect(document.querySelector('#review-more-menu [data-more="skip"]')).toBeNull();
       shown.unmount();

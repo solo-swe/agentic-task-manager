@@ -905,6 +905,49 @@ test.describe('a review’s page', () => {
     },
   );
 
+  test.describe('with motion', () => {
+    test.use({ reducedMotion: 'no-preference' });
+
+    test('About closed shrinks into the MORE pill, then is gone; opened again, it is whole (CR-654)', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openReviews(page, tasksServer, 'CR-2');
+      const pill = page.locator('#review-about-open');
+      await expect(pill).toHaveText('More');
+      const about = page.locator('#review-about-panel');
+      await pill.click();
+      await expect(about).toBeVisible();
+      const whole = (await about.boundingBox())!;
+      await page.keyboard.press('Escape');
+      const target = (await pill.boundingBox())!;
+      await expect
+        .poll(() =>
+          about.evaluate((el) => {
+            const a = el.getAnimations()[0];
+            if (!a) return null;
+            a.pause();
+            a.currentTime = Number(a.effect!.getTiming().duration);
+            const r = el.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width };
+          }),
+        )
+        .toMatchObject({ width: expect.any(Number) });
+      const end = await about.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width };
+      });
+      expect(Math.abs(end.x - (target.x + target.width / 2))).toBeLessThan(2);
+      expect(Math.abs(end.y - (target.y + target.height / 2))).toBeLessThan(2);
+      expect(end.width).toBeLessThan(whole.width / 4);
+      await about.evaluate((el) => el.getAnimations()[0]?.play());
+      await expect(about).toBeHidden();
+      await pill.click();
+      await expect(about).toBeVisible();
+      expect(Math.abs((await about.boundingBox())!.width - whole.width)).toBeLessThan(2);
+    });
+  });
+
   test('About opens by itself the first time a review opens, not the next (ATM-1456)', async ({
     page,
     tasksServer,
@@ -4002,7 +4045,7 @@ test.describe('the diff viewer on a review’s page', () => {
     tasksServer.setReview('CR-2', reviewPage({ review: header(2, 'closed') }));
     await page.reload();
     await expect(page.locator('#review-turn')).toHaveText('Closed');
-    await expect(page.getByRole('button', { name: /Submit review|Other decisions|^More/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Submit review|Other decisions|^More$/ })).toHaveCount(0);
     await expect(page.locator('#review-reopen')).toBeVisible();
   });
 

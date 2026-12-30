@@ -197,7 +197,12 @@
     </PageTitle>
     {#if onabout}
       <!-- Its description, the round's note and the facts, in a popup (Hakan, ATM-1456): the title whole there too -->
-      <button class="review-about-open" id="review-about-open" title="About this review" onclick={onabout}>About</button
+      <button
+        class="review-about-open"
+        id="review-about-open"
+        title="More about this review"
+        aria-label="More about this review"
+        onclick={onabout}>More</button
       >
     {/if}
     <!-- Where the review stands (ATM-1264): one icon, the most pressing state's; pointed at or focused, each state
@@ -641,7 +646,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The ABOUT pill (ATM-1456): small caps, beside the title, before where the review stands */
+  /* The MORE pill (ATM-1456): small caps, beside the title, before where the review stands */
   .review-about-open {
     flex: none;
     padding: var(--space-1) var(--space-4);
