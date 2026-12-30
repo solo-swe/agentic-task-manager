@@ -23,8 +23,6 @@ export interface TabActions {
    * row's Open in New Tab (ATM-1118) */
   duplicate(address: string): void;
   select(id: string): void;
-  /** Tab `n` of those shown (⌘1 to ⌘8), the last for 9 (⌘9), shown; nothing past the end */
-  selectNumber(n: number): void;
   /** Close tab `id`, the active one by default; the active one a project's row, which stays, its number blinks
    * instead (§3.4) */
   close(id?: string): void;
@@ -79,7 +77,6 @@ export function tabActions(tabs: AppTabs = appTabs, win: TabWindow = window_): T
     },
     duplicate: (address) => go(leaving(() => tabs.open(address))),
     select,
-    selectNumber: (n) => go(leaving(() => tabs.selectNumber(n)) ?? undefined),
     close: (id) => {
       const current = tabs.current;
       if (id === undefined && current && isRow(current)) return blinkEntry(current.id);

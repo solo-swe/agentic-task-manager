@@ -135,10 +135,10 @@
 
   function selectNumbered(e: KeyboardEvent) {
     if (!inApp) return selectNumberedTab(e);
+    if (dashboard.zoomShell) return;
     const n = numberPressed(e, keymap.value, 'sidebar_entries');
     if (n === null) return;
     e.preventDefault();
-    if (dashboard.zoomShell) return tabs.selectNumber(n);
     const sections = shownSections(appTabs.shown, dashboard.sidebarTabLayouts, (t) => tabProject(t.address));
     const entry = numberedEntry(sections, n);
     if (entry) tabs.select(entry.id);

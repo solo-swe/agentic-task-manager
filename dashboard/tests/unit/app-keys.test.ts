@@ -230,9 +230,8 @@ describe('the app’s part of the list', () => {
     ]);
   });
 
-  it('under the zoom shell, the numbers should be the tabs’, with no held numbers to show (ATM-1453)', () => {
+  it('under the zoom shell, no numbers of the sidebar’s nor the tabs’: they are the project switcher’s (CR-651)', () => {
     expect(ownKeys(MAC, true, true).map((r) => [r.keys.join(' '), r.does])).toEqual([
-      ['⌘1 to ⌘8 ⌘9', 'The tabs in order; the last one'],
       ['⌥⌘1 to ⌥⌘9', 'The project’s tabs in their order'],
       ['Hold ⌥⌘', 'The tab bar’s numbers'],
     ]);

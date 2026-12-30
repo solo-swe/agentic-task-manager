@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { appTabs } from '../../app-tabs.svelte';
   import { dashboard } from '../../state.svelte';
   import { pageQueue, queueWalk } from './queue.svelte';
+
+  $effect(() => queueWalk.follow(appTabs.active));
 
   const stop = $derived(queueWalk.stop);
   const total = $derived(

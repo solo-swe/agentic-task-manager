@@ -231,6 +231,29 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#project-switcher')).toBeVisible();
   });
 
+  test('queue mode ends with its tab: Close Tab mid-walk shows the tab left of it, out of the walk (CR-651)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const data = loadFixture('v4');
+    data.tasks = data.tasks.map((t) => (t.id === 'T-005' ? { ...t, waiting_on: 'user' } : t));
+    tasksServer.use(data);
+    tasksServer.withAtmSummary();
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/list`);
+    await expect.poll(() => tasksServer.menuState?.zoom_shell).toBe(true);
+    await tasksServer.chooseMenu({ kind: 'new_tab' });
+    await expect.poll(() => pathOf(page)).toBe('/workspaces');
+    const start = page.locator('#app-subtitlebar-end #queue-start');
+    await start.click();
+    await expect(page.locator('#queue-bar')).toBeVisible();
+    await tasksServer.chooseMenu({ kind: 'close_tab' });
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/list`);
+    await expect(page.locator('#queue-bar')).toHaveCount(0);
+    await expect(start).toBeVisible();
+  });
+
   test('a task’s and a review’s page: the item’s crumb, the view’s the way back (the only project’s, so no crumb of its own)', async ({
     page,
     tasksServer,
@@ -552,7 +575,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#app-titlebar #app-titlebar-page')).toHaveCount(0);
   });
 
-  test('tabs by keys and menus (ATM-1453): New Tab on Workspaces, Close Tab, Reopen Closed Tab with its history, Ctrl and a number', async ({
+  test('tabs by keys and menus (ATM-1453): New Tab on Workspaces, Close Tab, Reopen Closed Tab with its history; no tab by Ctrl and a number (CR-651)', async ({
     page,
     tasksServer,
   }) => {
@@ -576,10 +599,12 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await page.locator('#app-back').click();
     await expect.poll(() => pathOf(page)).toBe('/workspaces');
 
+    const shown = page.locator('#tab-strip [role="tab"][aria-selected="true"]');
+    await expect(shown).toHaveAccessibleName('Workspaces');
     await page.keyboard.press('Control+1');
-    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/kanban`);
     await page.keyboard.press('Control+9');
-    await expect.poll(() => pathOf(page)).toBe('/workspaces');
+    await expect(shown).toHaveAccessibleName('Workspaces');
+    expect(pathOf(page)).toBe('/workspaces');
   });
 
   test('with the switch off: the sidebar and the tabs as before, no crumbs', async ({ page, tasksServer }) => {

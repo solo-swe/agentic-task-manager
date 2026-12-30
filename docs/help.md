@@ -137,7 +137,7 @@ And:
 and Linux Ctrl takes ⌘'s place and Ctrl+Shift ⌥⌘'s, and the menus show each key as it is there. In a browser the
 browser keeps ⌘1 to ⌘9, ⌘W and the other tab keys; the page has its tabs' keys, **q** and **?**. These are the
 defaults: **Settings ▸ Keys** changes any of them, takes one away or resets it, and **?** lists the keys you set. Under the
-zoom shell ⌘1 to ⌘9 are its tabs', and ⌘T, New Tab, opens Workspaces in a tab of its own.
+zoom shell ⌘T, New Tab, opens Workspaces in a tab of its own, and the numbers are the project switcher's.
 
 | Keys | Does |
 |---|---|

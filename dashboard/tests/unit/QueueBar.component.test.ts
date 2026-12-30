@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appTabs } from '../../src/lib/app-tabs.svelte';
 import { DEFAULT_CHOICE } from '../../src/lib/needs-you-choice';
 import QueueBar from '../../src/lib/shell/zoom/QueueBar.svelte';
 import QueueStart from '../../src/lib/shell/zoom/QueueStart.svelte';
@@ -93,6 +94,32 @@ describe('queue mode (ATM-1418)', () => {
     expect(navigate).toHaveBeenLastCalledWith('/projects/a/kanban');
     expect(bar.querySelector('#queue-bar')).toBeNull();
     expect(start.querySelector('#queue-start')).not.toBeNull();
+  });
+
+  it('its tab closed or another shown, the walk ends where the window is, going nowhere (CR-651)', async () => {
+    appTabs.active = 'x1';
+    const { start, bar } = both();
+    await fireEvent.click(start.querySelector('#queue-start')!);
+    expect(queueWalk.tab).toBe('x1');
+    navigate.mockClear();
+    appTabs.active = 'x2';
+    await tick();
+    expect(queueWalk.mode).toBe('pages');
+    expect(navigate).not.toHaveBeenCalled();
+    expect(bar.querySelector('#queue-bar')).toBeNull();
+    expect(start.querySelector('#queue-start')).not.toBeNull();
+    appTabs.active = '';
+  });
+
+  it('its own tab still shown, the walk goes on', async () => {
+    appTabs.active = 'x1';
+    const { start, bar } = both();
+    await fireEvent.click(start.querySelector('#queue-start')!);
+    await fireEvent.click(bar.querySelector('#queue-done')!);
+    await tick();
+    expect(queueWalk.mode).toBe('queue');
+    expect(bar.querySelector('#queue-bar')).toHaveTextContent('2 of 3');
+    appTabs.active = '';
   });
 
   it('nothing waiting: no button', () => {
