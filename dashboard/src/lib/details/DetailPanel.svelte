@@ -51,13 +51,31 @@
     if (e.key !== 'Escape' || e.defaultPrevented || !dashboard.detailOpen) return;
     dashboard.closeDetail();
   }
+
+  let panel: HTMLElement;
+  let opener: HTMLElement | null = null;
+  $effect(() => {
+    if (dashboard.detailOpen) {
+      untrack(() => {
+        const active = document.activeElement;
+        if (!(active instanceof HTMLElement) || active === document.body || panel.contains(active)) return;
+        opener = active;
+        active.blur();
+      });
+    } else if (opener) {
+      const back = opener;
+      opener = null;
+      const active = document.activeElement;
+      if (back.isConnected && (active === document.body || panel.contains(active))) back.focus({ preventScroll: true });
+    }
+  });
 </script>
 
 <svelte:document onkeydown={onKeydown} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (Escape closes, see above) -->
 <div class="detail-overlay" class:open={dashboard.detailOpen} id="detail-overlay" onclick={onOverlayClick}>
-  <div class="detail-panel" id="detail-panel">
+  <div class="detail-panel" id="detail-panel" bind:this={panel}>
     {#if task}
       <TaskDetails {task} {archived} linked={shown.current?.linked} onclose={() => dashboard.closeDetail()}>
         {#snippet actions()}

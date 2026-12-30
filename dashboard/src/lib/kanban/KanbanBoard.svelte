@@ -8,6 +8,7 @@
   import { dashboard } from '../state.svelte';
   import { listSource } from '../tasks/list-source.svelte';
   import { onScreen } from '../tasks/load-more';
+  import { rovingFocus } from '../roving-focus';
   import { phaseColor } from '../theme';
   import KanbanColumns, { type PagedColumn } from './KanbanColumns.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
@@ -67,7 +68,7 @@
   const laneIndex = (key: string) => dashboard.sprints.sprints.findIndex((s) => s.id === key);
 </script>
 
-<div class="kanban" class:grouped={groupBySprint} id="kanban">
+<div class="kanban" class:grouped={groupBySprint} id="kanban" {@attach rovingFocus('.kanban-card .card-link')}>
   {#if dashboard.scope.kind === 'none'}
     <!-- Without sprints there is no scope bar to hold the option -->
     <div class="kanban-toolbar">

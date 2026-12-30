@@ -82,6 +82,31 @@ describe('DetailPanel', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('opening should take the focus from the card it was opened from, and closing should give it back (ATM-1430)', async () => {
+    const card = document.createElement('a');
+    card.href = '#';
+    document.body.append(card);
+    card.focus();
+    await open({});
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await Promise.resolve();
+    expect(document.activeElement).toBe(card);
+    card.remove();
+  });
+
+  it('closing should leave the focus alone when the card it was opened from is gone (ATM-1430)', async () => {
+    const card = document.createElement('a');
+    card.href = '#';
+    document.body.append(card);
+    card.focus();
+    await open({});
+    card.remove();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await Promise.resolve();
+    expect(document.activeElement).not.toBe(card);
+  });
+
   it('shows its sprint and release, and the sprints it was carried through, flagged from twice (SR-7.6, SR-4.5)', async () => {
     loadStored(sprints);
     const { container } = render(DetailPanel);

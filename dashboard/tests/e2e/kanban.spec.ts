@@ -212,6 +212,31 @@ test.describe('Kanban board', () => {
     await expect(page.locator('#detail-panel h3')).toHaveText('T-025 Build the board');
   });
 
+  test('by keys (ATM-1430): Up and Down in a column, Left and Right to the next column, Space opens, Escape closes back on the card', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openKanban(page, tasksServer, withoutPhases('kanban'));
+    const focusedCard = () => page.locator('.kanban-card:has(.card-link:focus)');
+    await card(page, 'T-028').locator('.card-link').focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(focusedCard()).toHaveAttribute('data-id', 'T-029');
+    await page.keyboard.press('ArrowRight');
+    await expect(column(page, 'in_progress').locator('.card-link:focus')).toHaveCount(1);
+    await page.keyboard.press('ArrowLeft');
+    await expect(column(page, 'todo').locator('.card-link:focus')).toHaveCount(1);
+    await page.keyboard.press('Home');
+    await expect(focusedCard()).toHaveAttribute('data-id', 'T-028');
+    await expect(card(page, 'T-029').locator('.card-link')).toHaveAttribute('tabindex', '-1');
+
+    await page.keyboard.press(' ');
+    await expect(page.locator('#detail-panel h3')).toHaveText(/^T-028 /);
+    await expect(card(page, 'T-028').locator('.card-link')).not.toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#detail-overlay.open')).toHaveCount(0);
+    await expect(card(page, 'T-028').locator('.card-link')).toBeFocused();
+  });
+
   test('a card is a link to its details: its address the page’s with ?task=, a plain click in place', async ({
     page,
     tasksServer,
