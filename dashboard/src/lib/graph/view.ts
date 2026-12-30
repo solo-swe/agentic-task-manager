@@ -9,10 +9,9 @@ export interface Size {
   h: number;
 }
 
-export const MIN_K = 0.1;
+/** No zoom or fit shrinks the graph below this (Hakan, ATM-1460); a larger graph is panned instead */
+export const MIN_K = 0.6;
 export const MAX_K = 2.5;
-/** Auto-fit never shrinks below this; the user pans instead (or presses "fit"). */
-export const AUTO_FIT_MIN_K = 0.6;
 export const PAD = 24;
 /** Pan limit: at least this much of the graph stays on screen. */
 export const KEEP_VISIBLE = 60;
@@ -25,16 +24,14 @@ export interface Box extends Size {
   y: number;
 }
 
-/** Scale to fit inside the padding (never above 100%, optionally not below minK); center whatever fits. */
-export function fitView(content: Size, viewport: Size, minK?: number): View {
-  return fitBox({ x: 0, y: 0, ...content }, viewport, minK);
+/** Scale to fit inside the padding (never above 100%, nor below MIN_K); center whatever fits. */
+export function fitView(content: Size, viewport: Size): View {
+  return fitBox({ x: 0, y: 0, ...content }, viewport);
 }
 
 /** Like fitView, for one part of the content: `box` fitted and centered in the viewport (T-341). */
-export function fitBox(box: Box, viewport: Size, minK?: number): View {
-  let k = Math.min((viewport.w - PAD * 2) / box.w, (viewport.h - PAD * 2) / box.h, 1);
-  if (minK !== undefined) k = Math.max(k, minK);
-  k = clamp(k, MIN_K, MAX_K);
+export function fitBox(box: Box, viewport: Size): View {
+  const k = clamp(Math.min((viewport.w - PAD * 2) / box.w, (viewport.h - PAD * 2) / box.h, 1), MIN_K, MAX_K);
   const cw = box.w * k;
   const ch = box.h * k;
   return {
@@ -59,7 +56,7 @@ export function nodesBox(nodes: readonly { x: number; y: number }[], nodeSize: S
 
 /** The initial view: readable scale, centered on `focus` along any axis that overflows. */
 export function autoFitView(content: Size, viewport: Size, focus?: { cx: number; cy: number }): View {
-  const v = fitView(content, viewport, AUTO_FIT_MIN_K);
+  const v = fitView(content, viewport);
   if (!focus) return v;
   const cw = content.w * v.k;
   const ch = content.h * v.k;

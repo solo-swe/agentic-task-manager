@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { dependencyChain, graphFocus, layoutGraph, NODE_H, NODE_W } from './layout';
-  import { PLACEHOLDER } from './placeholder';
   import {
     anyNodeVisible,
     autoFitView,
@@ -108,8 +107,6 @@
     view = v;
   }
   const active = $derived(dashboard.loaded && !loading && !empty && vw > 0 && vh > 0);
-  const LABEL_MIN_ZOOM = 0.5;
-  const labeled = $derived(view.k >= LABEL_MIN_ZOOM);
 
   const nodeSize = { w: NODE_W, h: NODE_H };
   const matchBox = $derived(
@@ -290,12 +287,6 @@
             markerWidth="6"
             markerHeight="4.5"
             orient="auto"><path d="M0,0 L10,3 L0,6 Z" fill="var(--accent)" /></marker
-          ><!-- A node's text, zoomed out too far to read it: two wiggly lines in its place (ATM-735), drawn once -->
-          <symbol id="graph-placeholder" class="graph-placeholder" overflow="visible"
-            ><path d={PLACEHOLDER.title} class="graph-placeholder-title" /><path
-              d={PLACEHOLDER.name}
-              class="graph-placeholder-name"
-            /></symbol
           ></defs
         >
         {#each layout.edges as edge (edge.from + '>' + edge.to)}
@@ -326,7 +317,6 @@
             class:graph-hovered={hovered === t.id}
             class:graph-faded={chain && !chain.has(t.id)}
             data-id={t.id}
-            data-labeled={labeled ? '' : undefined}
           >
             <rect
               x={node.x}
@@ -338,17 +328,12 @@
               stroke={ts.color}
               stroke-width="1.5"
             />
-            {#if labeled}
-              <text x={node.x + 8} y={node.y + 18} fill={ts.color} font-weight="700" font-size="12"
-                >{`${statusEmoji(t.status)} ${taskLabel(t)} ${TYPE_EMOJI[t.type] ?? ''}`}</text
-              >
-              <text x={node.x + 8} y={node.y + 36} fill="var(--text-muted)" font-size="10" font-weight="400"
-                >{node.label}</text
-              >
-            {:else}
-              <title>{taskLabel(t)} {t.name}</title>
-              <use href="#graph-placeholder" x={node.x} y={node.y} />
-            {/if}
+            <text x={node.x + 8} y={node.y + 18} fill={ts.color} font-weight="700" font-size="12"
+              >{`${statusEmoji(t.status)} ${taskLabel(t)} ${TYPE_EMOJI[t.type] ?? ''}`}</text
+            >
+            <text x={node.x + 8} y={node.y + 36} fill="var(--text-muted)" font-size="10" font-weight="400"
+              >{node.label}</text
+            >
           </g>
         {/each}
       {/if}
@@ -439,21 +424,5 @@
   .graph-node.graph-hovered rect {
     stroke-width: 3.5;
     filter: drop-shadow(0 0 9px var(--node-color));
-  }
-  /* Zoomed out too far for its text, a node shows two wiggly lines in its place (ATM-735): its key's line in its
-     type's color, its name's muted; thick enough to see at the zoom the text gives way at (under 50%) */
-  .graph-placeholder path {
-    fill: none;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .graph-placeholder-title {
-    stroke: var(--node-color);
-    stroke-width: 4;
-  }
-  .graph-placeholder-name {
-    stroke: var(--text-muted);
-    stroke-width: 3;
-    opacity: 0.7;
   }
 </style>

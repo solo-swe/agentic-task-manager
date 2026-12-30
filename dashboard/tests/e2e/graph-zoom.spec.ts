@@ -141,38 +141,28 @@ test.describe('pan and zoom', () => {
     await button(page, /^Actual size/).click();
     await expect(zoomLabel(page)).toHaveText('100%');
     await button(page, /^Fit/).click();
-    const v = await view(page);
-    const { w } = contentSize('large-90');
-    expect(v.k).toBeLessThan(0.6);
-    expect(v.x + w * v.k).toBeLessThanOrEqual(v.vw + 0.5);
-    await expect(minimap(page)).toBeHidden();
+    await expect(zoomLabel(page)).toHaveText('60%');
+    await expect(minimap(page)).toBeVisible();
   });
 
-  test(
-    'zoomed out past reading, each node shows placeholder lines instead of its text',
-    { tag: '@webkit' },
-    async ({ page }) => {
-      const first = page.locator('#dep-graph .graph-node').first();
-      await expect(zoomLabel(page)).toHaveText('60%');
-      await expect(first.locator('text')).toHaveCount(2);
-      await expect(first.locator('use')).toHaveCount(0);
-      await focusGraph(page);
-      await page.keyboard.press('-');
-      await expect(zoomLabel(page)).toHaveText('48%');
-      await expect(first.locator('text')).toHaveCount(0);
-      const lines = first.locator('use');
-      await expect(lines).toHaveCount(1);
-      const box = (await first.locator('rect').boundingBox())!;
-      const drawn = (await lines.boundingBox())!;
-      expect(drawn.width).toBeGreaterThan(box.width * 0.5);
-      expect(drawn.x).toBeGreaterThan(box.x);
-      expect(drawn.x + drawn.width).toBeLessThan(box.x + box.width);
-      expect(drawn.y + drawn.height).toBeLessThan(box.y + box.height);
-      await page.keyboard.press('+');
-      await expect(first.locator('text')).toHaveCount(2);
-      await expect(first.locator('use')).toHaveCount(0);
-    },
-  );
+  test('never zoomed out past 60% (ATM-1460): not by the button, the keys or the wheel; a node keeps its text', async ({
+    page,
+  }) => {
+    const first = page.locator('#dep-graph .graph-node').first();
+    await expect(zoomLabel(page)).toHaveText('60%');
+    await button(page, /^Zoom out/).click();
+    await expect(zoomLabel(page)).toHaveText('60%');
+    await focusGraph(page);
+    await page.keyboard.press('-');
+    await expect(zoomLabel(page)).toHaveText('60%');
+    const box = (await page.locator('#dep-graph').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, 600);
+    await page.keyboard.up('Control');
+    await expect(zoomLabel(page)).toHaveText('60%');
+    await expect(first.locator('text')).toHaveCount(2);
+  });
 
   test('keyboard shortcuts when the graph has focus', async ({ page }) => {
     await focusGraph(page);
@@ -186,7 +176,7 @@ test.describe('pan and zoom', () => {
     await page.keyboard.press('0');
     await expect(zoomLabel(page)).toHaveText('100%');
     await page.keyboard.press('f');
-    await expect(minimap(page)).toBeHidden();
+    await expect(zoomLabel(page)).toHaveText('60%');
   });
 
   test('clicking and dragging the minimap moves the view', async ({ page }) => {
@@ -303,7 +293,8 @@ test.describe('auto-fit and fitting the matches (T-341)', () => {
       .poll(async () => {
         const m = await matchesOnScreen(page);
         const fills = m.width > m.vw * 0.8 || m.height > m.vh * 0.8;
-        return m.inside && (fills || (await zoomLabel(page).textContent()) === '100%');
+        const zoom = await zoomLabel(page).textContent();
+        return zoom === '60%' ? !m.inside : m.inside && (fills || zoom === '100%');
       })
       .toBe(true);
   }

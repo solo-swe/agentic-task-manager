@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   anyNodeVisible,
-  AUTO_FIT_MIN_K,
   autoFitView,
   clampView,
   fitBox,
@@ -26,20 +25,21 @@ describe('fitView', () => {
   });
 
   it('shrinks large content to fit inside the padding', () => {
-    const v = fitView({ w: 1904, h: 200 }, viewport);
-    expect(v.k).toBeCloseTo(0.5);
+    const v = fitView({ w: 1190, h: 200 }, viewport);
+    expect(v.k).toBeCloseTo(0.8);
     expect(v.x).toBeCloseTo(24);
-    expect(isFullyVisible(v, { w: 1904, h: 200 }, viewport)).toBe(true);
+    expect(isFullyVisible(v, { w: 1190, h: 200 }, viewport)).toBe(true);
   });
 
-  it('respects a minimum scale and anchors overflowing content at the padding', () => {
-    const v = fitView({ w: 5000, h: 200 }, viewport, AUTO_FIT_MIN_K);
-    expect(v.k).toBe(AUTO_FIT_MIN_K);
+  it.each([
+    ['just wider than the window at 60%', 1700],
+    ['wider', 5000],
+    ['far wider', 1e6],
+  ])('content %s: never below 60%, anchored at the padding (ATM-1460)', (_, w) => {
+    const v = fitView({ w, h: 200 }, viewport);
+    expect(v.k).toBe(MIN_K);
+    expect(MIN_K).toBe(0.6);
     expect(v.x).toBe(24);
-  });
-
-  it('clamps to the global zoom range', () => {
-    expect(fitView({ w: 1e6, h: 10 }, viewport).k).toBe(MIN_K);
   });
 });
 
@@ -49,8 +49,8 @@ describe('fitBox (T-341)', () => {
   });
 
   it('shrinks a large box like fitView, offset by its position', () => {
-    const v = fitBox({ x: 100, y: 0, w: 1904, h: 200 }, viewport);
-    expect(v.k).toBeCloseTo(0.5);
+    const v = fitBox({ x: 100, y: 0, w: 1190, h: 200 }, viewport);
+    expect(v.k).toBeCloseTo(0.8);
     expect(v.x).toBeCloseTo(24 - 100 * v.k);
   });
 });
@@ -97,7 +97,7 @@ describe('autoFitView', () => {
   it('centers the focus node when content overflows', () => {
     const content = { w: 5000, h: 200 };
     const v = autoFitView(content, viewport, { cx: 2500, cy: 100 });
-    expect(v.k).toBe(AUTO_FIT_MIN_K);
+    expect(v.k).toBe(MIN_K);
     expect(v.x + 2500 * v.k).toBeCloseTo(viewport.w / 2);
   });
 
@@ -123,6 +123,11 @@ describe('zoomAt', () => {
   it('clamps the scale', () => {
     expect(zoomAt({ k: 1, x: 0, y: 0 }, 100, 0, 0).k).toBe(MAX_K);
     expect(zoomAt({ k: 1, x: 0, y: 0 }, 0, 0, 0).k).toBe(MIN_K);
+  });
+
+  it('at 60%, zooming out stays there and the view doesn’t move (ATM-1460)', () => {
+    const v: View = { k: MIN_K, x: 40, y: 30 };
+    expect(zoomAt(v, MIN_K * 0.8, 300, 200)).toEqual(v);
   });
 });
 

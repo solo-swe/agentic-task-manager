@@ -180,24 +180,14 @@ test.describe('performance with 500 tasks', { tag: '@timed' }, () => {
     expect(slowest).toBeLessThan(KEY_MS);
   });
 
-  test('the graph of 500 tasks, fitted, draws its nodes without labels; zoomed to 100%, with them', async ({
+  test('the graph of 500 tasks, fitted, is zoomed out no further than 60%, every node labeled (ATM-1460)', async ({
     page,
   }) => {
     await page.locator('#tab-graph').click();
     const nodes = page.locator('#panel-graph #dep-graph .graph-node');
     await expect(nodes).toHaveCount(500);
-    await expect(page.locator('.graph-zoom-level')).toHaveText('10%');
-    await expect(nodes.locator('text')).toHaveCount(0);
-    await expect(nodes.first().locator('title')).not.toBeEmpty();
-    await expect(nodes.locator('use')).toHaveCount(500);
-    await page
-      .locator('.graph-controls button')
-      .and(page.getByTitle(/^Actual size/))
-      .click();
-    await expect(page.locator('.graph-zoom-level')).toHaveText('100%');
-    await expect(page.locator('#panel-graph .graph-node[data-labeled]')).toHaveCount(500);
-    await expect(nodes.first().locator('text')).toHaveCount(2);
-    await expect(nodes.locator('use')).toHaveCount(0);
+    await expect(page.locator('.graph-zoom-level')).toHaveText('60%');
+    await expect(nodes.locator('text')).toHaveCount(1000);
   });
 
   test('a reload that changes the data, on every tab', async ({ page, tasksServer }) => {
