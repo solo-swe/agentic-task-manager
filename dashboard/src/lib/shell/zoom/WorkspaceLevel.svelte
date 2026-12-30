@@ -4,7 +4,8 @@
   import { navigate } from '../../navigation';
   import ProjectCard from '../../overview/ProjectCard.svelte';
   import { orderProjects } from '../../projects';
-  import { absentLine, type AbsentMachine } from '../../remote-projects';
+  import RemoteStatus from '../../machines/RemoteStatus.svelte';
+  import { absentWhy, homeOf, type AbsentMachine } from '../../remote-projects';
   import { dashboard } from '../../state.svelte';
   import { tabActions, wantsNewTab } from '../../tab-actions';
   import Icon from '../../ui/Icon.svelte';
@@ -21,6 +22,11 @@
   let editing = $state<'edit' | 'add' | null>(null);
 
   const noProjects = $derived(dashboard.projectsLoaded && !dashboard.projects.length);
+  const waiting = $derived(
+    dashboard.absent.flatMap((absent) =>
+      dashboard.projects.filter((p) => homeOf(p)?.machine === absent.machine).map((project) => ({ project, absent })),
+    ),
+  );
 
   let absentBefore: AbsentMachine[] = [];
   $effect(() => {
@@ -76,7 +82,9 @@
     </div>
   {:else}
     {#each dashboard.absent as absent (absent.machine)}
-      <p class="workspace-level-absent" data-absent={absent.machine}>{absentLine(absent)}</p>
+      <div class="workspace-level-absent" data-absent={absent.machine}>
+        <RemoteStatus machine={absent} />
+      </div>
     {/each}
     <div class="workspace-level-grid" id="workspace-level-grid">
       <a
@@ -89,6 +97,18 @@
         ></a
       >
       {#each projects as project (project.id)}<ProjectCard {project} />{/each}
+      {#each waiting as { project, absent } (project.id)}
+        <div
+          class="workspace-level-card waiting"
+          data-project={project.id}
+          aria-disabled="true"
+          title="{absent.machineName}: {absentWhy(absent)}"
+        >
+          <span class="workspace-level-card-name">{project.name}</span><span class="workspace-level-card-line"
+            >Not available: {absentWhy(absent)}</span
+          >
+        </div>
+      {/each}
       <button class="workspace-level-card add" id="workspace-level-add" onclick={() => (editing = 'add')}
         ><Icon name="plus" size={16} /> Add a project</button
       >
@@ -108,10 +128,16 @@
     display: flex;
     gap: var(--space-4);
   }
-  .workspace-level-absent {
-    color: var(--text-muted);
-    font-size: var(--text-sm);
+  .workspace-level-absent :global(.remote-status) {
     margin: 0;
+  }
+  .workspace-level-card.waiting {
+    border-style: dashed;
+    cursor: default;
+    opacity: 0.6;
+  }
+  .workspace-level-card.waiting:hover {
+    border-color: var(--border);
   }
   .workspace-level-name {
     font-size: var(--text-lg);

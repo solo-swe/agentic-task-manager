@@ -1,11 +1,15 @@
 <script lang="ts">
-  import { remoteHome } from '../api/remote';
+  import { remoteHome, type RemoteHome } from '../api/remote';
   import { openUrl } from '../api/shell';
   import { linkShow, linkWords, offersRetry } from '../machine-link';
   import { dashboard } from '../state.svelte';
+  import Icon from '../ui/Icon.svelte';
   import { machineLinks } from './links.svelte';
 
-  const home = $derived(dashboard.projectId ? remoteHome(dashboard.projectId) : undefined);
+  let { machine }: { machine?: Pick<RemoteHome, 'machine' | 'machineName'> } = $props();
+
+  const onPage = $derived(!machine);
+  const home = $derived(machine ?? (dashboard.projectId ? remoteHome(dashboard.projectId) : undefined));
   const link = $derived(home ? machineLinks.of(home.machine) : undefined);
   const show = $derived(link ? linkShow(link.state) : 'none');
   const since = $derived(
@@ -22,7 +26,7 @@
   const words = $derived(home && link ? linkWords(link, home.machineName, now) : null);
 
   $effect(() => {
-    if (!dashboard.remoteDown) return;
+    if (!onPage || !dashboard.remoteDown) return;
     const timer = setInterval(() => dashboard.loader.poll(), dashboard.autoRefreshSeconds * 1000);
     return () => clearInterval(timer);
   });
@@ -39,23 +43,31 @@
 {#if home && link && show !== 'none'}
   <div
     class="remote-status {show}"
-    id="remote-status"
+    id={onPage ? 'remote-status' : undefined}
     data-machine={home.machine}
     role={show === 'quiet' ? 'status' : 'alert'}
   >
-    <span class="remote-status-words">{words}</span>
-    {#if (show === 'away' || show === 'stopped') && dashboard.loaded}
+    {#if show === 'quiet'}<span class="remote-status-spinner"><Icon name="refresh-cw" size={14} /></span>{/if}
+    <span class="remote-status-words">{words ?? `Connecting to ${home.machineName}…`}</span>
+    {#if onPage && (show === 'away' || show === 'stopped') && dashboard.loaded}
       <span class="remote-status-kept">Showing what it last answered, at {since}, read-only.</span>
     {/if}
     {#if link.state.kind === 'awaiting_approval'}
       {@const url = link.state.url}
-      <button type="button" class="workspace-button primary" id="remote-approve" onclick={() => void openUrl(url)}
-        >Open approval page</button
+      <button
+        type="button"
+        class="workspace-button primary remote-approve"
+        id={onPage ? 'remote-approve' : undefined}
+        onclick={() => void openUrl(url)}>Open approval page</button
       >
     {/if}
     {#if offersRetry(show)}
-      <button type="button" class="workspace-button" id="remote-retry" disabled={retrying} onclick={() => void retry()}
-        >{show === 'away' ? 'Retry now' : 'Retry'}</button
+      <button
+        type="button"
+        class="workspace-button remote-retry"
+        id={onPage ? 'remote-retry' : undefined}
+        disabled={retrying}
+        onclick={() => void retry()}>{show === 'away' ? 'Retry now' : 'Retry'}</button
       >
     {/if}
     {#if machineLinks.problem}<span class="remote-status-problem">{machineLinks.problem}</span>{/if}
@@ -90,6 +102,15 @@
   .remote-status.stopped {
     background: color-mix(in srgb, var(--red) 10%, var(--surface));
     border-color: var(--red);
+  }
+  .remote-status-spinner {
+    animation: spin 1.2s linear infinite;
+    display: inline-flex;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .remote-status-spinner {
+      animation: none;
+    }
   }
   .remote-status-words {
     color: var(--text);

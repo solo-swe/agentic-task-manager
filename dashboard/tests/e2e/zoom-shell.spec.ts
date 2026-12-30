@@ -273,7 +273,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#workspace-level-first')).toContainText('Add your first project');
   });
 
-  test('several workspaces: the mark opens Workspaces, the workspace’s crumb its page', async ({
+  test('several workspaces: the mark opens Workspaces, its cards alone, a card the workspace’s page', async ({
     page,
     tasksServer,
   }) => {
@@ -284,7 +284,9 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(crumbs(page)).toHaveText(['atm', 'default', 'Standard Project', 'Kanban']);
     await crumb(page, 'workspaces').click();
     await expect.poll(() => pathOf(page)).toBe('/workspaces');
-    await page.locator('#workspaces-list .workspace-row', { hasText: 'work' }).click();
+    await expect(page.locator('#workspaces-level-grid .workspaces-level-card')).toHaveCount(2);
+    await expect(page.locator('#workspaces-page')).toHaveCount(0);
+    await page.locator('.workspaces-level-card[data-id="work"]').click();
     await expect.poll(() => pathOf(page)).toBe('/w/work/projects');
   });
 

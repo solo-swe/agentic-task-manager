@@ -135,7 +135,7 @@ describe('the machines the views across projects leave out', () => {
     [{ kind: 'offline' }, 'offline'],
     [{ kind: 'connecting' }, 'connecting'],
     [{ kind: 'installing', attempt: 1, sent: 0, total: 9 }, 'connecting'],
-    [{ kind: 'awaiting_approval', url: 'https://login.example/a' }, 'connecting'],
+    [{ kind: 'awaiting_approval', url: 'https://login.example/a' }, 'approval'],
     [{ kind: 'endpoint_unavailable' }, 'stopped'],
     [{ kind: 'host_key_changed' }, 'stopped'],
     [{ kind: 'failed', message: 'no' }, 'stopped'],
@@ -170,6 +170,9 @@ describe('the machines the views across projects leave out', () => {
     );
     expect(absentLine({ machine: 'box', machineName: 'Build box', projects: 3, why: 'stopped' })).toBe(
       'Build box’s 3 projects aren’t shown: not connected',
+    );
+    expect(absentLine({ machine: 'box', machineName: 'Build box', projects: 1, why: 'approval' })).toBe(
+      'Build box’s 1 project isn’t shown: waiting for your approval',
     );
   });
 });

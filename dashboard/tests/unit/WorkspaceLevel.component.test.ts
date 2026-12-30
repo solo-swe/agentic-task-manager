@@ -25,6 +25,8 @@ const api = vi.hoisted(() => ({
   chooseFolder: vi.fn(async () => ({ ok: false as const, message: 'in the app' })),
 }));
 vi.mock('../../src/lib/api/workspace-changes', () => api);
+const openUrl = vi.hoisted(() => vi.fn());
+vi.mock('../../src/lib/api/shell', async (actual) => ({ ...(await actual()), openUrl }));
 
 const project = (id: string, name: string) => ({ id, name, path: `/p/${id}`, missing: false, summary: summary() });
 
@@ -110,15 +112,49 @@ describe('WorkspaceLevel (ATM-1394)', () => {
       machineLinks.states = {};
     });
 
-    it('not the first run: the workspace has projects, and the page says whose aren’t shown and why', () => {
+    it('not the first run: the machine’s connection in a banner, a spinner while it connects, its projects dimmed placeholders', () => {
       dashboard.projects = [remote('x'), remote('y'), remote('z')] as unknown as typeof dashboard.projects;
       machineLinks.states = { box: { state: { kind: 'connecting' }, words: null, toldAt: 0 } };
       const { container } = render(WorkspaceLevel, { workspace: 'default' });
       expect(container.querySelector('#workspace-level-first')).toBeNull();
-      expect(container.querySelector('[data-absent="box"]')).toHaveTextContent(
-        'work-box’s 3 projects aren’t shown: connecting',
-      );
+      const banner = container.querySelector('[data-absent="box"] .remote-status')!;
+      expect(banner).toHaveTextContent('Connecting to work-box…');
+      expect(banner.querySelector('.remote-status-spinner')).not.toBeNull();
       expect(container.querySelectorAll('#workspace-level-grid .project-card')).toHaveLength(0);
+      const waiting = [...container.querySelectorAll('#workspace-level-grid .workspace-level-card.waiting')];
+      expect(waiting.map((c) => c.getAttribute('data-project'))).toEqual(['x@box', 'y@box', 'z@box']);
+      expect(waiting[0]).toHaveTextContent('Not available: connecting');
+      expect(waiting[0].getAttribute('aria-disabled')).toBe('true');
+      expect(waiting[0].tagName).toBe('DIV');
+    });
+
+    it('waiting for approval: the approval page opened from the banner, the placeholders say so', async () => {
+      dashboard.projects = [remote('x')] as unknown as typeof dashboard.projects;
+      machineLinks.states = {
+        box: {
+          state: { kind: 'awaiting_approval', url: 'https://login.example/a' },
+          words: 'Approve the connection to work-box',
+          toldAt: 0,
+        },
+      };
+      const { container } = render(WorkspaceLevel, { workspace: 'default' });
+      expect(container.querySelector('.workspace-level-card.waiting')).toHaveTextContent('waiting for your approval');
+      await fireEvent.click(container.querySelector('[data-absent="box"] .remote-approve')!);
+      expect(openUrl).toHaveBeenCalledWith('https://login.example/a');
+    });
+
+    it('away: what happened and Retry now, which connects again', async () => {
+      dashboard.projects = [remote('x')] as unknown as typeof dashboard.projects;
+      machineLinks.states = { box: { state: { kind: 'offline' }, words: 'work-box offline', toldAt: 0 } };
+      const retry = vi.spyOn(machineLinks, 'retry').mockResolvedValue();
+      const { container } = render(WorkspaceLevel, { workspace: 'default' });
+      const banner = container.querySelector('[data-absent="box"] .remote-status')!;
+      expect(banner).toHaveTextContent('work-box offline');
+      expect(banner.querySelector('.remote-status-kept')).toBeNull();
+      expect(banner.id).toBe('');
+      await fireEvent.click(banner.querySelector('.remote-retry')!);
+      expect(retry).toHaveBeenCalledWith('box');
+      retry.mockRestore();
     });
 
     it('once the machine connects, its projects’ cards, the line gone', async () => {
@@ -129,6 +165,7 @@ describe('WorkspaceLevel (ATM-1394)', () => {
       machineLinks.states = { box: { state: { kind: 'connected' }, words: null, toldAt: 0 } };
       await waitFor(() => expect(container.querySelectorAll('#workspace-level-grid .project-card')).toHaveLength(2));
       expect(container.querySelector('[data-absent]')).toBeNull();
+      expect(container.querySelector('.workspace-level-card.waiting')).toBeNull();
     });
   });
 

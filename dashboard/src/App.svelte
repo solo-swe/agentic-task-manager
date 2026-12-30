@@ -23,11 +23,12 @@
   import { inApp } from './lib/api/http';
   import { projectDocuments } from './lib/project-documents';
   import { page } from '$app/state';
-  import { addressOf, placeOf, reviewOf, taskPageOf } from './lib/address';
+  import { addressOf, placeOf, reviewOf, taskPageOf, workspacesOf } from './lib/address';
   import ProjectLevel from './lib/shell/zoom/ProjectLevel.svelte';
   import ProjectSwitcher from './lib/shell/zoom/ProjectSwitcher.svelte';
   import QueueBar from './lib/shell/zoom/QueueBar.svelte';
   import WorkspaceLevel from './lib/shell/zoom/WorkspaceLevel.svelte';
+  import WorkspacesLevel from './lib/shell/zoom/WorkspacesLevel.svelte';
   import TaskPage from './lib/details/TaskPage.svelte';
   import { documentPageAddress, documentPageOf, type DocumentRef } from './lib/documents';
   import { currentAddress, goBack, navigate } from './lib/navigation';
@@ -48,6 +49,11 @@
     if (place.level === 'project') return place;
     const routed = dashboard.route.page;
     return place.level === 'workspace' && (routed === 'overview' || routed === 'none') ? place : null;
+  });
+  const workspacesLevel = $derived.by(() => {
+    if (!dashboard.zoomShell) return null;
+    const at = workspacesOf(addressOf(page.url));
+    return at.machine || at.adding || at.deleting || at.removing ? null : { draft: at.draft };
   });
   const sidePageTitle = $derived(dashboard.route.page === 'settings' ? 'Settings' : 'Help');
   const reviewing = $derived(dashboard.route.page === 'project' && !!reviewOf(addressOf(page.url)).review);
@@ -139,7 +145,11 @@
   {#if sidebar}<Sidebar />{/if}
   <!-- Titled as every page, as Settings is: in the browser its project chooser, ⋯ and reload too (ATM-964) -->
   {#if inApp}<AppTitleBar title="Workspaces" end={reviewEnd} />{:else}<TitleBar title="Workspaces" flush />{/if}
-  <main class="app-main" id="app-main"><WorkspacesPage address={addressOf(page.url)} /></main>
+  <main class="app-main" id="app-main">
+    {#if workspacesLevel}<WorkspacesLevel draft={workspacesLevel.draft} />{:else}<WorkspacesPage
+        address={addressOf(page.url)}
+      />{/if}
+  </main>
   <Footer />
 {:else if dashboard.route.page === 'settings' || dashboard.route.page === 'help'}
   <!-- Settings and Help (ATM-964): pages of their own, a tab each in the app, as the Workspaces screen -->

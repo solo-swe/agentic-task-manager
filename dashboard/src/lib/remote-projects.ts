@@ -91,7 +91,7 @@ export interface AbsentMachine {
   machine: string;
   machineName: string;
   projects: number;
-  why: 'connecting' | 'offline' | 'stopped';
+  why: 'connecting' | 'approval' | 'offline' | 'stopped';
 }
 
 /** The machines of `projects` whose connection isn't up (`stateOf`: each one's as last told; one never told is taken
@@ -106,7 +106,8 @@ export function absentMachines(
     const state = home && stateOf(home.machine);
     if (!home || !state || !linkDown(state)) continue;
     const show = linkShow(state);
-    const why = show === 'quiet' || show === 'approval' ? 'connecting' : show === 'away' ? 'offline' : 'stopped';
+    const why =
+      show === 'quiet' ? 'connecting' : show === 'approval' ? 'approval' : show === 'away' ? 'offline' : 'stopped';
     const known = absent.get(home.machine);
     if (known) known.projects += 1;
     else absent.set(home.machine, { machine: home.machine, machineName: home.machineName, projects: 1, why });
@@ -129,6 +130,7 @@ export function returnedMachines(before: readonly AbsentMachine[], now: readonly
 
 const WHY: Record<AbsentMachine['why'], string> = {
   connecting: 'connecting',
+  approval: 'waiting for your approval',
   offline: 'offline',
   stopped: 'not connected',
 };
@@ -136,5 +138,10 @@ const WHY: Record<AbsentMachine['why'], string> = {
 /** The line a view across projects says of a machine it leaves out: `home-server’s 2 projects aren’t shown: offline` */
 export function absentLine(absent: AbsentMachine): string {
   const what = absent.projects === 1 ? 'project isn’t' : 'projects aren’t';
-  return `${absent.machineName}’s ${absent.projects} ${what} shown: ${WHY[absent.why]}`;
+  return `${absent.machineName}’s ${absent.projects} ${what} shown: ${absentWhy(absent)}`;
+}
+
+/** Why a machine is left out, in a word or two: `offline` */
+export function absentWhy(absent: AbsentMachine): string {
+  return WHY[absent.why];
 }

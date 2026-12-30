@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { addKnownProject, createWorkspace, loadMembers, type WorkspaceMember } from '../api/workspace-changes';
+  import { placeAddress } from '../address';
   import { navigate } from '../navigation';
   import { focusOnShow } from '../reviews/focus';
   import { dashboard } from '../state.svelte';
@@ -56,7 +57,8 @@
     await dashboard.loader.reloadWorkspaces();
     busy = false;
     refused = failed.length ? failed.join(' ') : null;
-    makeActive(id);
+    if (dashboard.zoomShell) navigate(placeAddress({ level: 'workspace', workspace: id }));
+    else makeActive(id);
   }
 </script>
 
