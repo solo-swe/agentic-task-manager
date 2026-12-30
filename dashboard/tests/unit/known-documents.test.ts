@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { knownDocumentTitle, learnDocuments } from '../../src/lib/known-documents.svelte';
+import { knownDocumentTitle, learnDocuments, learnDrawnTitle } from '../../src/lib/known-documents.svelte';
 
 describe('the documents’ titles known', () => {
   it('none until listed or read; then each by its project and path, the latest title kept', () => {
@@ -17,6 +17,16 @@ describe('the documents’ titles known', () => {
 
   it('an empty title is not one', () => {
     learnDocuments('p3', [{ path: 'x.md', title: '' }]);
+    learnDrawnTitle('p3', 'x.md', '');
     expect(knownDocumentTitle('p3', 'x.md')).toBeNull();
+  });
+
+  it('drawn, its title as the page shows it wins over the one read from its text, read again or not (ATM-1462)', () => {
+    learnDocuments('p4', [{ path: 'd.md', title: 'd.md' }]);
+    learnDrawnTitle('p4', 'd.md', 'The design');
+    expect(knownDocumentTitle('p4', 'd.md')).toBe('The design');
+    learnDocuments('p4', [{ path: 'd.md', title: 'd.md' }]);
+    expect(knownDocumentTitle('p4', 'd.md')).toBe('The design');
+    expect(knownDocumentTitle('p4', 'other.md')).toBeNull();
   });
 });

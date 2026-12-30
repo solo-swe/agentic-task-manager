@@ -1,6 +1,6 @@
 import { browserFetch, v1FileUrl } from './api/http';
 import { documentTitle, loadDocument, repositoryFile } from './documents';
-import { learnDocuments } from './known-documents.svelte';
+import { learnDocuments, learnDrawnTitle } from './known-documents.svelte';
 import { textOf, type DocumentSource } from './documents/source';
 import { fileRef } from './repo';
 
@@ -20,6 +20,7 @@ export function projectDocuments(id: string, meta: () => Meta): DocumentSource {
       const where = repositoryFile(doc, ref.path, meta());
       return where ? fileRef(where.meta, where.commit, where.path, ref.lines) : null;
     },
+    drewTitle: (path, title) => learnDrawnTitle(id, path, title),
   };
 }
 

@@ -83,6 +83,11 @@ html[data-layout='tab'] .app-main {
   margin-inline: calc(-1 * var(--space-4));
   padding-inline: var(--space-4);
 }
+/* A document's page reaches the window's edges (below): main's clip would cut its sides off, the title's first letters
+   and a band of the window's color round the page (Hakan, ATM-1462). The body still keeps the window from scrolling */
+html[data-layout='tab'] #app-main:has(.document-page) {
+  overflow-x: visible;
+}
 html[data-layout='tab'] .graph-section > .view-panels:first-child > .view-panel {
   padding-top: 0;
 }

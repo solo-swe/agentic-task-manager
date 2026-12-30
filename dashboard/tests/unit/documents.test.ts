@@ -179,6 +179,10 @@ describe('the title', () => {
   it('else the file’s name', () => {
     expect(documentTitle({ path: 'src/app.ts', kind: 'code', text: '# comment' })).toBe('app.ts');
   });
+  it('a heading its data fills in is known only drawn: the file’s name, never the template (ATM-1462)', () => {
+    expect(documentTitle(md('---\ntitle: The design\n---\n# {{md.doc.title}}\n'))).toBe('the-design.md');
+    expect(documentTitle(md('# Design of {{md.doc.title}}'))).toBe('the-design.md');
+  });
 });
 
 describe('loading a file', () => {

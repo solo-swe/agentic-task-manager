@@ -239,8 +239,10 @@
     }
     const first = pageEl.querySelector<HTMLElement>('.compmd-page :is(h1, h2, h3, h4, h5, h6)');
     const text = (first?.textContent ?? '').trim();
-    if (doc && text && (drawnTitle?.path !== doc.path || drawnTitle.text !== text))
+    if (doc && text && (drawnTitle?.path !== doc.path || drawnTitle.text !== text)) {
       drawnTitle = { path: doc.path, text };
+      source?.drewTitle?.(doc.path, text);
+    }
     const next = [...pageEl.querySelectorAll<HTMLElement>('.compmd-page :is(h1, h2, h3)')]
       .map((el) => ({ level: Number(el.tagName[1]), text: (el.textContent ?? '').trim(), el }))
       .filter((h) => h.text);

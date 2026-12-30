@@ -237,7 +237,8 @@ export function pathToCopy(ref: DocumentRef): string {
   return fragment ? `${ref.path}#${fragment}` : ref.path;
 }
 
-/** The viewer's title: a Markdown document's first heading (after its own frontmatter), else the file's name */
+/** The viewer's title: a Markdown document's first heading (after its own frontmatter), else the file's name. A heading
+ * its data fills in (`{{md.doc.title}}`) is only known drawn: the file's name until then (ATM-1462) */
 export function documentTitle(doc: Pick<ProjectDocument, 'path' | 'kind' | 'text'>): string {
   const name = doc.path.split('/').pop() ?? doc.path;
   if (doc.kind !== 'markdown' || !doc.text) return name;
@@ -249,7 +250,8 @@ export function documentTitle(doc: Pick<ProjectDocument, 'path' | 'kind' | 'text
   let fenced = false;
   for (const line of lines) {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-    else if (!fenced && /^#{1,6}\s+\S/.test(line)) return markdownPlainText(line).trim() || name;
+    else if (!fenced && /^#{1,6}\s+\S/.test(line))
+      return line.includes('{{') ? name : markdownPlainText(line).trim() || name;
   }
   return name;
 }

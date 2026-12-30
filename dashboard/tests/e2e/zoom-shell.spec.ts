@@ -372,6 +372,37 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#app-titlebar .doc-titlebar')).toHaveCount(0);
   });
 
+  test('a document’s page (ATM-1462): the crumb its title as drawn, its data filled in; its head whole, the page to the window’s edges, nothing cut off', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    const title = 'The design of the zoom shell';
+    tasksServer.setDocument(
+      projectDocument('docs/design.md', `---\ntitle: ${title}\n---\n# {{md.doc.title}}\n\nOne part.\n`),
+    );
+    await page.goto(`/projects/${id}/documents/docs/design.md`);
+    await expect(page.locator('#doc-page #doc-title')).toHaveText(title);
+    await expect(page.locator('#crumb-bar .crumb').last()).toHaveText(title);
+    await expect(page.locator('#crumb-bar')).not.toContainText('{{');
+    const seen = await page.evaluate(() => {
+      const shown = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + 1, r.top + r.height / 2);
+        return !!at && (el === at || el.contains(at));
+      };
+      const viewer = document.querySelector('#doc-page')!.getBoundingClientRect();
+      return {
+        title: shown(document.querySelector('#doc-title')!),
+        path: shown(document.querySelector('.doc-path')!),
+        edges: [Math.round(viewer.left), Math.round(innerWidth - viewer.right)],
+        leftEdge: document.elementFromPoint(2, viewer.top + 40)?.closest('#doc-page') !== null,
+      };
+    });
+    expect(seen).toEqual({ title: true, path: true, edges: [0, 0], leftEdge: true });
+  });
+
   test('search, Filters and the counts only where they apply (ATM-1443): each in its screen’s own bar, a task view’s counts in the status bar', async ({
     page,
     tasksServer,

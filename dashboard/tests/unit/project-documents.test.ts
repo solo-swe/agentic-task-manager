@@ -31,6 +31,7 @@ vi.mock('../../src/lib/documents', () => ({
 }));
 vi.mock('../../src/lib/known-documents.svelte', () => ({
   learnDocuments: (...args: unknown[]) => fakes.asked.push(['learn', ...args]),
+  learnDrawnTitle: (...args: unknown[]) => fakes.asked.push(['drawn', ...args]),
 }));
 vi.mock('../../src/lib/repo', () => ({
   fileRef: (...args: unknown[]) => ({ ref: args }),
@@ -80,6 +81,11 @@ describe('projectDocuments', () => {
     expect(fakes.asked.filter((a) => a[0] === 'learn')).toEqual([
       ['learn', 'p1', [{ path: 'docs/a.md', title: 'title of A' }]],
     ]);
+  });
+
+  it('a title the viewer drew is kept for the project’s crumbs (ATM-1462)', () => {
+    projectDocuments('p1', () => ({})).drewTitle?.('docs/a.md', 'The design');
+    expect(fakes.asked).toEqual([['drawn', 'p1', 'docs/a.md', 'The design']]);
   });
 
   it('its images from the files route, in the app too, which reads it through its commands (ATM-898)', () => {

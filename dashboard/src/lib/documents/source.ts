@@ -12,6 +12,8 @@ export interface DocumentSource {
   imageUrl(path: string): string | null;
   /** Where the file is on the repository's host (Open on GitHub), or null */
   repositoryLink(doc: ProjectDocument, ref: DocumentRef): { href: string; host: string } | null;
+  /** The viewer drew file `path`, its title `title` as shown: a project's files keep it for the crumbs */
+  drewTitle?(path: string, title: string): void;
 }
 
 /** A file of `source` as text: what a text's frontmatter names (its data, the documents it imports; ATM-1070,
