@@ -1,4 +1,6 @@
-use atm_common::{Actor, Collection, ObjectId, ProjectConfig, ProjectRecord, Task};
+use atm_common::{
+    Actor, ClockedRecord, Collection, ObjectId, ProjectConfig, ProjectRecord, StatusId, Task,
+};
 use atm_db::{MemoryStore, Query, SharedMemoryStore, StoreRegistry, TaskStore};
 use atm_review::memory::MemoryStore as Reviews;
 use atm_review::open::DEFAULT_REVIEW_STORE;
@@ -8,8 +10,8 @@ use atm_review::{ReviewFilter, ReviewStore};
 use serde_json::{Map, Value, json};
 
 use super::{
-    BATCH, Carrying, ConversionProgress, ConvertedPart, StoreTarget, carry_reviews, carry_tasks,
-    everything, merged, present, refuse_unreadable, settings_of,
+    BATCH, ConversionProgress, ConvertedPart, StoreTarget, carry_reviews, carry_tasks, everything,
+    present, refuse_unreadable, resolved, settings_of,
 };
 
 fn task(id: u8, name: &str, updated: &str) -> Task {
@@ -178,25 +180,23 @@ fn a_stores_settings_are_its_project_sprints_and_releases_from_their_daos() {
     );
 }
 
-#[test]
-fn tasks_are_carried_replacing_or_merging() {
-    let source = record(vec![
+fn carried_source() -> ProjectRecord {
+    record(vec![
         task(1, "One, later", "2026-12-03T00:00:00Z"),
         task(2, "Two, earlier", "2026-12-01T00:00:00Z"),
         task(3, "Three", "2026-12-01T00:00:00Z"),
         item(4, "A note"),
-    ]);
+    ])
+}
+
+#[test]
+fn into_a_store_with_no_data_the_tasks_and_settings_should_be_written_in_batches_each_told() {
+    let source = carried_source();
     let config = ProjectConfig::default();
     let mut empty = SharedMemoryStore::new(MemoryStore::without_data()).open();
     let mut told = Vec::new();
     assert_eq!(
-        carry_tasks(
-            &source,
-            (&mut empty, &config),
-            Carrying::Replace,
-            &mut |p| told.push(p)
-        )
-        .unwrap(),
+        carry_tasks(&source, (&mut empty, &config), &mut |p| told.push(p)).unwrap(),
         (3, 1)
     );
     assert_eq!(
@@ -213,7 +213,12 @@ fn tasks_are_carried_replacing_or_merging() {
         ["One, later", "Two, earlier", "Three", "A note"]
     );
     assert_eq!(settings_of(&empty, &config).unwrap().info(), source.info());
+}
 
+#[test]
+fn into_a_store_with_data_each_task_should_be_resolved_with_its_own_and_none_removed() {
+    let source = carried_source();
+    let config = ProjectConfig::default();
     let mut held = store(
         vec![
             task(1, "One", "2026-12-02T00:00:00Z"),
@@ -224,10 +229,7 @@ fn tasks_are_carried_replacing_or_merging() {
     );
     let mut told = Vec::new();
     assert_eq!(
-        carry_tasks(&source, (&mut held, &config), Carrying::Merge, &mut |p| {
-            told.push(p);
-        })
-        .unwrap(),
+        carry_tasks(&source, (&mut held, &config), &mut |p| told.push(p)).unwrap(),
         (4, 1)
     );
     assert_eq!(
@@ -250,18 +252,82 @@ fn tasks_are_carried_replacing_or_merging() {
             "A note"
         ]
     );
-    carry_tasks(
-        &source,
-        (&mut held, &config),
-        Carrying::Replace,
-        &mut |_| (),
-    )
-    .unwrap();
-    assert_eq!(
-        names_of(&held),
-        ["One, later", "Two, earlier", "Three", "A note"],
-        "replacing, its own others go"
+}
+
+fn clocked(name: &str, status: &str, name_at: u64, status_at: u64) -> Task {
+    let replica = "01a00000-0000-7000-8000-0000000000aa";
+    serde_json::from_value(json!({
+        "id": "01a00000-0000-7000-8000-000000000001",
+        "name": name,
+        "status": status,
+        "clocks": {
+            "name": format!("{name_at}.0@{replica}"),
+            "status": format!("{status_at}.0@{replica}"),
+        },
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_task_changed_in_both_should_keep_each_fields_later_value_with_its_clock() {
+    let source = record(vec![clocked("Renamed in the source", "todo", 3000, 1000)]);
+    let mut held = store(vec![clocked("Alpha", "done", 2000, 2000)], Vec::new());
+    carry_tasks(&source, (&mut held, &ProjectConfig::default()), &mut |_| ()).unwrap();
+    let kept = &listed(&held)[0];
+    assert_eq!(kept.name(), Some("Renamed in the source"));
+    assert_eq!(kept.status().map(StatusId::as_str), Some("done"));
+    let expected = clocked("", "", 3000, 2000);
+    for field in ["name", "status"] {
+        assert_eq!(
+            kept.clocks().and_then(|c| c.of(field)),
+            expected.clocks().and_then(|c| c.of(field)),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn into_a_store_with_data_the_sprints_and_releases_it_lacks_should_be_added_and_its_own_kept() {
+    let mut source_meta = meta();
+    source_meta.insert(
+        "sprints".into(),
+        json!([{"id": "S1", "goal": "From the source"}, {"id": "S2"}]),
     );
+    source_meta.insert("releases".into(), json!([{"id": "2.0"}]));
+    let source_store =
+        SharedMemoryStore::new(MemoryStore::new(Vec::new(), Vec::new(), &source_meta).unwrap())
+            .open();
+    let source = settings_of(&source_store, &ProjectConfig::default()).unwrap();
+    let mut held_meta = meta();
+    held_meta.insert("sprints".into(), json!([{"id": "S1", "goal": "Held"}]));
+    held_meta.insert("releases".into(), json!([{"id": "1.0"}]));
+    let mut held = SharedMemoryStore::new(
+        MemoryStore::new(
+            vec![task(5, "Five", "2026-12-02T00:00:00Z")],
+            Vec::new(),
+            &held_meta,
+        )
+        .unwrap(),
+    )
+    .open();
+    carry_tasks(&source, (&mut held, &ProjectConfig::default()), &mut |_| ()).unwrap();
+    let settings = settings_of(&held, &ProjectConfig::default()).unwrap();
+    let sprints: Vec<_> = settings
+        .sprint_entries()
+        .map(|s| (s.id().as_str().to_owned(), s.goal().map(str::to_owned)))
+        .collect();
+    assert_eq!(
+        sprints,
+        [
+            ("S1".to_owned(), Some("Held".to_owned())),
+            ("S2".to_owned(), None)
+        ]
+    );
+    let releases: Vec<_> = settings
+        .release_entries()
+        .map(|r| r.id().to_string())
+        .collect();
+    assert_eq!(releases, ["1.0", "2.0"]);
 }
 
 fn progress(part: ConvertedPart, done: usize, total: usize) -> ConversionProgress {
@@ -286,12 +352,9 @@ fn many_tasks_are_written_in_batches_each_told_and_none_lost() {
     let mut empty = SharedMemoryStore::new(MemoryStore::without_data()).open();
     let mut told = Vec::new();
     assert_eq!(
-        carry_tasks(
-            &source,
-            (&mut empty, &ProjectConfig::default()),
-            Carrying::Replace,
-            &mut |p| told.push(p)
-        )
+        carry_tasks(&source, (&mut empty, &ProjectConfig::default()), &mut |p| {
+            told.push(p);
+        })
         .unwrap(),
         (many, 0)
     );
@@ -308,14 +371,14 @@ fn many_tasks_are_written_in_batches_each_told_and_none_lost() {
 }
 
 #[test]
-fn a_task_without_an_id_is_added_merging() {
+fn a_task_without_an_id_should_be_added_resolving() {
     let no_id: Task = serde_json::from_value(json!({"name": "No ID"})).unwrap();
-    let both = merged(&[task(1, "One", "2026-12-01T00:00:00Z")], &[no_id]);
+    let both = resolved(&[task(1, "One", "2026-12-01T00:00:00Z")], &[no_id]);
     assert_eq!(both.len(), 2);
 }
 
 #[test]
-fn reviews_are_carried_whole_and_merged_by_their_update() {
+fn reviews_should_be_carried_whole_and_one_held_as_updated_already_left() {
     let baseline = ObjectId::parse(&"a1".repeat(20)).unwrap();
     let mut source = Reviews::new();
     for title in ["One", "Two"] {
@@ -331,9 +394,7 @@ fn reviews_are_carried_whole_and_merged_by_their_update() {
     let mut target = Reviews::new();
     let mut told = Vec::new();
     assert_eq!(
-        carry_reviews(&source, &mut target, Carrying::Replace, &mut |p| told
-            .push(p))
-        .unwrap(),
+        carry_reviews(&source, &mut target, &mut |p| told.push(p)).unwrap(),
         (2, 0)
     );
     assert_eq!(
@@ -349,7 +410,7 @@ fn reviews_are_carried_whole_and_merged_by_their_update() {
     );
     let mut told = Vec::new();
     assert_eq!(
-        carry_reviews(&source, &mut target, Carrying::Merge, &mut |p| told.push(p)).unwrap(),
+        carry_reviews(&source, &mut target, &mut |p| told.push(p)).unwrap(),
         (0, 0),
         "it holds them as updated already"
     );

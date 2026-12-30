@@ -2,10 +2,13 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use atm_common::merge_rule::resolve;
 use atm_common::project_config::{REVIEWS_KEY, STORE_KEY};
 use atm_common::sync_status::SyncOutcome;
 use atm_common::timings::phase;
-use atm_common::{Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Result, Task};
+use atm_common::{
+    Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Release, Result, Sprint, Task,
+};
 use atm_db::{ArchiveSupport, Query, Store, StoreRegistry, TaskPlace, TaskStore};
 use atm_review::open::{DEFAULT_REVIEW_STORE, review_store_key, review_store_keys};
 use atm_review::store::UnreadableReview;
@@ -15,15 +18,6 @@ use crate::changes::{RecordWrite, record_writes, write_records};
 use crate::project::Project;
 
 type SharedReviewStore = Arc<Mutex<dyn ReviewStore + Send>>;
-
-/// How the data carried meets what the target holds already.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Carrying {
-    /// The source is the truth: the target ends holding exactly its items.
-    Replace,
-    /// What the target hasn't, or holds an older version of, is taken from the source, and the rest stays.
-    Merge,
-}
 
 /// The stores a project's data moves to: a task store and the review store that goes with it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -131,7 +125,7 @@ pub fn everything(store: &TaskStore, config: &ProjectConfig) -> Result<ProjectRe
     Ok(settings_of(store, config)?.with_tasks(tasks))
 }
 
-fn merged(held: &[Task], from: &[Task]) -> Vec<Task> {
+fn resolved(held: &[Task], from: &[Task]) -> Vec<Task> {
     let mut tasks = held.to_vec();
     let at: HashMap<_, _> = held
         .iter()
@@ -140,24 +134,51 @@ fn merged(held: &[Task], from: &[Task]) -> Vec<Task> {
         .collect();
     for task in from {
         match task.id().and_then(|id| at.get(id)) {
-            Some(&i) if task.updated_at() > tasks[i].updated_at() => tasks[i] = task.clone(),
-            Some(_) => {}
+            Some(&i) => tasks[i] = resolve(&tasks[i], task),
             None => tasks.push(task.clone()),
         }
     }
     tasks
 }
 
-/// Write `record`'s items into `target` as `carrying` says, its settings too when it replaces; the target's data made
-/// first when it has none, its tasks then its inbox's items written in batches, each `told` as it goes. Into data
-/// there already, the change is one write, `told` before and after. The tasks carried and the inbox's items.
+fn with_settings_it_lacks(held: &ProjectRecord, from: &ProjectRecord) -> ProjectRecord {
+    let mut settings = held.clone();
+    let sprints: Vec<Sprint> = held
+        .sprint_entries()
+        .chain(
+            from.sprint_entries()
+                .filter(|s| held.sprint_entries().all(|h| h.id() != s.id())),
+        )
+        .cloned()
+        .collect();
+    if !sprints.is_empty() {
+        settings.set_sprints(&sprints);
+    }
+    let releases: Vec<Release> = held
+        .release_entries()
+        .chain(
+            from.release_entries()
+                .filter(|r| held.release_entries().all(|h| h.id() != r.id())),
+        )
+        .cloned()
+        .collect();
+    if !releases.is_empty() {
+        settings.set_releases(&releases);
+    }
+    settings
+}
+
+/// Write `record`'s items into `target`: the target's data made first when it has none, with `record`'s settings, its
+/// tasks then its inbox's items written in batches, each `told` as it goes. Into data there already, each item is
+/// resolved with the one the target holds (ADR-022) and written with its clocks as they are, the sprints and releases
+/// the target lacks added, nothing removed: one write, `told` before and after. The tasks carried and the inbox's
+/// items.
 ///
 /// # Errors
 /// What the target refuses, or can't write.
 pub fn carry_tasks(
     record: &ProjectRecord,
     (target, target_config): (&mut TaskStore, &ProjectConfig),
-    carrying: Carrying,
     told: &mut dyn FnMut(ConversionProgress),
 ) -> Result<(usize, usize)> {
     if !target.store().exists() {
@@ -181,10 +202,8 @@ pub fn carry_tasks(
     }
     let held_tasks = crate::pages::every(&target.task_dao()?, &Query::new())?;
     let held = settings_of(target, target_config)?.with_tasks(held_tasks);
-    let carried = match carrying {
-        Carrying::Replace => record.clone(),
-        Carrying::Merge => held.with_tasks(merged(held.tasks(), record.tasks())),
-    };
+    let carried =
+        with_settings_it_lacks(&held, record).with_tasks(resolved(held.tasks(), record.tasks()));
     let (inbox, tasks) = by_collection(carried.tasks());
     let parts = [
         (ConvertedPart::Tasks, tasks.len()),
@@ -239,26 +258,21 @@ fn in_batches<T>(
     Ok(())
 }
 
-/// Keep `source`'s reviews in `target`, each whole, as `carrying` says (merging, one `target` holds updated as late or
-/// later stays), in batches each `told` as it goes, and record its rewrites. The reviews carried and the rewrites
-/// recorded.
+/// Keep `source`'s reviews in `target`, each whole, one `target` holds updated as late or later staying, in batches
+/// each `told` as it goes, and record its rewrites. The reviews carried and the rewrites recorded.
 ///
 /// # Errors
 /// Either store can't be read, or `target` written.
 pub fn carry_reviews(
     source: &dyn ReviewStore,
     target: &mut dyn ReviewStore,
-    carrying: Carrying,
     told: &mut dyn FnMut(ConversionProgress),
 ) -> Result<(usize, usize)> {
-    let held: HashMap<_, _> = match carrying {
-        Carrying::Replace => HashMap::new(),
-        Carrying::Merge => target
-            .list(&ReviewFilter::default())?
-            .into_iter()
-            .map(|review| (review.identity().id.clone(), review.data().updated))
-            .collect(),
-    };
+    let held: HashMap<_, _> = target
+        .list(&ReviewFilter::default())?
+        .into_iter()
+        .map(|review| (review.identity().id.clone(), review.data().updated))
+        .collect();
     let carried: Vec<_> = source
         .list(&ReviewFilter::default())?
         .into_iter()
@@ -306,17 +320,12 @@ fn present(root: &Path, paths: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-struct Source {
-    config: ProjectConfig,
-    carrying: Carrying,
-}
-
 fn left_over_source(
     project: &Project,
     root: &Path,
     target: &StoreTarget,
     open_reviews: &dyn Fn(&ProjectConfig) -> Result<SharedReviewStore>,
-) -> Option<Source> {
+) -> Option<ProjectConfig> {
     let config = target.configured(project.config());
     let stores = project.runtime().stores();
     let tasks = stores
@@ -344,10 +353,7 @@ fn left_over_source(
     if let Some(key) = reviews {
         source = source.with(REVIEWS_KEY, key);
     }
-    Some(Source {
-        config: source,
-        carrying: Carrying::Merge,
-    })
+    Some(source)
 }
 
 /// `atm db convert --to <key>`: `project`'s data moved to the stores `key` names (or, on them already, what another
@@ -385,36 +391,23 @@ pub fn convert(
             ))
         })?
     } else {
-        Source {
-            config: config.clone(),
-            carrying: Carrying::Replace,
-        }
+        config.clone()
     };
     let reading = phase("convert: the source read");
-    let source_reviews = open_reviews(&source.config)?;
+    let source_reviews = open_reviews(&source)?;
     refuse_unreadable(&source_reviews.unreadable()?)?;
-    let source_store = stores.open_store(
-        crate::stores::store_key(&source.config),
-        &source.config,
-        None,
-    )?;
-    let record = everything(&source_store, &source.config)?;
+    let source_store = stores.open_store(crate::stores::store_key(&source), &source, None)?;
+    let record = everything(&source_store, &source)?;
     let source_files = source_store.data_files();
     drop((source_store, reading));
     let target_config = target.configured(&config);
     let carrying = phase("convert: the tasks carried");
     let mut target_store = stores.open_store(&target.store, &target_config, project.actor())?;
-    let (tasks, inbox) = carry_tasks(
-        &record,
-        (&mut target_store, &target_config),
-        source.carrying,
-        told,
-    )?;
+    let (tasks, inbox) = carry_tasks(&record, (&mut target_store, &target_config), told)?;
     drop(carrying);
     let carrying = phase("convert: the reviews carried");
     let mut target_reviews = open_reviews(&target_config)?;
-    let (reviews, rewrites) =
-        carry_reviews(&source_reviews, &mut target_reviews, source.carrying, told)?;
+    let (reviews, rewrites) = carry_reviews(&source_reviews, &mut target_reviews, told)?;
     drop(carrying);
     let config_changed = atm_db::open::write_config_values(
         &root,

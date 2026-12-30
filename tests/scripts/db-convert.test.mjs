@@ -1,7 +1,7 @@
 // ATM-1086: `atm db convert` moves a project's tasks, inbox and reviews from the task files to sidedb and back, nothing
 // lost: every task (the archive's too) with every field it holds, the inbox, every review with its comments, drafts and
 // replies. A clone's task file left from before the move refuses every command until convert carries it over, merged
-// by each task's update. Reviews it can't read are refused, never left behind.
+// field by field by their clocks (ADR-022). Reviews it can't read are refused, never left behind.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -140,12 +140,14 @@ test('a task file left from before the move refuses commands until convert merge
   const root = project();
   try {
     atm(root, ['db', 'convert', '--to', 'sidedb']);
-    // A clone that hadn't pulled the move changed CON-2 in its task file, and CON-1 on sidedb is newer
+    atm(root, ['task', 'edit', 'CON-1', '--name', 'Parse the whole config']);
+    // A clone that hadn't pulled the move changed CON-2 in its task file, its name's clock later; CON-1 on sidedb is newer
     const file = path.join(root, '.agentic-task-manager/tasks.json');
     const old = JSON.parse(git(['show', 'HEAD~1:.agentic-task-manager/tasks.json'], root));
     const two = old.tasks.find((t) => t.name === 'Validate the config');
     two.name = 'Validate the config strictly';
     two.updated_at = '2099-01-01T00:00:00Z';
+    two.clocks = { ...two.clocks, name: `4070908800000.0@${two.clocks.name.split('@')[1]}` };
     old.tasks.find((t) => t.name === 'Parse the config').name = 'An older name';
     fs.writeFileSync(file, JSON.stringify(old, null, 2));
     const refused = runAtm(['task', 'list'], root, AGENT);
@@ -157,7 +159,7 @@ test('a task file left from before the move refuses commands until convert merge
     assert.equal(fs.existsSync(file), false);
     const names = JSON.parse(atm(root, ['task', 'list', '--json'])).map((t) => t.name);
     assert.ok(names.includes('Validate the config strictly'), names.join(', '));
-    assert.ok(names.includes('Parse the config'), 'the store’s newer CON-1 stays');
+    assert.ok(names.includes('Parse the whole config'), 'the store’s newer CON-1 stays');
   } finally {
     removeDir(root);
   }

@@ -40,18 +40,18 @@ mod a_second_clone_converting_to_sidedb_from_task_files_older_than_the_store {
 
     #[test]
     fn converting_online_should_keep_the_first_clones_newer_tasks_and_reviews_in_both_clones() {
-        known_failure("ATM-1437", || {
-            let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
-            let (a, b) = (&clones.a, &clones.b);
-            finish_alpha_add_gamma_and_close_cr1_in(a);
-            a.atm(&["db", "convert", "--to", "sidedb"]);
-            b.atm(&["db", "convert", "--to", "sidedb"]);
-            a.atm(&["sync"]);
-            b.atm(&["sync"]);
-            a.atm(&["sync"]);
-            assert_alpha_done_gamma_there_and_cr1_closed_in(a);
-            assert_alpha_done_gamma_there_and_cr1_closed_in(b);
-        });
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        finish_alpha_add_gamma_and_close_cr1_in(a);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        b.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["sync"]);
+        b.atm(&["sync"]);
+        a.atm(&["sync"]);
+        assert_alpha_done_gamma_there_and_cr1_closed_in(a);
+        assert_alpha_done_gamma_there_and_cr1_closed_in(b);
     }
 
     #[test]
