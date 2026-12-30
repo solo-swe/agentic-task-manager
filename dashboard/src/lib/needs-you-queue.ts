@@ -1,6 +1,6 @@
-import type { ProjectSummary, UserNeedReason } from '$generated/api';
+import type { ProjectSummary } from '$generated/api';
 import { placeAddress } from './address';
-import type { NeedsYouChoice } from './needs-you-choice';
+import { chosenNeeds, type NeedsYouChoice } from './needs-you-choice';
 
 /** A project of the workspace, as the queue reads it: its ID and what its summary says waits for you */
 export interface QueueProject {
@@ -16,33 +16,26 @@ export interface QueueItem {
   address: string;
 }
 
-const CHOSEN: Record<UserNeedReason, keyof NeedsYouChoice> = {
-  review: 'review',
-  blocked: 'blocked',
-  together: 'together',
-};
-
 function projectItems(workspace: string, p: QueueProject, choice: NeedsYouChoice): QueueItem[] {
   const s = p.summary;
   if (!s) return [];
+  const chosen = chosenNeeds(s, choice);
   const item = (kind: QueueItem['kind'], label: string, address: string): QueueItem => ({
     kind,
     project: p.id,
     label,
     address,
   });
-  const reviews = choice.code_reviews
-    ? s.needs_you_reviews.map((r) =>
-        item(
-          'review',
-          `${r.reference} ${r.title}`,
-          placeAddress({ level: 'item', workspace, project: p.id, item: { kind: 'review', id: r.reference } }),
-        ),
-      )
-    : [];
-  const tasks = s.needs_you_tasks.flatMap((t) => {
+  const reviews = chosen.reviews.map((r) =>
+    item(
+      'review',
+      `${r.reference} ${r.title}`,
+      placeAddress({ level: 'item', workspace, project: p.id, item: { kind: 'review', id: r.reference } }),
+    ),
+  );
+  const tasks = chosen.tasks.flatMap((t) => {
     const key = t.key ?? t.id;
-    if (!key || !choice[CHOSEN[t.reason]]) return [];
+    if (!key) return [];
     return [
       item(
         'task',

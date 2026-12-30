@@ -79,6 +79,8 @@ pub struct TaskForYou {
     pub reason: UserNeedReason,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<TaskKey>,
+    /// In the active sprint, or the project has none.
+    pub in_active_sprint: bool,
 }
 
 /// How many things need the user, by why.
@@ -125,6 +127,8 @@ pub struct ReviewForYou {
     pub reference: ReviewRef,
     pub title: String,
     pub why: atm_review::waiting::WaitReason,
+    /// Of a task in the active sprint, or the project has none; a review of no task is in none.
+    pub in_active_sprint: bool,
 }
 
 /// A pull request recorded on the project's tasks.

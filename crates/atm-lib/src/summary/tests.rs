@@ -533,19 +533,26 @@ fn what_needs_the_user_is_a_review_waiting_a_block_on_them_or_ready_work_togethe
         &json!({"sprints": [{"id": "Now", "state": "active"}, {"id": "Later"}]}),
     );
     let s = served(&p).unwrap();
-    let ids: Vec<(Value, Value)> = s["needs_you_tasks"]
+    let ids: Vec<(Value, Value, Value)> = s["needs_you_tasks"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|n| (n["id"].clone(), n["reason"].clone()))
+        .map(|n| {
+            (
+                n["id"].clone(),
+                n["reason"].clone(),
+                n["in_active_sprint"].clone(),
+            )
+        })
         .collect();
     assert_eq!(
         ids,
         [
-            (json!("T-1"), json!("review")),
-            (json!("T-3"), json!("review")),
-            (json!("T-4"), json!("blocked")),
-            (json!("T-6"), json!("together"))
+            (json!("T-1"), json!("review"), json!(false)),
+            (json!("T-3"), json!("review"), json!(false)),
+            (json!("T-4"), json!("blocked"), json!(false)),
+            (json!("T-6"), json!("together"), json!(true)),
+            (json!("T-7"), json!("together"), json!(false))
         ]
     );
     assert_eq!(
@@ -608,9 +615,17 @@ fn a_code_review_counts_in_the_active_sprint_by_its_task() {
     let scope = &s["needs_you_by_scope"];
     assert_eq!(scope["all"]["code_reviews"], 3);
     assert_eq!(
-        scope["active_sprint"]["code_reviews"], 2,
-        "T-1's and the one of no task"
+        scope["active_sprint"]["code_reviews"], 1,
+        "T-1's; a review of no task is in no sprint"
     );
+    let in_sprint: Vec<Value> = s["needs_you_reviews"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["in_active_sprint"].clone())
+        .collect();
+    assert_eq!(in_sprint.iter().filter(|v| **v == json!(true)).count(), 1);
+    assert_eq!(in_sprint.len(), 3);
 }
 
 #[test]

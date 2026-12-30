@@ -98,7 +98,7 @@ describe('the project switcher’s numbers (ATM-1414)', () => {
   const entry = (number: number) => ({
     number,
     label: `#${number}`,
-    waiting: 0,
+    needs: [],
     address: `/to/${number}`,
     current: false,
   });

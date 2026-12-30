@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppTab } from '../../src/lib/app-tabs.svelte';
 import type { ProjectEntry } from '../../src/lib/load';
-import { EVERY_KIND } from '../../src/lib/needs-you-choice';
+import { DEFAULT_CHOICE } from '../../src/lib/needs-you-choice';
 import {
   entryNumbers,
   markRowsUpgraded,
@@ -178,7 +178,29 @@ describe('a Projects row’s badge (ATM-904)', () => {
       path: `/work/${id}`,
       missing: false,
       summary: {
-        ...summary({ needs_you: { review, blocked_on_user: blocked, together, code_reviews: reviews } }),
+        ...summary({
+          needs_you_tasks: (
+            [
+              ['review', review],
+              ['blocked', blocked],
+              ['together', together],
+            ] as const
+          ).flatMap(([reason, n]) =>
+            Array.from({ length: n }, (_, i) => ({
+              id: `${reason}-${i}`,
+              name: reason,
+              reason,
+              in_active_sprint: true,
+            })),
+          ),
+          needs_you_reviews: Array.from({ length: reviews }, (_, i) => ({
+            id: `r${i}`,
+            reference: `CR-${i}`,
+            title: 'R',
+            why: 'review' as const,
+            in_active_sprint: true,
+          })),
+        }),
         inbox: { open: 9, questions: asked },
       },
     }) as unknown as ProjectEntry;
@@ -199,24 +221,26 @@ describe('a Projects row’s badge (ATM-904)', () => {
     ['gone', 0, 'a project no longer listed'],
     ['*', 16, 'All Projects: every project’s'],
   ])('%s: %i (%s)', (home, count) => {
-    expect(rowBadge(home, projects, true, EVERY_KIND)).toBe(count);
+    expect(rowBadge(home, projects, true, DEFAULT_CHOICE)).toBe(count);
   });
 
   it('with the Inbox off (ATM-964), its questions aren’t counted', () => {
-    expect(rowBadge('a', projects, false, EVERY_KIND)).toBe(10);
-    expect(rowBadge('*', projects, false, EVERY_KIND)).toBe(11);
+    expect(rowBadge('a', projects, false, DEFAULT_CHOICE)).toBe(10);
+    expect(rowBadge('*', projects, false, DEFAULT_CHOICE)).toBe(11);
   });
 
   it('counts only the kinds Settings chose (ATM-1094); with the count off the rows, the questions alone', () => {
-    const reviewsOnly = { ...EVERY_KIND, review: false, blocked: false, together: false };
+    const reviewsOnly = { ...DEFAULT_CHOICE, review: false, blocked: false, together: false };
     expect(rowBadge('a', projects, true, reviewsOnly)).toBe(9);
     expect(rowBadge('a', projects, true, null)).toBe(5);
     expect(rowBadge('*', projects, false, null)).toBe(0);
   });
 
   it('none without a summary, or with no projects', () => {
-    expect(rowBadge('a', [{ id: 'a', name: 'a', path: '', missing: false, summary: null }], true, EVERY_KIND)).toBe(0);
-    expect(rowBadge('*', [], true, EVERY_KIND)).toBe(0);
+    expect(rowBadge('a', [{ id: 'a', name: 'a', path: '', missing: false, summary: null }], true, DEFAULT_CHOICE)).toBe(
+      0,
+    );
+    expect(rowBadge('*', [], true, DEFAULT_CHOICE)).toBe(0);
   });
 });
 

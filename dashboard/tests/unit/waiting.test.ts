@@ -94,13 +94,13 @@ describe('needsYouItems', () => {
   it('lists the summary’s tasks with why and their keys, in its order, none without an ID', () => {
     expect(
       needsYouItems([
-        { id: 'A', name: 'a', reason: 'review' },
-        { id: null, name: 'lost', reason: 'blocked' },
-        { id: 'K', key: 'ATM-7', name: 'k', reason: 'together' },
+        { id: 'A', name: 'a', reason: 'review', in_active_sprint: true },
+        { id: null, name: 'lost', reason: 'blocked', in_active_sprint: true },
+        { id: 'K', key: 'ATM-7', name: 'k', reason: 'together', in_active_sprint: true },
       ]),
     ).toEqual([
-      { id: 'A', name: 'a', reason: 'review' },
-      { id: 'K', key: 'ATM-7', name: 'k', reason: 'together' },
+      { id: 'A', name: 'a', reason: 'review', in_active_sprint: true },
+      { id: 'K', key: 'ATM-7', name: 'k', reason: 'together', in_active_sprint: true },
     ]);
     expect(needsYouItems([])).toEqual([]);
   });

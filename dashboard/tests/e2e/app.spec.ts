@@ -3005,7 +3005,7 @@ test.describe('the dashboard in the atm app', () => {
     await tasksServer.asApp();
     tasksServer.use('standard');
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
-    const every = { review: true, code_reviews: true, blocked: true, together: true, active_sprint_only: false };
+    const every = { review: true, code_reviews: true, blocked: true, together: true, active_sprint_only: true };
     await expect
       .poll(() => tasksServer.needsYouCalls.at(-1))
       .toEqual({ workspace: 'default', choice: every, badge: true, notify: true });
@@ -3020,18 +3020,18 @@ test.describe('the dashboard in the atm app', () => {
       .poll(() => tasksServer.needsYouCalls.at(-1))
       .toEqual({ workspace: 'default', choice: every, badge: false, notify: false });
     await page.locator('label:has(#notify-kind-blocked)').click();
-    await page.locator('#notify-scope-active').click();
+    await page.locator('#notify-scope-all').click();
     await expect
       .poll(() => tasksServer.needsYouCalls.at(-1))
       .toEqual({
         workspace: 'default',
-        choice: { ...every, blocked: false, active_sprint_only: true },
+        choice: { ...every, blocked: false, active_sprint_only: false },
         badge: false,
         notify: false,
       });
   });
 
-  test('what needs you, as Settings counts it (ATM-1094): on the title bar and a project’s row, of every sprint or the active one', async ({
+  test('what needs you, as Settings counts it (ATM-1094): on the title bar and a project’s row, of the active sprint or every one', async ({
     page,
     tasksServer,
   }) => {
@@ -3048,15 +3048,16 @@ test.describe('the dashboard in the atm app', () => {
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
     const titleCount = page.locator('#app-titlebar-count');
     const rowCount = page.locator(`#app-sidebar-projects [data-row="${tasksServer.projectId}"] .app-sidebar-badge`);
-    await expect(titleCount).toHaveText('3');
-    await expect(rowCount).toHaveAttribute('title', '3 waiting for you');
-    await expect.poll(() => page.title()).toMatch(/^\(3\) /);
+    await expect(titleCount).toHaveText('1');
+    await expect(rowCount).toHaveAttribute('title', '1 waiting for you');
+    await expect.poll(() => page.title()).toMatch(/^\(1\) /);
 
     await tasksServer.chooseMenu({ kind: 'settings' });
     await page.locator('#settings-item-general').click();
+    await page.locator('#notify-scope-all').click();
+    await expect(titleCount).toHaveText('3');
+    await expect(rowCount).toHaveAttribute('title', '3 waiting for you');
     await page.locator('#notify-scope-active').click();
-    await expect(titleCount).toHaveText('1');
-    await expect(rowCount).toHaveAttribute('title', '1 waiting for you');
     await page.locator('label:has(#notify-kind-review)').click();
     await expect(titleCount).toHaveCount(0);
     await expect(rowCount).toHaveCount(0);

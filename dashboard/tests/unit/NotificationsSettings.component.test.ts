@@ -9,7 +9,7 @@ vi.mock('../../src/lib/api/http', async (actual) => ({
   },
 }));
 
-const { EVERY_KIND } = await import('../../src/lib/needs-you-choice');
+const { DEFAULT_CHOICE } = await import('../../src/lib/needs-you-choice');
 const { dashboard } = await import('../../src/lib/state.svelte');
 const NotificationsSettings = (await import('../../src/lib/settings/NotificationsSettings.svelte')).default;
 
@@ -19,7 +19,7 @@ const switches = (container: HTMLElement, group: string) =>
 
 beforeEach(() => {
   where.app = false;
-  dashboard.setNeedsYouChoice(EVERY_KIND);
+  dashboard.setNeedsYouChoice(DEFAULT_CHOICE);
   dashboard.setNeedsYouTitle(true);
   dashboard.setNeedsYouTab(true);
   dashboard.setNeedsYouBadge(true);
@@ -43,15 +43,15 @@ describe('Settings ▸ General ▸ Notifications (ATM-1094)', () => {
     }
   });
 
-  it('the scope: all sprints until the active sprint is chosen, one checked at a time', async () => {
+  it('the scope: the active sprint until all sprints are chosen (ATM-1411), one checked at a time', async () => {
     const { container } = render(NotificationsSettings);
     const scope = (id: string) => container.querySelector(`#notify-scope-${id}`)!;
-    expect([scope('all'), scope('active')].map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'false']);
-    await fireEvent.click(scope('active'));
-    expect(dashboard.needsYouChoice.active_sprint_only).toBe(true);
     expect([scope('all'), scope('active')].map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'true']);
     await fireEvent.click(scope('all'));
     expect(dashboard.needsYouChoice.active_sprint_only).toBe(false);
+    expect([scope('all'), scope('active')].map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    await fireEvent.click(scope('active'));
+    expect(dashboard.needsYouChoice.active_sprint_only).toBe(true);
   });
 
   it('in the browser, the title bar and a project’s tab; the icon and the notification are the app’s', async () => {

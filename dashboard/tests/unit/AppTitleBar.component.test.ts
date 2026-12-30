@@ -9,6 +9,7 @@ import AppTitleBar from '../../src/lib/shell/AppTitleBar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
+import { summary } from './summary.helpers';
 
 vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
@@ -121,17 +122,24 @@ describe('AppTitleBar (T-513)', () => {
       if (command === 'set_title') titles.push((args as { title: string }).title);
       return null;
     });
-    const scoped = (review: number, blocked: number) => ({
-      needs_you: { review: 0, blocked_on_user: 0, together: 0, code_reviews: 0 },
-      needs_you_by_scope: {
-        all: { review, blocked_on_user: blocked, together: 0, code_reviews: 0 },
-        active_sprint: { review: 0, blocked_on_user: blocked, together: 0, code_reviews: 0 },
-      },
+    const item = (reason: 'review' | 'blocked', inSprint: boolean, n: number) => ({
+      id: `${reason}-${n}`,
+      name: reason,
+      reason,
+      in_active_sprint: inSprint,
     });
+    const waiting = (review: number, blocked: number) =>
+      summary({
+        needs_you_tasks: [
+          ...Array.from({ length: review }, (_, i) => item('review', false, i)),
+          ...Array.from({ length: blocked }, (_, i) => item('blocked', true, i)),
+        ],
+      });
     dashboard.projects = [
-      { id: 'a', name: 'A', path: '/a', missing: false, summary: scoped(2, 1) },
-      { id: 'b', name: 'B', path: '/b', missing: false, summary: scoped(1, 0) },
+      { id: 'a', name: 'A', path: '/a', missing: false, summary: waiting(2, 1) },
+      { id: 'b', name: 'B', path: '/b', missing: false, summary: waiting(1, 0) },
     ] as unknown as typeof dashboard.projects;
+    dashboard.setNeedsYouChoice({ active_sprint_only: false });
     const { container } = render(AppTitleBar, { title: 'Standard Project' });
     const count = () => container.querySelector('#app-titlebar-count')?.textContent ?? null;
     expect(count()).toBe('4');
@@ -143,6 +151,22 @@ describe('AppTitleBar (T-513)', () => {
     await waitFor(() => expect(count()).toBeNull());
     expect(document.title).toBe('Standard Project');
     dashboard.setNeedsYouTitle(true);
-    dashboard.setNeedsYouChoice({ active_sprint_only: false });
+  });
+
+  it('under the zoom shell no count beside the title: what needs you is the sub-title bar’s (ATM-1411)', () => {
+    dashboard.projects = [
+      {
+        id: 'a',
+        name: 'A',
+        path: '/a',
+        missing: false,
+        summary: summary({ needs_you: { review: 1, blocked_on_user: 0, together: 0, code_reviews: 0 } }),
+      },
+    ] as unknown as typeof dashboard.projects;
+    dashboard.layout = 'tab';
+    customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
+    const { container } = render(AppTitleBar, { title: 'Standard Project' });
+    expect(container.querySelector('#app-titlebar-count')).toBeNull();
+    customization.value = defaultCustomization();
   });
 });

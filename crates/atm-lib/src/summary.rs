@@ -699,46 +699,51 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
                 by_scope.active_sprint.add(reason);
             }
         }
-        let reason = any_scope.filter(|r| *r != UserNeedReason::Together || in_active);
-        if let Some(reason) = reason {
+        if let Some(reason) = any_scope {
             needs_you_tasks.push(TaskForYou {
                 id: t.id().cloned(),
                 name: capped(t.name()),
                 reason,
                 key: key(settings, Some(t)),
+                in_active_sprint: in_active,
             });
         }
     }
-    let reasons = |r: UserNeedReason| needs_you_tasks.iter().filter(|n| n.reason == r).count();
-    by_scope.all.code_reviews = waiting_reviews.len();
-    by_scope.active_sprint.code_reviews = match active {
-        None => waiting_reviews.len(),
-        Some(a) => {
-            let in_sprint: Vec<(Option<TaskKey>, Option<&TaskId>)> = open
-                .iter()
-                .filter(|t| sprint_id_of(vocab, t).as_ref() == Some(a.id()))
-                .map(|t| (key(settings, Some(t)), t.id()))
-                .chain(
-                    finished
-                        .iter()
-                        .filter(|f| f.sprint.as_ref() == Some(a.id()))
-                        .map(|f| (f.key.clone(), f.id())),
-                )
-                .collect();
-            let names_sprint_task = |h: &TaskHandle| {
-                in_sprint.iter().any(|(k, id)| {
-                    k.as_ref().is_some_and(|k| h.is_named(&k.to_string()))
-                        || id.is_some_and(|id| h.is_named(id.as_ref()))
-                })
-            };
-            waiting_reviews
-                .iter()
-                .filter(|w| {
-                    w.review.covers().is_empty() || w.review.covers().iter().any(names_sprint_task)
-                })
-                .count()
-        }
+    let reasons = |r: UserNeedReason| {
+        needs_you_tasks
+            .iter()
+            .filter(|n| n.reason == r && (r != UserNeedReason::Together || n.in_active_sprint))
+            .count()
     };
+    let in_sprint: Vec<(Option<TaskKey>, Option<&TaskId>)> = match active {
+        None => Vec::new(),
+        Some(a) => open
+            .iter()
+            .filter(|t| sprint_id_of(vocab, t).as_ref() == Some(a.id()))
+            .map(|t| (key(settings, Some(t)), t.id()))
+            .chain(
+                finished
+                    .iter()
+                    .filter(|f| f.sprint.as_ref() == Some(a.id()))
+                    .map(|f| (f.key.clone(), f.id())),
+            )
+            .collect(),
+    };
+    let names_sprint_task = |h: &TaskHandle| {
+        in_sprint.iter().any(|(k, id)| {
+            k.as_ref().is_some_and(|k| h.is_named(&k.to_string()))
+                || id.is_some_and(|id| h.is_named(id.as_ref()))
+        })
+    };
+    let review_in_active: Vec<bool> = waiting_reviews
+        .iter()
+        .map(|w| active.is_none() || w.review.covers().iter().any(names_sprint_task))
+        .collect();
+    by_scope.all.code_reviews = waiting_reviews.len();
+    by_scope.active_sprint.code_reviews = review_in_active
+        .iter()
+        .filter(|in_active| **in_active)
+        .count();
 
     let todo_refs: Vec<&Todo> = todo.iter().collect();
     let cutoff = current - BOARD_DONE;
@@ -828,11 +833,13 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
         needs_you_tasks,
         needs_you_reviews: waiting_reviews
             .iter()
-            .map(|w| ReviewForYou {
+            .zip(&review_in_active)
+            .map(|(w, in_active)| ReviewForYou {
                 id: w.review.identity().id.clone(),
                 reference: w.review.identity().reference.clone(),
                 title: capped(Some(w.review.data().title.as_str())),
                 why: w.reason,
+                in_active_sprint: *in_active,
             })
             .collect(),
         git: git_summary(project, &with_prs),

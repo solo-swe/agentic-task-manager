@@ -1,31 +1,45 @@
 import { describe, expect, it } from 'vitest';
+import type { ReviewForYou, TaskForYou } from '$generated/api';
 import type { ProjectEntry } from '../../src/lib/load';
 import {
   chosenCount,
+  chosenLines,
+  chosenNeeds,
   chosenTotal,
   countedTitle,
-  EVERY_KIND,
+  DEFAULT_CHOICE,
   knownChoice,
   NEEDS_YOU_KINDS,
   type NeedsYouChoice,
 } from '../../src/lib/needs-you-choice';
 import { summary } from './summary.helpers';
 
-const counts = (base: number) => ({
-  review: base,
-  code_reviews: base * 2,
-  blocked_on_user: base * 4,
-  together: base * 8,
-});
-const project = (id: string, scoped = true, missing = false): ProjectEntry => ({
+const review = (n: number, inSprint: boolean): ReviewForYou =>
+  ({
+    id: `r${n}`,
+    reference: `CR-${n}`,
+    title: `Review ${n}`,
+    why: 'review',
+    in_active_sprint: inSprint,
+  }) as ReviewForYou;
+const task = (key: string, reason: TaskForYou['reason'], inSprint: boolean): TaskForYou =>
+  ({ id: key, key, name: `Task ${key}`, reason, in_active_sprint: inSprint }) as TaskForYou;
+const needs = {
+  needs_you_reviews: [review(1, true), review(2, false)],
+  needs_you_tasks: [
+    task('A-1', 'review', true),
+    task('A-2', 'blocked', true),
+    task('A-3', 'blocked', false),
+    task('A-4', 'together', true),
+    task('A-5', 'together', false),
+  ],
+};
+const project = (id: string, missing = false): ProjectEntry => ({
   id,
   name: id,
   path: `/work/${id}`,
   missing,
-  summary: summary({
-    needs_you: counts(1000),
-    ...(scoped ? { needs_you_by_scope: { all: counts(1), active_sprint: counts(16) } } : {}),
-  }),
+  summary: summary(needs),
 });
 const only = (kind: keyof NeedsYouChoice | null, active_sprint_only = false): NeedsYouChoice => ({
   review: kind === 'review',
@@ -35,36 +49,47 @@ const only = (kind: keyof NeedsYouChoice | null, active_sprint_only = false): Ne
   active_sprint_only,
 });
 
-describe('what Settings counts as needing you (ATM-1094)', () => {
+describe('what needs you, one rule for every count (ATM-1094, ATM-1411)', () => {
   it.each([
-    ['review', 1, 16],
-    ['code_reviews', 2, 32],
-    ['blocked', 4, 64],
-    ['together', 8, 128],
-  ] as const)('%s alone: %i of every task, %i of the active sprint', (kind, all, sprint) => {
+    ['review', 1, 1],
+    ['code_reviews', 2, 1],
+    ['blocked', 2, 1],
+    ['together', 2, 1],
+  ] as const)('%s alone: %i of every sprint, %i of the active sprint', (kind, all, sprint) => {
     expect(chosenCount(project('a'), only(kind))).toBe(all);
     expect(chosenCount(project('a'), only(kind, true))).toBe(sprint);
   });
 
-  it('every kind adds them all up, in the scope chosen; none chosen counts nothing', () => {
-    expect(chosenCount(project('a'), EVERY_KIND)).toBe(15);
-    expect(chosenCount(project('a'), { ...EVERY_KIND, active_sprint_only: true })).toBe(240);
+  it('by default every kind of the active sprint: work planned for later, and a review of no task, aren’t counted', () => {
+    expect(chosenCount(project('a'), DEFAULT_CHOICE)).toBe(4);
+    expect(chosenCount(project('a'), { ...DEFAULT_CHOICE, active_sprint_only: false })).toBe(7);
     expect(chosenCount(project('a'), only(null))).toBe(0);
   });
 
-  it('a server without the scopes: its one count of each kind, in either scope', () => {
-    expect(chosenCount(project('old', false), only('blocked'))).toBe(4000);
-    expect(chosenCount(project('old', false), only('blocked', true))).toBe(4000);
+  it('the items counted, a line each, as a badge lists them', () => {
+    expect(chosenLines(project('a'), DEFAULT_CHOICE)).toEqual([
+      'CR-1 Review 1',
+      'A-1 Task A-1: to review',
+      'A-2 Task A-2: a question for you',
+      'A-4 Task A-4: to do with you',
+    ]);
+  });
+
+  it('an older server marks nothing out of the sprint: all it lists counts', () => {
+    const old = { needs_you_reviews: [{ ...review(1, true), in_active_sprint: undefined }], needs_you_tasks: [] };
+    expect(chosenNeeds(old as never, DEFAULT_CHOICE).reviews).toHaveLength(1);
+    expect(chosenNeeds({}, DEFAULT_CHOICE)).toEqual({ reviews: [], tasks: [] });
   });
 
   it('nothing for a project without a summary, or whose folder is gone', () => {
-    expect(chosenCount({ id: 'a', name: 'a', path: '', missing: false, summary: null }, EVERY_KIND)).toBe(0);
-    expect(chosenCount(project('gone', true, true), EVERY_KIND)).toBe(0);
+    expect(chosenCount({ id: 'a', name: 'a', path: '', missing: false, summary: null }, DEFAULT_CHOICE)).toBe(0);
+    expect(chosenCount(project('gone', true), DEFAULT_CHOICE)).toBe(0);
+    expect(chosenLines(project('gone', true), DEFAULT_CHOICE)).toEqual([]);
   });
 
   it('the workspace’s total is its projects’ counts added up; none for no projects', () => {
-    expect(chosenTotal([project('a'), project('b'), project('c', true, true)], only('review'))).toBe(2);
-    expect(chosenTotal([], EVERY_KIND)).toBe(0);
+    expect(chosenTotal([project('a'), project('b'), project('c', true)], only('review'))).toBe(2);
+    expect(chosenTotal([], DEFAULT_CHOICE)).toBe(0);
   });
 
   it('the kinds are listed in Settings’ order, one for each switch of the choice', () => {
@@ -73,17 +98,17 @@ describe('what Settings counts as needing you (ATM-1094)', () => {
 });
 
 describe('a kept choice (ATM-1094)', () => {
-  it('every kind of every task when nothing is kept, or something that isn’t a choice', () => {
-    for (const kept of [undefined, null, 'all', 3, [], {}]) expect(knownChoice(kept)).toEqual(EVERY_KIND);
+  it('the default when nothing is kept, or something that isn’t a choice', () => {
+    for (const kept of [undefined, null, 'all', 3, [], {}]) expect(knownChoice(kept)).toEqual(DEFAULT_CHOICE);
   });
 
   it('each part as kept; a malformed or missing part as its default', () => {
-    expect(knownChoice({ review: false, together: 'no', active_sprint_only: true, extra: false })).toEqual({
+    expect(knownChoice({ review: false, together: 'no', active_sprint_only: false, extra: false })).toEqual({
       review: false,
       code_reviews: true,
       blocked: true,
       together: true,
-      active_sprint_only: true,
+      active_sprint_only: false,
     });
   });
 });

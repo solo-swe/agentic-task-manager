@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LoadedProject, ProjectEntry, RemoteProject } from '../../src/lib/load';
 import type { Task } from '../../src/lib/types';
-import { EVERY_KIND } from '../../src/lib/needs-you-choice';
+import { DEFAULT_CHOICE } from '../../src/lib/needs-you-choice';
 import { DEFAULT_VOCABULARY } from '../../src/lib/vocab';
 
 const f = vi.hoisted(() => ({
@@ -1365,10 +1365,10 @@ describe('preferences', () => {
 
   it('what counts as needing you (ATM-1094): a part changed, the rest kept, the whole choice kept', () => {
     const s = new DashboardState();
-    expect(s.needsYouChoice).toEqual(EVERY_KIND);
+    expect(s.needsYouChoice).toEqual(DEFAULT_CHOICE);
     s.setNeedsYouChoice({ blocked: false });
-    s.setNeedsYouChoice({ active_sprint_only: true });
-    const chosen = { ...EVERY_KIND, blocked: false, active_sprint_only: true };
+    s.setNeedsYouChoice({ active_sprint_only: false });
+    const chosen = { ...DEFAULT_CHOICE, blocked: false, active_sprint_only: false };
     expect([s.needsYouChoice, f.prefs.needsYouChoice]).toEqual([chosen, chosen]);
     f.prefs.needsYouChoice = { ...chosen, review: 'no' };
     expect(new DashboardState().needsYouChoice).toEqual({ ...chosen, review: true });

@@ -28,7 +28,7 @@ fn a_projects_summary_counts_the_reviews_waiting_on_the_user_once() {
     let link = task(&project, "T-1")["code_reviews"][0]["id"].clone();
     assert_eq!(
         s["needs_you_reviews"],
-        json!([{ "id": link, "reference": "CR-1", "title": "One", "why": "review" }])
+        json!([{ "id": link, "reference": "CR-1", "title": "One", "why": "review", "in_active_sprint": true }])
     );
     let mut hakan = reopen(&dir.0, "Hakan");
     let mut reviews = atm_lib::reviews::store(&hakan).unwrap();

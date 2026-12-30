@@ -1,19 +1,19 @@
 import { placeAddress, type Place, type Scope } from './address';
 import { ITEM_VIEW } from './crumbs';
 
-/** A project of the workspace, as the switcher numbers it: its ID, its name, and how many things in it need you */
+/** A project of the workspace, as the switcher numbers it: its ID, its name, and what in it needs you, a line each */
 export interface SwitcherProject {
   id: string;
   name: string;
-  waiting: number;
+  needs: readonly string[];
 }
 
-/** One entry of the switcher: its number (0 All projects, then each project), what it says, how many things need you
- * there, where its click goes, and whether it is where you are */
+/** One entry of the switcher: its number (0 All projects, then each project), what it says, what needs you there (a
+ * line each, its badge counting them), where its click goes, and whether it is where you are */
 export interface SwitcherEntry {
   number: number;
   label: string;
-  waiting: number;
+  needs: readonly string[];
   address: string;
   current: boolean;
 }
@@ -97,14 +97,14 @@ export function switcherEntries(
   const all: SwitcherEntry = {
     number: 0,
     label: ALL_PROJECTS,
-    waiting: projects.reduce((n, p) => n + p.waiting, 0),
+    needs: projects.flatMap((p) => p.needs.map((line) => `${p.name}: ${line}`)),
     address: entryAddress(workspace, { kind: 'all' }, place, views),
     current: at?.kind === 'all',
   };
   const entries = projects.map((p, i) => ({
     number: i + 1,
     label: p.name,
-    waiting: p.waiting,
+    needs: p.needs,
     address: entryAddress(workspace, { kind: 'project', id: p.id }, place, views),
     current: at?.kind === 'project' && at.id === p.id,
   }));

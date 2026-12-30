@@ -1,7 +1,7 @@
 import { placeOf } from '../../address';
 import { availableView, featureOn, shownTabs } from '../../customization';
 import { customization } from '../../customization.svelte';
-import { chosenCount } from '../../needs-you-choice';
+import { chosenLines } from '../../needs-you-choice';
 import { readStored, writeStored } from '../../prefs';
 import { switcherEntries, type SwitcherEntries } from '../../project-switcher';
 import { dashboard } from '../../state.svelte';
@@ -46,7 +46,7 @@ export function pageSwitcher(): SwitcherEntries | null {
       .map((p) => ({
         id: p.id,
         name: dashboard.nameOf(p.id) ?? p.name,
-        waiting: chosenCount(p, dashboard.needsYouChoice),
+        needs: chosenLines(p, dashboard.needsYouChoice),
       })),
     {
       project: shownTabs<string>(availableView(c, 'project', c.project_view)),

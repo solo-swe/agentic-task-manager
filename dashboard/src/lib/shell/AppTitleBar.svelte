@@ -97,7 +97,7 @@
     </div>
   {/if}
   <!-- What needs you in the workspace (ATM-1094), whatever the tab shows in the title's place -->
-  {#if waiting}
+  {#if waiting && !dashboard.zoomShell}
     <span
       class="app-titlebar-count"
       id="app-titlebar-count"

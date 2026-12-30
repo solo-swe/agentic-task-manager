@@ -1,7 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EVERY_KIND } from '../../src/lib/needs-you-choice';
+import { DEFAULT_CHOICE } from '../../src/lib/needs-you-choice';
 import QueueBar from '../../src/lib/shell/zoom/QueueBar.svelte';
 import QueueStart from '../../src/lib/shell/zoom/QueueStart.svelte';
 import { queueWalk } from '../../src/lib/shell/zoom/queue.svelte';
@@ -44,7 +44,7 @@ describe('queue mode (ATM-1418)', () => {
   beforeEach(() => {
     navigate.mockClear();
     dashboard.workspace = 'default';
-    dashboard.needsYouChoice = EVERY_KIND;
+    dashboard.needsYouChoice = DEFAULT_CHOICE;
     withProjects(waiting(1, ['A-1']), waiting(0, ['B-1']));
   });
   afterEach(() => {

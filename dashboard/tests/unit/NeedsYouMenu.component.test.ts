@@ -6,9 +6,9 @@ import type { NeedsYouItem } from '../../src/lib/waiting';
 import { press, settled } from './components.helpers';
 
 const ITEMS: NeedsYouItem[] = [
-  { id: 'T-005', name: 'Post editor', reason: 'review' },
-  { id: 'T-008', name: 'Editor keyboard shortcuts', reason: 'blocked' },
-  { id: 'T-010', name: 'Search', reason: 'blocked' },
+  { id: 'T-005', name: 'Post editor', reason: 'review', in_active_sprint: true },
+  { id: 'T-008', name: 'Editor keyboard shortcuts', reason: 'blocked', in_active_sprint: true },
+  { id: 'T-010', name: 'Search', reason: 'blocked', in_active_sprint: true },
 ];
 
 function setup(items: NeedsYouItem[], extra: Record<string, unknown> = {}) {
