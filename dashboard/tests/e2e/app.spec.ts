@@ -2136,6 +2136,36 @@ test.describe('the dashboard in the atm app', () => {
     expect(family).toBe('Inter');
   });
 
+  test('headings in Space Grotesk and keys in JetBrains Mono, the fonts it carries, drawn (ATM-1411)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    await expect(page.locator('.kanban-card-id').first()).toBeVisible();
+    const loaded = await page.evaluate(async () => {
+      await document.fonts.load('16px "Space Grotesk"', 'Kanban');
+      await document.fonts.load('12px "JetBrains Mono"', 'T-001');
+      await document.fonts.ready;
+      return [...document.fonts]
+        .filter((f) => ['Space Grotesk', 'JetBrains Mono'].includes(f.family.replaceAll('"', '')))
+        .map((f) => [f.family.replaceAll('"', ''), f.status]);
+    });
+    expect(loaded).toEqual([
+      ['Space Grotesk', 'loaded'],
+      ['JetBrains Mono', 'loaded'],
+    ]);
+    const first = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el) => getComputedStyle(el).fontFamily.split(',')[0].replaceAll('"', '').trim());
+    expect(await first('h1')).toBe('Space Grotesk');
+    expect(await first('.kanban-card-id')).toBe('JetBrains Mono');
+    expect(await first('#app-sidebar-pinned-heading')).toBe('Inter');
+  });
+
   test('the sidebar takes its colors from the page’s: a custom Background or Text changes it (ATM-1383)', async ({
     page,
     tasksServer,

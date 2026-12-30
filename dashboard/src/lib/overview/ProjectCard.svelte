@@ -552,7 +552,7 @@
     flex-shrink: 0;
   }
   .project-card-work-id {
-    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-family: var(--font-mono);
     color: var(--text-muted);
   }
   .project-card-work-name {
@@ -594,7 +594,7 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-family: var(--font-mono);
     color: var(--text);
   }
   a.project-card-pr {

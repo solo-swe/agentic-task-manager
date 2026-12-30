@@ -155,7 +155,7 @@
     border-radius: var(--radius-md);
     background: color-mix(in srgb, var(--cyan) 12%, transparent);
     color: var(--cyan);
-    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-family: var(--font-mono);
     cursor: pointer;
   }
   .uc-badge:hover {
@@ -167,7 +167,7 @@
     border-radius: var(--radius-md);
     background: color-mix(in srgb, var(--pink) 12%, transparent);
     color: var(--pink);
-    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-family: var(--font-mono);
   }
   .deps-label {
     font-size: var(--text-xs);

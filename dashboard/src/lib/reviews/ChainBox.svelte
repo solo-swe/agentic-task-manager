@@ -463,7 +463,7 @@
     padding: var(--space-2) var(--space-5);
     border-left: 3px solid var(--border);
     color: var(--text-muted);
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: var(--text-sm);
     white-space: pre-wrap;
   }

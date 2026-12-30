@@ -217,7 +217,7 @@
   }
   .task-editor textarea {
     resize: vertical;
-    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-family: var(--font-mono);
     font-size: var(--text-sm);
   }
   .task-editor :is(input, textarea, select):focus {

@@ -20,7 +20,7 @@
     gap: var(--space-1);
     max-width: 160px;
     overflow: hidden;
-    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-family: var(--font-mono);
     font-size: var(--text-xs);
     padding: var(--space-1) var(--space-3);
     border-radius: var(--radius-lg);

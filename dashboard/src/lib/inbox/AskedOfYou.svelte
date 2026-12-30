@@ -114,7 +114,7 @@
   }
   .inbox-id {
     color: var(--text-muted);
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
   }
   .inbox-asked-title {
     font-weight: 600;

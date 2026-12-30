@@ -491,7 +491,7 @@
     background: none;
     color: var(--text-muted);
     font: inherit;
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: calc(var(--text-xs) * var(--zoom));
     user-select: none;
     /* Its text centered in one line of the code, as the code's text is in its line (ATM-652): level with it, and on a

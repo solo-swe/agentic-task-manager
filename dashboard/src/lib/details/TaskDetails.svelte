@@ -1055,7 +1055,7 @@
   /* Files, and the use cases and requirements above them (T-403): one entry a line */
   .detail-files,
   .detail-refs {
-    font-family: 'SF Mono', 'Fira Code', monospace;
+    font-family: var(--font-mono);
     font-size: var(--text-sm);
     color: var(--text-muted);
   }

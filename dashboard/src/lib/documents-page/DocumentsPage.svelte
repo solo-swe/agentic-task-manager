@@ -305,7 +305,7 @@
   }
   .documents-file {
     color: var(--text-muted);
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: var(--text-xs);
     min-width: 0;
     overflow: hidden;

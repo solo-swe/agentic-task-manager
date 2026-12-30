@@ -465,7 +465,7 @@
     cursor: pointer;
   }
   .review-file-status {
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: var(--text-xs);
     font-weight: 700;
     color: var(--yellow);
@@ -485,7 +485,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-weight: 600;
   }
   .review-file-counts,
@@ -533,7 +533,7 @@
     border-radius: var(--radius-md);
     background: var(--bg);
     color: var(--text-muted);
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: var(--text-sm);
     white-space: pre-wrap;
   }
@@ -571,7 +571,7 @@
     font-size: var(--text-sm);
   }
   .review-submodule-move code {
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     color: var(--text);
   }
   .review-submodule-move a {

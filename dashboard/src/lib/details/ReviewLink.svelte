@@ -87,7 +87,7 @@
     padding: var(--space-1) var(--space-5);
   }
   .review-link-ref {
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
   }
   /* Colored as the Reviews list colors a status (ATM-621): approved green, sent back red, waiting and live the
      accent, closed and draft muted */

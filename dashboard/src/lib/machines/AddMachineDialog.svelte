@@ -403,7 +403,7 @@
     cursor: pointer;
   }
   .add-machine-fingerprint {
-    font-family: var(--font-mono, monospace);
+    font-family: var(--font-mono);
     font-weight: 600;
     overflow-wrap: anywhere;
   }

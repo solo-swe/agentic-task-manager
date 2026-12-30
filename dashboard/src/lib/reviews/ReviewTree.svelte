@@ -341,7 +341,7 @@
   .review-file-status {
     display: inline-block;
     width: 1.2em;
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-weight: 700;
     color: var(--yellow);
   }
@@ -355,7 +355,7 @@
     color: var(--accent);
   }
   .review-file-counts {
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: var(--text-2xs);
     color: var(--text-muted);
     white-space: nowrap;

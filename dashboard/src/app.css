@@ -25,6 +25,24 @@ body {
   font-size: var(--text-sm);
 }
 
+/* Headings and titles in the display face (ATM-1411): the page's and a panel's, a tile's or card's name on the zoom
+   shell's levels, the crumbs; a document keeps its own page style, and the sidebar's small section labels the text's */
+h1,
+h2,
+h3,
+.crumb-bar,
+.workspace-level-card-name,
+.workspaces-level-card-name,
+.level-tile-name {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+.compmd-page :is(h1, h2, h3),
+.app-sidebar-heading {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+}
+
 /* The app itself, in app.html: its text keeps the browser's base size it was designed on */
 .app-root {
   font-size: medium;
@@ -154,7 +172,7 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
   margin-bottom: var(--space-1);
 }
 .compmd-page code {
-  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-sm);
   background: var(--surface2);
   padding: 0 var(--space-2);
@@ -195,7 +213,7 @@ html[data-layout='tab'] .projects-toolbar:not(:has(*)) {
 }
 .compmd-code-bar::before {
   color: var(--text);
-  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-weight: 600;
 }
 .compmd-code-bar:not([data-language=''])::after {
@@ -1474,7 +1492,7 @@ button.menu-trigger:hover,
 }
 
 .task-id {
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-md);
   color: var(--text-muted);
   font-weight: 600;
@@ -1661,7 +1679,7 @@ button.repo-ref {
   color: var(--accent);
   text-decoration: none;
   cursor: pointer;
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-mono);
 }
 
 .dep-link:hover {
@@ -1813,7 +1831,7 @@ html[data-layout='tab'] .document-page {
   text-overflow: ellipsis;
 }
 .doc-path {
-  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-muted);
   white-space: nowrap;
@@ -2001,7 +2019,7 @@ html[data-layout='tab'] .document-page {
   left: 8px;
   width: 44px;
   text-align: right;
-  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   color: var(--text-muted);
   opacity: 0.7;
   user-select: none;
@@ -2827,7 +2845,7 @@ html[data-layout='tab'] .document-page {
   flex-wrap: wrap;
 }
 .kanban-card-id {
-  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-muted);
@@ -2990,7 +3008,7 @@ html[data-layout='tab'] .document-page {
   margin-bottom: var(--space-6);
 }
 .progress-basis code {
-  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: var(--text-sm);
 }
 

@@ -381,7 +381,7 @@
     text-decoration: underline;
   }
   .review-ref {
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
     color: var(--text-muted);
   }
   .review-title {
@@ -446,7 +446,7 @@
     gap: var(--space-2);
   }
   .review-branch {
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-family: var(--font-mono);
   }
   .review-empty,
   .review-problem {
