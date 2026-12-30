@@ -3,6 +3,7 @@
   import { onDestroy, untrack, type Snippet } from 'svelte';
   import { park, unpark } from '../tab-parked';
   import Icon from '../ui/Icon.svelte';
+  import PageTitle from '../ui/PageTitle.svelte';
   import { focusOnShow } from './focus';
   import { listeningNotice } from './listening';
   import { reviewStates } from './states';
@@ -182,13 +183,13 @@
       >
       <span class="review-divider" aria-hidden="true"></span>
     {/if}
-    <h1 class="review-title">
-      <!-- Its reference and title; its tasks are on the row below. A review of no task names its project -->
-      {#if !review.tasks.length && project}<span class="review-project">{project}</span>{/if}
-      <!-- An unsaved live view (ATM-628) has no reference yet: its first comment saves it -->
-      {#if review.number}<span class="review-ref">{review.reference}</span>{/if}
+    <!-- Its reference and title; its tasks are on the row below. A review of no task names its project. An unsaved
+         live view (ATM-628) has no reference yet: its first comment saves it -->
+    <PageTitle class="review-title">
+      {#snippet reference()}{#if !review.tasks.length && project}<span class="review-project">{project}</span
+          >{' '}{/if}{#if review.number}<span class="review-ref">{review.reference}</span>{/if}{/snippet}
       <span class="review-name">{review.number ? review.title : `${review.title} (not saved)`}</span>
-    </h1>
+    </PageTitle>
     <!-- Where the review stands (ATM-1264): one icon, the most pressing state's; pointed at or focused, each state
          with what it means -->
     <span class="review-states" class:open={statesOpen}>
@@ -588,17 +589,10 @@
     padding: 0 0 0 var(--space-3);
     gap: var(--space-4);
   }
-  :global(#app-titlebar-page) .review-title {
+  :global(#app-titlebar-page) .review-title-row :global(.review-title) {
     font-size: var(--text-md);
     overflow: hidden;
     white-space: nowrap;
-  }
-  :global(#app-titlebar-page) .review-ref {
-    font-size: var(--text-sm);
-  }
-  :global(#app-titlebar-page) .review-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   :global(#app-titlebar-page) .review-divider {
     height: var(--space-6);
@@ -632,25 +626,7 @@
     height: var(--space-8);
     background: var(--border);
   }
-  .review-title {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-4);
-    min-width: 0;
-    margin: 0;
-    font-size: var(--text-2xl);
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-  .review-project,
-  .review-ref {
-    font-family: var(--font-mono);
-    font-size: var(--text-lg);
-    font-weight: 500;
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-  .review-name {
+  .review-title-row :global(.page-title-name) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

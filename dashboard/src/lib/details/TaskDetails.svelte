@@ -27,6 +27,7 @@
   import PriorityBadge from '../ui/PriorityBadge.svelte';
   import StageChip from '../ui/StageChip.svelte';
   import Icon from '../ui/Icon.svelte';
+  import PageTitle from '../ui/PageTitle.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
   import TaskEditor from './TaskEditor.svelte';
   import { editable } from '../task-edit';
@@ -235,10 +236,10 @@
 <!-- Its header, where the host wants it: a task's own page, tab-focused, has it up in the app's title bar (ATM-830) -->
 {#snippet head()}
   <div class="detail-head">
-    <h3 class="detail-title">
-      <span class="detail-muted" id="detail-key"><TaskKey {task} /></span>
+    <PageTitle level={3} class="detail-title">
+      {#snippet reference()}<span id="detail-key"><TaskKey {task} /></span>{/snippet}
       {task.name}{#if archived}<span class="archived-tag" id="detail-archived"> · archived</span>{/if}
-    </h3>
+    </PageTitle>
     {#if actions || onclose || canEdit || moves || !archived}
       <div class="detail-head-actions">
         {#if moves && !editing}<ItemMoves {task} />{/if}
@@ -800,9 +801,9 @@
     gap: var(--space-6);
     margin-bottom: var(--space-5);
   }
-  /* Its size and spacing whole here: h3.detail-title outranks the panels' rule for a heading in the details
+  /* PageTitle's look whole here: h3.detail-title outranks the panels' rule for a heading in the details
      (DetailPanel's, TaskPage's) */
-  .detail-head h3.detail-title {
+  .detail-head :global(h3.detail-title) {
     flex: 1 1 auto;
     margin-bottom: 0;
     padding-right: 0;
@@ -854,10 +855,13 @@
     margin: 0;
     padding-left: var(--space-3);
   }
-  :global(#app-titlebar-page) .detail-head h3 {
+  :global(#app-titlebar-page) .detail-head :global(h3) {
     overflow: hidden;
     font-size: var(--text-md);
     white-space: nowrap;
+  }
+  :global(#app-titlebar-page) .detail-head :global(.page-title-name) {
+    overflow: hidden;
     text-overflow: ellipsis;
   }
   /* The keys a task had before its number moved at a merge (ATM-637, ADR-009) */

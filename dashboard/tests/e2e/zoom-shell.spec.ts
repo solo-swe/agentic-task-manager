@@ -308,6 +308,12 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(head.locator('.review-ref')).toHaveText('CR-2');
     await expect(page.locator('#app-titlebar .review-title-row')).toHaveCount(0);
     await expect(page.locator('#review-page .review-back')).toHaveCount(0);
+    const look = (selector: string) =>
+      head.locator(selector).evaluate((el) => {
+        const style = getComputedStyle(el);
+        return `${style.fontSize} ${style.fontFamily}`;
+      });
+    expect(await look('.review-ref')).toBe(await look('.review-name'));
     const crumbsEnd = (await page.locator('#app-subtitlebar').boundingBox())!;
     const top = (await head.boundingBox())!;
     expect(Math.abs(top.y - (crumbsEnd.y + crumbsEnd.height))).toBeLessThanOrEqual(1);
