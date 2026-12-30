@@ -294,6 +294,22 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#review-turn')).toHaveAttribute('data-status', 'approved');
   });
 
+  test('a task’s and a document’s head in their pages (ATM-1451), not in the title bar', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/tasks/T-001`);
+    await expect(page.locator('#task-page .detail-head #detail-key')).toContainText('T-001');
+    await expect(page.locator('#app-titlebar .detail-head')).toHaveCount(0);
+
+    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nOne part.\n'));
+    await page.goto(`/projects/${id}/documents/docs/design.md`);
+    await expect(page.locator('#doc-page .doc-titlebar #doc-title')).toHaveText('The design');
+    await expect(page.locator('#app-titlebar .doc-titlebar')).toHaveCount(0);
+  });
+
   test('search, Filters and the counts only where they apply (ATM-1443): each in its screen’s own bar, a task view’s counts in the status bar', async ({
     page,
     tasksServer,

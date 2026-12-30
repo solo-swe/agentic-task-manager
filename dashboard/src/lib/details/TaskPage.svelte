@@ -23,7 +23,12 @@
 <div class="task-page" id="task-page" data-task={task?.id ?? ''}>
   {#if task}
     <div class="detail-panel task-page-panel">
-      <TaskDetails {task} {archived} linked={shown.current?.linked} titleHost={inTitleBar} />
+      <TaskDetails
+        {task}
+        {archived}
+        linked={shown.current?.linked}
+        titleHost={dashboard.zoomShell ? undefined : inTitleBar}
+      />
     </div>
   {:else if shown.missing}
     <p class="task-page-missing" id="task-page-missing">

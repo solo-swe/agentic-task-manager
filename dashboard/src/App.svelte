@@ -202,7 +202,7 @@
           onback={goBack}
           onclose={goBack}
           onopen={openDocumentPage}
-          titleHost={inTitleBar}
+          titleHost={dashboard.zoomShell ? undefined : inTitleBar}
         />
       </div>
     {:else if dashboard.route.page === 'project'}
