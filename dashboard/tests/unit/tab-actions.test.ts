@@ -42,6 +42,7 @@ function fakeTabs(answers: Partial<Record<string, string | null | undefined>> = 
     openShown: [{ id: 't5' }, { id: 't6' }],
     closeOpen: () => answer('closeOpen'),
     step: (step: number) => answer('step', step),
+    selectNumber: (n: number) => answer('selectNumber', n),
     move: (id: string, to: number) => void did.push(`move ${id} ${to}`),
     place: (id: string, pinned: boolean, at?: number) => void did.push(`place ${id} ${pinned} ${at}`),
     freeze: (id: string, frozen: boolean) => void did.push(`freeze ${id} ${frozen}`),
@@ -193,6 +194,17 @@ describe('the actions', () => {
     const { win, did } = fakeWindow();
     actionsOn(tabs, win).step(-1);
     expect([tabs.did, did]).toEqual([['step -1'], ['leave', 'go /step']]);
+  });
+
+  it('a tab by its number should be left for and shown; past the end, nothing shown (ATM-1453)', () => {
+    const tabs = fakeTabs();
+    const { win, did } = fakeWindow();
+    actionsOn(tabs, win).selectNumber(9);
+    expect([tabs.did, did]).toEqual([['selectNumber 9'], ['leave', 'go /selectNumber']]);
+    const past = fakeTabs({ selectNumber: null });
+    const p = fakeWindow();
+    actionsOn(past, p.win).selectNumber(7);
+    expect(p.did).toEqual(['leave']);
   });
 
   it('move, place and freeze change the tab list only', () => {

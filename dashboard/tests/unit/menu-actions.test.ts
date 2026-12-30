@@ -55,6 +55,13 @@ function target(onProject = true, withSidebar = true): MenuTarget & { did: strin
     toggleSidebar: () => did.push('sidebar'),
     zoomShell: false,
     openTabsOpen: false,
+    crumbSources: {
+      workspaces: [{ id: 'default', name: '' }],
+      projects: [
+        { id: 'abc', name: 'abc' },
+        { id: 'def', name: 'def' },
+      ],
+    },
     openDialog: (id) => did.push(`dialog ${id}`),
     openSettings: (section) => did.push(`settings ${section ?? ''}`.trim()),
     openHelp: () => did.push('help'),
@@ -222,12 +229,41 @@ describe('the app’s menu on the page (T-512)', () => {
     expect(t.did).toEqual(['tab list']);
   });
 
+  function windowTabs(did: string[]) {
+    return {
+      open: () => {},
+      duplicate: (address: string) => did.push(`duplicate ${address}`),
+      select: () => {},
+      selectNumber: () => {},
+      close: () => did.push('close'),
+      closeOpen: () => {},
+      reopen: () => did.push('reopen'),
+      step: (s: 1 | -1) => did.push(`step ${s}`),
+      move: () => {},
+      place: () => {},
+      freeze: () => {},
+      toWindow: () => did.push('window'),
+    };
+  }
+
+  it('New Tab should open the New Tab page in a tab of its own, under the zoom shell the top zoom level (ATM-1453)', () => {
+    const did: string[] = [];
+    runMenuAction({ kind: 'new_tab' }, target(), page(), windowTabs(did));
+    runMenuAction({ kind: 'new_tab' }, { ...target(), zoomShell: true }, page(), windowTabs(did));
+    expect(did).toEqual(['duplicate /new', 'duplicate /workspaces']);
+  });
+
+  it('the menu state should say whether the zoom shell is on, for File’s New Tab (ATM-1453)', () => {
+    expect(menuStateOf({ ...target(), zoomShell: true }, true, [], []).zoom_shell).toBe(true);
+  });
+
   it('the tab items act on the window’s tabs (T-514)', () => {
     const did: string[] = [];
     const tabs = {
       open: () => {},
       duplicate: () => {},
       select: () => {},
+      selectNumber: () => {},
       close: () => did.push('close'),
       closeOpen: () => {},
       reopen: () => did.push('reopen'),
@@ -257,6 +293,7 @@ describe('the app’s menu on the page (T-512)', () => {
       archived: false,
       workspace: 'work',
       workspaces: true,
+      zoom_shell: false,
       tabs: expect.any(Array),
       keys,
     });

@@ -30,6 +30,8 @@ pub enum MenuAction {
     CheckForUpdates,
     Settings,
     ConnectAgents,
+    /// A new tab right of the one shown: under the zoom shell on its top level, else the New Tab page (ATM-1453)
+    NewTab,
     NewWindow,
     CloseTab,
     /// The tab closed last in the window's workspace, opened again (ATM-889)
@@ -69,11 +71,12 @@ pub enum MenuAction {
 }
 
 /// The actions without an ID, every one of them (the tests check each has an item).
-pub const ACTIONS: [MenuAction; 28] = [
+pub const ACTIONS: [MenuAction; 29] = [
     MenuAction::About,
     MenuAction::CheckForUpdates,
     MenuAction::Settings,
     MenuAction::ConnectAgents,
+    MenuAction::NewTab,
     MenuAction::NewWindow,
     MenuAction::CloseTab,
     MenuAction::ReopenClosedTab,
@@ -284,6 +287,9 @@ pub struct MenuState {
     pub workspace: Option<WorkspaceId>,
     /// The Features' Workspaces switch (ATM-964): off, the bar has no Workspaces menu
     pub workspaces: bool,
+    /// The zoom shell is on (ATM-1453): with its tab strip, File has New Tab again (gone with the sidebar's rows,
+    /// ATM-961)
+    pub zoom_shell: bool,
     /// The project's tabs, the tab bar's first in its order (ATM-1320): the View menu's items, those numbered with their
     /// key
     #[serde(deserialize_with = "tabs_kept")]
@@ -433,7 +439,11 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
             ],
         ));
     }
-    let mut file = vec![
+    let mut file = Vec::new();
+    if state.zoom_shell {
+        file.push(item(A::NewTab, "New Tab", key("new_tab")));
+    }
+    file.extend([
         item(A::NewWindow, "New Window", key("new_window")),
         item(A::CloseTab, "Close Tab", key("close_tab")),
         item(
@@ -444,7 +454,7 @@ pub fn definition(platform: Platform, state: &MenuState, places: &Places) -> Vec
         MenuEntry::Separator,
         item(A::QuickAdd, "Add to Inbox…", None),
         item(A::CopyLink, "Copy Link to This Page", key("copy_link")),
-    ];
+    ]);
     if !mac {
         file.extend([
             MenuEntry::Separator,

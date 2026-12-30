@@ -17,6 +17,7 @@ const SHOWN: MenuState = {
   archived: false,
   workspace: 'work',
   workspaces: true,
+  zoom_shell: false,
   tabs: [{ tab: 'kanban', label: 'Kanban', number: 1 }],
   keys: [{ action: 'close_tab', platform: 'others', key: 'Ctrl+E' }],
 };

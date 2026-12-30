@@ -230,6 +230,14 @@ describe('the app’s part of the list', () => {
     ]);
   });
 
+  it('under the zoom shell, the numbers should be the tabs’, with no held numbers to show (ATM-1453)', () => {
+    expect(ownKeys(MAC, true, true).map((r) => [r.keys.join(' '), r.does])).toEqual([
+      ['⌘1 to ⌘8 ⌘9', 'The tabs in order; the last one'],
+      ['⌥⌘1 to ⌥⌘9', 'The project’s tabs in their order'],
+      ['Hold ⌥⌘', 'The tab bar’s numbers'],
+    ]);
+  });
+
   it('on Windows and Linux, Ctrl and Ctrl+Shift', () => {
     expect(ownKeys(OTHERS, true).map((r) => r.keys.join(' '))).toEqual([
       'Ctrl+1 to Ctrl+8 Ctrl+9',

@@ -14,6 +14,7 @@ export interface KeyRowSetting {
 
 const DOES: Record<ShortcutName, string> = {
   settings: 'Settings',
+  new_tab: 'New Tab',
   new_window: 'New Window',
   close_tab: 'Close Tab',
   reopen_closed_tab: 'Reopen Closed Tab',
@@ -28,7 +29,7 @@ const DOES: Record<ShortcutName, string> = {
   next_tab: 'Next Tab',
   previous_tab: 'Previous Tab',
   help: 'atm Help',
-  sidebar_entries: 'The sidebar’s entries, with 1 to 9',
+  sidebar_entries: 'The sidebar’s entries, or the zoom shell’s tabs, with 1 to 9',
   project_tabs: 'The project’s tabs, with 1 to 9',
   switcher_entries: 'The project switcher’s entries, with 0 to 9 (the zoom shell)',
   show_keys: 'The list of keys',
@@ -48,6 +49,7 @@ const DOES: Record<ShortcutName, string> = {
 };
 
 const MENU_GROUPS: Partial<Record<ShortcutName, string>> = {
+  new_tab: 'File',
   new_window: 'File',
   close_tab: 'File',
   reopen_closed_tab: 'File',

@@ -58,13 +58,16 @@ export function menuKeys(menus: readonly MenuDef[], mac: boolean): KeyRow[] {
   return rows;
 }
 
-/** The keys the page has of its own on every page, as in force: in the app the sidebar's entries and the project's tabs
- * by number, in a browser the tabs only, as the browser keeps ⌘1 to ⌘9; a pair taken away left out */
-export function ownKeys(map: Keymap, inApp: boolean): KeyRow[] {
+/** The keys the page has of its own on every page, as in force: in the app the sidebar's entries (under the zoom shell
+ * its tabs, ATM-1453) and the project's tabs by number, in a browser the tabs only, as the browser keeps ⌘1 to ⌘9; a
+ * pair taken away left out */
+export function ownKeys(map: Keymap, inApp: boolean, zoom = false): KeyRow[] {
   const rows: KeyRow[] = [];
   const entry = (n: number) => numberLabel(map, 'sidebar_entries', n);
   const entriesHeld = heldLabel(map, 'sidebar_entries');
-  if (inApp && entriesHeld !== null)
+  if (inApp && zoom && entriesHeld !== null)
+    rows.push({ keys: [`${entry(1)} to ${entry(8)}`, `${entry(9)}`], does: 'The tabs in order; the last one' });
+  else if (inApp && entriesHeld !== null)
     rows.push(
       { keys: [`${entry(1)} to ${entry(8)}`, `${entry(9)}`], does: 'The sidebar’s entries in order; the last one' },
       { keys: [`Hold ${entriesHeld}`], does: 'The sidebar’s numbers' },
@@ -96,5 +99,5 @@ export function everywhereKeys(map: Keymap, zoom = false): KeyRow[] {
 
 /** The app's part of the list (§3.6): the page's own numbers, the menus' keys, then the keys of every page */
 export function appKeys(menus: readonly MenuDef[], map: Keymap, inApp: boolean, zoom = false): KeyRow[] {
-  return [...ownKeys(map, inApp), ...(inApp ? menuKeys(menus, map.mac) : []), ...everywhereKeys(map, zoom)];
+  return [...ownKeys(map, inApp, zoom), ...(inApp ? menuKeys(menus, map.mac) : []), ...everywhereKeys(map, zoom)];
 }

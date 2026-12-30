@@ -70,6 +70,7 @@ fn tabs_with_the_bar(names: &[&str], in_bar: usize) -> Vec<MenuTab> {
 fn with_workspaces() -> MenuState {
     MenuState {
         workspaces: true,
+        zoom_shell: true,
         tabs: tabs_with_the_bar(&TEN_TABS, 10),
         ..MenuState::default()
     }
@@ -196,19 +197,45 @@ fn every_action_has_one_item_and_no_shortcut_is_used_twice() {
 }
 
 #[test]
-fn cmd_and_a_digit_alone_is_left_to_the_page_and_there_is_no_new_tab() {
+fn cmd_and_a_digit_alone_is_left_to_the_page() {
     for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
         for (action, shortcut) in items(platform) {
             let digit_alone = shortcut
                 .as_deref()
                 .is_some_and(|s| s.starts_with("CmdOrCtrl+Digit"));
             assert!(!digit_alone, "{platform:?}: {action:?} takes {shortcut:?}");
-            assert_ne!(
-                action.id(),
-                "new_tab",
-                "{platform:?}: New Tab is gone (ATM-961)"
-            );
         }
+    }
+}
+
+#[test]
+fn new_tab_should_be_files_first_item_under_the_zoom_shell_only() {
+    for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
+        let file_of = |state: &MenuState| {
+            let mut out = Vec::new();
+            let menus = definition(platform, state, &Places::default());
+            let file = menus
+                .iter()
+                .find(|m| m.label == "File")
+                .expect("a File menu");
+            every_item(&file.entries, &mut out);
+            out
+        };
+        let zoomed = MenuState {
+            zoom_shell: true,
+            ..MenuState::default()
+        };
+        assert_eq!(
+            file_of(&zoomed).first(),
+            Some(&(MenuAction::NewTab, Some("CmdOrCtrl+T".to_owned()))),
+            "{platform:?}"
+        );
+        assert!(
+            file_of(&MenuState::default())
+                .iter()
+                .all(|(action, _)| *action != MenuAction::NewTab),
+            "{platform:?}: New Tab is gone with the sidebar (ATM-961)"
+        );
     }
 }
 

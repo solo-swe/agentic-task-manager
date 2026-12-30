@@ -9,6 +9,7 @@ export type MenuAction =
         | 'check_for_updates'
         | 'settings'
         | 'connect_agents'
+        | 'new_tab'
         | 'new_window'
         | 'close_tab'
         | 'reopen_closed_tab'
@@ -54,6 +55,8 @@ export interface MenuState {
   workspace: string | null;
   /** The Features' Workspaces switch (ATM-964): off, the bar has no Workspaces menu */
   workspaces: boolean;
+  /** The zoom shell is on (ATM-1453): File has New Tab */
+  zoom_shell: boolean;
   /** The project's tabs, the tab bar's first in its order: the View menu's items (ATM-1320) */
   tabs: MenuTab[];
   /** The keys the user changed on this platform family (ATM-1324): the menus show and run the keys in force */

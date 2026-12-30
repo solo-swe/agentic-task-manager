@@ -553,6 +553,36 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#app-titlebar #app-titlebar-page')).toHaveCount(0);
   });
 
+  test('tabs by keys and menus (ATM-1453): New Tab on Workspaces, Close Tab, Reopen Closed Tab with its history, Ctrl and a number', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    const names = () => page.locator('#tab-strip [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.ariaLabel));
+    await expect.poll(() => tasksServer.menuState?.zoom_shell).toBe(true);
+
+    await tasksServer.chooseMenu({ kind: 'new_tab' });
+    await expect.poll(() => pathOf(page)).toBe('/workspaces');
+    await page.locator('.workspaces-level-card').first().click();
+    await expect.poll(() => pathOf(page)).toBe('/projects');
+    await expect.poll(names).toEqual(['Kanban · Standard Project', 'default']);
+
+    await tasksServer.chooseMenu({ kind: 'close_tab' });
+    await expect.poll(names).toEqual(['Kanban · Standard Project']);
+    await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+    await expect.poll(names).toEqual(['Kanban · Standard Project', 'default']);
+    await page.locator('#app-back').click();
+    await expect.poll(() => pathOf(page)).toBe('/workspaces');
+
+    await page.keyboard.press('Control+1');
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/kanban`);
+    await page.keyboard.press('Control+9');
+    await expect.poll(() => pathOf(page)).toBe('/workspaces');
+  });
+
   test('with the switch off: the sidebar and the tabs as before, no crumbs', async ({ page, tasksServer }) => {
     await inTheApp(tasksServer, false);
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);

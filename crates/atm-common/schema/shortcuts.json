@@ -1,6 +1,7 @@
 {
   "shortcuts": [
     { "action": "settings", "scope": "menu", "mac": "CmdOrCtrl+Comma", "others": "CmdOrCtrl+Comma" },
+    { "action": "new_tab", "scope": "menu", "mac": "CmdOrCtrl+T", "others": "CmdOrCtrl+T" },
     { "action": "new_window", "scope": "menu", "mac": "CmdOrCtrl+N", "others": "CmdOrCtrl+N" },
     { "action": "close_tab", "scope": "menu", "mac": "CmdOrCtrl+W", "others": "CmdOrCtrl+W" },
     { "action": "reopen_closed_tab", "scope": "menu", "mac": "CmdOrCtrl+Shift+T", "others": "CmdOrCtrl+Shift+T" },

@@ -6,7 +6,9 @@ import type { TabActions } from './tab-actions';
 import { back as goBack, currentAddress, forward as goForward } from './navigation';
 import { pluginInfo } from './plugin-info';
 import type { DialogId } from './dialogs';
-import type { SettingsSection } from './address';
+import { placeAddress, type SettingsSection } from './address';
+import type { CrumbSources } from './crumbs';
+import { topAddress } from './tab-strip';
 import { isView, PROJECT_TABS, VIEW_LABELS, type ViewId } from './tabs';
 
 /** CompMD's site, Help ▸ CompMD */
@@ -26,6 +28,8 @@ export interface MenuTarget {
   /** The zoom shell is on: no sidebar, its open tabs in a menu instead (ATM-1423) */
   readonly zoomShell: boolean;
   openTabsOpen: boolean;
+  /** What the zoom shell's places are named from: where its New Tab opens */
+  readonly crumbSources: CrumbSources;
   openDialog(id: DialogId): void;
   /** The Settings page (ATM-964), on `section` */
   openSettings(section?: SettingsSection): void;
@@ -158,6 +162,13 @@ export function runMenuAction(
     case 'compmd':
       page.open(COMPMD_URL);
       return;
+    case 'new_tab':
+      tabs?.duplicate(
+        target.zoomShell
+          ? topAddress(currentAddress(), target.crumbSources)
+          : placeAddress({ level: 'page', page: 'new' }),
+      );
+      return;
     case 'close_tab':
       tabs?.close();
       return;
@@ -240,6 +251,7 @@ export function menuStateOf(
     archived: target.includeArchived,
     workspace: target.workspace,
     workspaces,
+    zoom_shell: target.zoomShell,
     tabs: menuTabs(bar),
   };
 }
