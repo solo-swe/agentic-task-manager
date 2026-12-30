@@ -90,6 +90,7 @@ const SECTION_ROWS: Record<SettingsSection, readonly string[]> = {
     'The count on a project’s tab',
     'Quick add',
     'Shortcut',
+    'Open a review’s About the first time it opens',
   ],
   about: ['Version', 'License', 'Source', 'Author', 'Rendering', 'CompMD'],
 };

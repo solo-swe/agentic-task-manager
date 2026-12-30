@@ -16,6 +16,7 @@ const { customization } = await import('../../src/lib/customization.svelte');
 const { dashboard } = await import('../../src/lib/state.svelte');
 const { currentAddress } = await import('../../src/lib/navigation');
 const SettingsPage = (await import('../../src/lib/settings/SettingsPage.svelte')).default;
+const { getPref, setPref } = await import('../../src/lib/prefs');
 
 const settle = async () => {
   for (let i = 0; i < 5; i++) await tick();
@@ -121,17 +122,27 @@ describe('SettingsPage', () => {
     expect(container.querySelector('#general-live')).toHaveTextContent('The page updates as tasks change.');
   });
 
-  it('General has Updates, Notifications, whose icon and notification in the browser it says are the app’s, and Quick add', () => {
+  it('General has Updates, Notifications, whose icon and notification in the browser it says are the app’s, Quick add and Code reviews', () => {
     const { container } = render(SettingsPage, { address: '/settings/general' });
     expect([...container.querySelectorAll('#settings-general .settings-label')].map((l) => l.textContent)).toEqual([
       'Updates',
       'Notifications',
       'Quick add',
+      'Code reviews',
     ]);
     expect(container.querySelector('#quick-add-browser')).not.toBeNull();
     expect(container.querySelector('#notifications-app-only')).toHaveTextContent('The atm app can also show');
     expect(container.querySelector('#needs-you-badge-check')).toBeNull();
     expect(container.querySelector('#needs-you-notify-check')).toBeNull();
+  });
+
+  it('Code reviews: a review’s About opening the first time is on, and unticked it is kept off', async () => {
+    setPref('reviewAboutFirstOpen', true);
+    const { container } = render(SettingsPage, { address: '/settings/general' });
+    const check = container.querySelector<HTMLInputElement>('#review-about-first-open-check')!;
+    expect(check.checked).toBe(true);
+    await fireEvent.click(check);
+    expect(getPref('reviewAboutFirstOpen', true)).toBe(false);
   });
 });
 

@@ -1,8 +1,5 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { TaskLinks } from '../compmd';
-  import CompMd from '../documents/CompMd.svelte';
-  import type { DocumentRef } from '../documents';
   import Icon from '../ui/Icon.svelte';
   import ChainBox from './ChainBox.svelte';
   import ComposerActions from './ComposerActions.svelte';
@@ -10,10 +7,8 @@
   import { focusOnShow } from './focus';
   import { keymap } from '../keymap.svelte';
   import { postsComment } from './keys';
-  import { getPref, setPref } from '../prefs';
   import ChainFilterToggle from './ChainFilterToggle.svelte';
-  import { filterChains, reviewChains, type ChainFilter, type FileTotals, type RoundNote } from './page';
-  import RoundNoteCard from './RoundNoteCard.svelte';
+  import { filterChains, reviewChains, type ChainFilter } from './page';
   import type { ThreadFolds } from './thread-folds.svelte';
   import type { ReviewPage } from '$generated/api';
   import type { LineSelection, PlacedChain } from './types';
@@ -23,16 +18,10 @@
   let {
     page,
     chains,
-    fileCount,
-    totals,
-    shownNote = null,
-    tasks,
-    readText,
     busy = false,
     pendingDrafts = 0,
     composing = $bindable(false),
     filter = $bindable('all'),
-    onopen,
     oncomment,
     ondrafts,
     onreply,
@@ -43,16 +32,10 @@
     page: ReviewPage;
     folds?: ThreadFolds;
     chains: PlacedChain[];
-    fileCount: number;
-    totals: FileTotals;
-    shownNote?: RoundNote | null;
-    tasks?: TaskLinks;
-    readText?: (path: string) => Promise<string | null>;
     busy?: boolean;
     pendingDrafts?: number;
     composing?: boolean;
     filter?: ChainFilter;
-    onopen: (ref: DocumentRef) => void;
     oncomment: (comment: {
       path: string | null;
       picked: LineSelection | null;
@@ -64,15 +47,8 @@
     after?: Snippet;
   } = $props();
 
-  const review = $derived(page.review);
   const onTheReview = $derived(reviewChains(chains));
   const shownOnTheReview = $derived(filterChains(onTheReview, filter));
-  let aboutFolded = $state(getPref('reviewAboutFolded', false));
-  function toggleAbout() {
-    aboutFolded = !aboutFolded;
-    setPref('reviewAboutFolded', aboutFolded);
-  }
-  const roundNoteShown = $derived(shownNote && shownNote.note !== page.summary.trimEnd() ? shownNote : null);
 
   let draft = $state(unsent('review-comment')?.text ?? '');
   let refused = $state<string | null>(null);
@@ -97,52 +73,8 @@
   }
 </script>
 
+<!-- The threads' column holds the comments alone: the review's About is a popup from its title (Hakan, ATM-1456) -->
 <div class="review-overview">
-  <section class="review-card review-summary" class:folded={aboutFolded} id="review-about" aria-label="Description">
-    <h2 class="review-card-title">
-      <button
-        class="review-about-toggle"
-        id="review-about-toggle"
-        aria-expanded={!aboutFolded}
-        title={aboutFolded ? 'Show the whole description' : 'Fold the description to its title'}
-        onclick={toggleAbout}><Icon name={aboutFolded ? 'chevron-right' : 'chevron-down'} size={12} /> About</button
-      >
-    </h2>
-    <!-- The title in full, which the title bar may cut (ATM-1265); folded, the box's one line -->
-    <p class="review-about-title" id="review-about-title">
-      <span class="review-about-label">Title:</span>
-      {review.title}
-    </p>
-    <div class="review-about-text" id="review-about-text" hidden={aboutFolded}>
-      {#if page.summary.trim()}<CompMd text={page.summary} {onopen} {tasks} {readText} />{:else}<p class="review-empty">
-          No description.
-        </p>{/if}
-    </div>
-    {#if roundNoteShown && !aboutFolded}
-      <!-- The round shown's own note, folded (ATM-1115): what this round changed -->
-      <RoundNoteCard
-        id="review-round-note"
-        note={roundNoteShown}
-        label="Round {roundNoteShown.round}'s note"
-        {onopen}
-        {tasks}
-        {readText}
-      />
-    {/if}
-    <!-- The facts, one line, read once (§3) -->
-    <p class="review-facts" id="review-facts" hidden={aboutFolded}>
-      <span>{review.author ?? 'nobody yet'}</span> ·
-      <span>decided by {review.reviewers.length ? review.reviewers.join(', ') : 'anyone but its author'}</span>
-      {#if page.branch}· <span class="review-branch">{page.branch}</span>{/if}
-      ·
-      <span
-        >{fileCount}
-        {fileCount === 1 ? 'file' : 'files'}, <span class="added">+{totals.added}</span>
-        <span class="removed">−{totals.removed}</span></span
-      >
-    </p>
-  </section>
-
   <!-- The heading and its filter stick to the threads' top over the conversation and the comments under it alike
        (CR-487 c14): their box holds both -->
   <div class="review-overview-body">
@@ -235,24 +167,6 @@
     gap: var(--space-6);
     padding: var(--space-6);
   }
-  /* The facts, one line under the description (§3) */
-  .review-facts {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-  }
-  .review-branch {
-    font-family: var(--font-mono);
-  }
-  .review-card {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-  }
   .review-card-title {
     margin: 0;
     font-size: var(--text-xs);
@@ -299,38 +213,6 @@
   .review-fold-all .review-button:hover {
     color: var(--text);
   }
-  .review-summary.folded {
-    padding-block: var(--space-4);
-  }
-  .review-about-toggle {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    letter-spacing: inherit;
-    text-transform: inherit;
-    cursor: pointer;
-  }
-  .review-about-toggle:hover {
-    color: var(--text);
-  }
-  .review-about-title {
-    margin: 0;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-  .review-about-label {
-    color: var(--text-muted);
-    font-weight: 400;
-  }
-  .review-summary :global(.compmd) {
-    line-height: 1.6;
-  }
   .review-conversation {
     display: flex;
     flex-direction: column;
@@ -353,12 +235,6 @@
     margin: 0;
     color: var(--red);
     font-size: var(--text-sm);
-  }
-  .added {
-    color: var(--green);
-  }
-  .removed {
-    color: var(--red);
   }
   textarea {
     width: 100%;

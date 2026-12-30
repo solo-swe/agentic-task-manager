@@ -4,6 +4,7 @@ import type { DocumentResult } from '../../src/lib/documents';
 import type { DocumentSource } from '../../src/lib/documents/source';
 import ReviewPage from '../../src/lib/reviews/ReviewPage.svelte';
 import type { ReviewPage as ReviewPageData, ShownChain, ShownDraft, ViewFile } from '$generated/api';
+import { setPref } from '../../src/lib/prefs';
 import { settled } from './components.helpers';
 import { file } from './review-components.helpers';
 
@@ -147,9 +148,12 @@ function show(page: ReviewPageData = data(), more: Record<string, unknown> = {})
 const card = (container: HTMLElement, path: string) =>
   container.querySelector(`.review-file-card[data-file="${path}"]`) as HTMLElement;
 
+const openFiles = (reviewId = 'r1') => sessionStorage.setItem(`atm-review-sidebars:${reviewId}`, '[]');
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  setPref('reviewAboutFirstOpen', false);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   loadCompmd.mockRejectedValue(new Error('no CompMD in these tests'));
   Element.prototype.scrollIntoView = vi.fn();
@@ -274,27 +278,28 @@ describe('ReviewPage: the top bar', () => {
       !c.querySelector('.review-pane')?.hasAttribute('hidden'),
       !c.querySelector('#review-threads')?.hasAttribute('hidden'),
     ];
-    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true });
     expect(shown(first.container)).toEqual([false, true]);
-    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true });
-    expect(shown(first.container)).toEqual([false, false]);
     await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true });
+    expect(shown(first.container)).toEqual([true, true]);
+    await fireEvent.keyDown(window, { key: 'b', code: 'KeyB', ctrlKey: true, altKey: true });
     expect(shown(first.container)).toEqual([true, false]);
     first.unmount();
     expect(shown(show().container)).toEqual([true, false]);
     document.body.innerHTML = '';
     const other = data();
     other.review = { ...other.review, id: 'r-other' };
-    expect(shown(show(other).container)).toEqual([true, true]);
+    expect(shown(show(other).container)).toEqual([false, true]);
   });
 
   it('the files and the threads close by the toggles in their headers, and open again from the diffs’ header', async () => {
     const { container } = show();
     const files = () => container.querySelector('#review-files-toggle') as HTMLButtonElement;
     const threads = () => container.querySelector('#review-threads-toggle') as HTMLButtonElement;
-    expect(files().closest('.review-files-head')).not.toBeNull();
+    expect(files().closest('.review-tools')).not.toBeNull();
     expect(threads().closest('.review-threads-head')).not.toBeNull();
-    expect([files(), threads()].map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'true']);
+    expect([files(), threads()].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+    await fireEvent.click(files());
+    expect(files().closest('.review-files-head')).not.toBeNull();
     await fireEvent.click(files());
     await fireEvent.click(threads());
     expect([files(), threads()].map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
@@ -315,22 +320,43 @@ describe('ReviewPage: the top bar', () => {
   });
 });
 
-describe('ReviewPage: the threads’ About', () => {
-  it('the description, then one line of facts; then the conversation on the review', async () => {
+describe('ReviewPage: its About (ATM-1456)', () => {
+  const popup = (container: HTMLElement) => container.querySelector('#review-about-overlay') as HTMLElement;
+
+  it('the ABOUT pill by the title should open its description and facts; the threads hold only the comments', async () => {
     const { container } = show(data({ chains: [chain('t1', 'src/a.rs'), chain('t2', null, {}, true)] }));
-    await vi.waitFor(() => expect(container.querySelector('.review-summary')?.textContent).toContain('What changed'));
+    expect(popup(container)).not.toHaveClass('open');
+    const pill = container.querySelector('.review-title-row #review-about-open') as HTMLButtonElement;
+    expect(pill.previousElementSibling).toHaveClass('review-title');
+    expect(pill.nextElementSibling).toHaveClass('review-states');
+    await fireEvent.click(pill);
+    expect(popup(container)).toHaveClass('open');
+    await vi.waitFor(() =>
+      expect(container.querySelector('#review-about-text')?.textContent).toContain('What changed'),
+    );
     expect(container.querySelector('#review-facts')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
       'claude:a · decided by Ana · dev/1 · 3 files, +3 −3',
     );
     const threads = container.querySelector('#review-threads') as HTMLElement;
-    expect(threads.querySelector('.review-overview > .review-summary')).not.toBeNull();
+    expect(threads.querySelector('#review-facts, #review-about-text')).toBeNull();
     expect(threads.querySelector('.review-conversation [data-chain="t2"]')).not.toBeNull();
   });
 
-  it('says when nobody is named, and that there is no description; no branch, tasks as text without links', () => {
+  it('opened the first time a review opens should open by itself, and not the next time', async () => {
+    setPref('reviewAboutFirstOpen', true);
+    const first = show();
+    expect(popup(first.container)).toHaveClass('open');
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(popup(first.container)).not.toHaveClass('open');
+    first.unmount();
+    expect(popup(show().container)).not.toHaveClass('open');
+  });
+
+  it('says when nobody is named, and that there is no description; no branch, tasks as text without links', async () => {
     const page = data({ summary: '  ', branch: null });
     page.review = { ...page.review, author: null, reviewers: [] };
     const { container } = show(page, { taskHref: undefined });
+    await fireEvent.click(container.querySelector('#review-about-open')!);
     expect(screen.getByText('No description.')).toBeTruthy();
     expect(container.querySelector('#review-facts')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
       'nobody yet · decided by anyone but its author · 3 files, +3 −3',
@@ -465,12 +491,13 @@ describe('ReviewPage: Diffs', () => {
     expect(onround).toHaveBeenLastCalledWith(3, null);
   });
 
-  it('the round shown’s note in the threads, folded to its first line; a round without one: none', async () => {
+  it('the round shown’s note in its About, folded to its first line; a round without one: none', async () => {
     const page = data();
     page.rounds = page.rounds.map((r) => (r.number === 3 ? { ...r, note: 'Fixed c1.\n\nAnd the lexer.' } : r));
     const first = await diffs(page);
+    await fireEvent.click(first.container.querySelector('#review-about-open')!);
     const note = document.getElementById('review-round-note') as HTMLDetailsElement;
-    expect(note.closest('#review-threads')).not.toBeNull();
+    expect(note.closest('#review-about-panel')).not.toBeNull();
     expect(note.open).toBe(false);
     expect(note.querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe("Round 3's note Fixed c1.");
     first.unmount();
@@ -655,7 +682,10 @@ describe('ReviewPage: Diffs', () => {
   describe('the tree’s folders fold', () => {
     const treeRows = (container: HTMLElement) =>
       [...container.querySelectorAll('.review-files li')].map((li) => li.textContent?.replace(/\s+/g, ' ').trim());
-    beforeEach(() => sessionStorage.clear());
+    beforeEach(() => {
+      sessionStorage.clear();
+      openFiles();
+    });
 
     it('a folder collapses and expands by a click, or ← and →; folded, it sums its files', async () => {
       const { container } = await diffs(data({ chains: [chain('k1', 'src/a.rs')] }));
@@ -694,6 +724,7 @@ describe('ReviewPage: Diffs', () => {
       again.unmount();
       const other = data();
       other.review = { ...other.review, id: 'another' };
+      openFiles('another');
       const elsewhere = await diffs(other);
       expect(screen.getByRole('button', { name: 'Collapse src' })).toBeTruthy();
       elsewhere.unmount();
@@ -834,6 +865,7 @@ describe('ReviewPage: Diffs', () => {
   });
 
   it('the splitter moves with the arrow keys, kept between its least and half the page, and the width is kept', async () => {
+    openFiles();
     const { unmount } = await diffs();
     const bar = screen.getByRole('separator', { name: 'Resize the files' });
     expect(bar).toHaveAttribute('aria-valuenow', '280');

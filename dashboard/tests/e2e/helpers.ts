@@ -1538,6 +1538,13 @@ export class TasksServer {
       },
       [CUSTOMIZATION_COPY_KEY, JSON.stringify(EVERYTHING)],
     );
+    await this.page.addInitScript((key) => {
+      try {
+        const prefs = JSON.parse(localStorage.getItem(key) || '{}');
+        if (!('reviewAboutFirstOpen' in prefs))
+          localStorage.setItem(key, JSON.stringify({ ...prefs, reviewAboutFirstOpen: false }));
+      } catch {}
+    }, PREFS_KEY);
     await this.page.route(CUSTOMIZATION, (route) => this.answerCustomization(route));
     await this.page.route(WORKSPACES, (route) =>
       route.fulfill({

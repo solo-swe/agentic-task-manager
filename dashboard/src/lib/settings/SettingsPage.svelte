@@ -3,6 +3,7 @@
   import { settingsPage, settingsSectionOf, withWorkspace, type SettingsSection } from '../address';
   import type { Feature } from '../customization';
   import { navigate } from '../navigation';
+  import { getPref, setPref } from '../prefs';
   import { SECTION_LABELS, sectionsMatching } from '../settings-sections';
   import { dashboard } from '../state.svelte';
   import type { IconName } from '../ui/Icon.svelte';
@@ -59,6 +60,8 @@
       setTimeout(() => row.classList.remove('pointed'), 1500);
     });
   });
+
+  let aboutFirstOpen = $state(getPref('reviewAboutFirstOpen', true));
 
   function onIntervalChange(e: Event) {
     dashboard.setAutoRefreshSeconds(parseInt((e.currentTarget as HTMLInputElement).value) || 5);
@@ -124,6 +127,20 @@
       {/if}
       <NotificationsSettings />
       <QuickAddSettings />
+      <h2 class="settings-label" id="settings-reviews-title">Code reviews</h2>
+      <div class="settings-row">
+        <label class="auto-refresh-toggle" title="A review’s About opens by itself the first time you open the review"
+          ><input
+            type="checkbox"
+            id="review-about-first-open-check"
+            checked={aboutFirstOpen}
+            onchange={(e) => {
+              aboutFirstOpen = e.currentTarget.checked;
+              setPref('reviewAboutFirstOpen', aboutFirstOpen);
+            }}
+          /><span class="toggle-track"></span> Open a review’s About the first time it opens</label
+        >
+      </div>
     </section>
   {:else}
     <AboutSection />

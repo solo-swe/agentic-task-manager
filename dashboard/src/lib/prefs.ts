@@ -87,8 +87,10 @@ export interface Prefs {
   workspaceTabs: Record<string, string>;
   /** The tab each project was last shown on, by project id (lib/project-tabs.ts, ATM-1074) */
   projectTabs: Record<string, string>;
-  /** A review page's About box shows one line only, the description's first (CR-487 c1) */
-  reviewAboutFolded: boolean;
+  /** A review's About opens by itself the first time the review is opened (ATM-1456) */
+  reviewAboutFirstOpen: boolean;
+  /** The reviews whose About has been shown, newest last: the first open of each opens it (ATM-1456) */
+  reviewAboutSeen: string[];
 }
 
 /** Where a value is kept: the browser's, across restarts (`local`), or the window's, over a reload only (`session`) */

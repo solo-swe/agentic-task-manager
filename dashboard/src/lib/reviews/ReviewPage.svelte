@@ -21,6 +21,8 @@
   import ReviewHeader from './ReviewHeader.svelte';
   import NewThread from './NewThread.svelte';
   import ThreadLink from './ThreadLink.svelte';
+  import ReviewAbout from './ReviewAbout.svelte';
+  import { aboutSeen, opensAbout } from './about-seen';
   import ReviewOverview from './ReviewOverview.svelte';
   import ReviewTree from './ReviewTree.svelte';
   import BaselinePicker from './BaselinePicker.svelte';
@@ -230,6 +232,18 @@
     closedFor = id;
     closed = closedSidebars(id);
   });
+  let aboutOpen = $state(false);
+  let aboutFor: string | null = null;
+  $effect(() => {
+    const id = review.id;
+    if (id === aboutFor) return;
+    aboutFor = id;
+    if (untrack(() => opensAbout(id))) showAbout(true);
+  });
+  function showAbout(open: boolean) {
+    aboutOpen = open;
+    if (open) aboutSeen(review.id);
+  }
   const filesOpen = $derived(!closed.has('files'));
   const threadsOpen = $derived(!closed.has('threads'));
   function showSidebar(sidebar: Sidebar, open = closed.has(sidebar)) {
@@ -768,8 +782,23 @@
       {titleHost}
       info={shownInfo}
       updates={heldUpdates}
+      onabout={() => showAbout(true)}
     />
   </header>
+  <ReviewAbout
+    open={aboutOpen}
+    onclose={() => showAbout(false)}
+    {page}
+    fileCount={files.length}
+    {totals}
+    {shownNote}
+    {tasks}
+    {readText}
+    onopen={(ref) => {
+      showAbout(false);
+      openLink(ref);
+    }}
+  />
 
   <!-- The header's second row gone (CR-487 c3, c22): each sidebar's toggle is in its own header while it is open, and at
        the diffs' header's edge while it is closed; what is shown, the tasks and the counts are on the diffs' header -->
@@ -1028,8 +1057,8 @@
         {/each}
       </div>
     </div>
-    <!-- The threads (§5, rebuilt by ATM-1137): the review's facts, description and the shown round's note, read once;
-         the conversation on the review; then every chain -->
+    <!-- The threads (§5, rebuilt by ATM-1137; the facts and description moved to About by ATM-1456): the
+         conversation on the review, then every chain -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (a splitter is
          dragged, and moved with the arrow keys) -->
     <div
@@ -1061,16 +1090,10 @@
       <ReviewOverview
         {page}
         chains={allChains}
-        fileCount={files.length}
-        {totals}
-        {shownNote}
-        {tasks}
-        {readText}
         {busy}
         {pendingDrafts}
         bind:composing
         bind:filter
-        onopen={openLink}
         {oncomment}
         {ondrafts}
         {onreply}

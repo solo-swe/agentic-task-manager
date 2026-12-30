@@ -144,7 +144,17 @@ function manyComments() {
   }));
 }
 
-async function openReviews(page: Page, tasksServer: TasksServer, path = '') {
+async function filesOpenAtFirst(page: Page, ...reviews: string[]) {
+  await page.addInitScript((ids) => {
+    for (const id of ids) {
+      const key = `atm-review-sidebars:${id}`;
+      if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, '[]');
+    }
+  }, reviews);
+}
+
+async function openReviews(page: Page, tasksServer: TasksServer, path = '', files: 'open' | 'closed' = 'open') {
+  if (files === 'open') await filesOpenAtFirst(page, 'r1', 'r2', 'r5', 'r8', 'r9');
   tasksServer
     .setReviews({
       reviews: [
@@ -849,21 +859,24 @@ test.describe('a review’s page', () => {
     tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nHow.\n'));
     tasksServer.setDocument(projectDocument('docs/plan.md', '# The plan\n\nWhen.\n'));
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    const summary = page.locator('#review-about');
-    await summary.getByRole('link', { name: 'the design' }).click();
+    const about = page.locator('#review-about-panel');
+    await page.locator('#review-about-open').click();
+    await about.getByRole('link', { name: 'the design' }).click();
+    await expect(about).toBeHidden();
     await expect(page.locator('#doc-title')).toHaveText('The design');
     await page.keyboard.press('Escape');
     await expect(page.locator('#doc-title')).toHaveCount(0);
     await page.locator('.review-conversation [data-chain="t4"]').getByRole('link', { name: 'the plan' }).click();
     await expect(page.locator('#doc-title')).toHaveText('The plan');
     await page.keyboard.press('Escape');
-    await summary.getByRole('link', { name: 'the change' }).click();
+    await page.locator('#review-about-open').click();
+    await about.getByRole('link', { name: 'the change' }).click();
     await expect(card(page, 'src/a.rs')).toBeInViewport();
     await expect(page.locator('#doc-title')).toHaveCount(0);
   });
 
   test(
-    'About starts with the title in full, wrapped; folded, it is the title alone; opened, all of it (ATM-1265)',
+    'About (ATM-1456): a pill by the title opens it, two thirds of the window wide, the title whole; Escape or a click outside closes it; the title in the head cut short',
     WEBKIT_TOO,
     async ({ page, tasksServer }) => {
       await openReviews(page, tasksServer);
@@ -873,22 +886,48 @@ test.describe('a review’s page', () => {
       page2.review = { ...page2.review, title: long };
       tasksServer.setReview('CR-2', page2);
       await page.goto(reviewPath(tasksServer, '/CR-2'));
-      const title = page.locator('#review-about-title');
-      const text = page.locator('#review-about-text');
-      await expect(title).toHaveText(`Title: ${long}`);
-      const cut = await title.evaluate((el) => el.scrollWidth > el.clientWidth);
-      expect(cut).toBe(false);
-      await expect(text).toContainText('Paragraph 6');
-      await page.locator('#review-about-toggle').click();
-      await expect(text).toBeHidden();
-      await expect(title).toBeVisible();
-      await page.locator('#review-about-toggle').click();
-      await expect(text).toContainText('Paragraph 6');
+      const name = page.locator('.review-title-row .page-title-name');
+      expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      await expect(page.locator('#review-threads #review-about-text')).toHaveCount(0);
+      const about = page.locator('#review-about-panel');
+      await expect(about).toBeHidden();
+      await page.locator('#review-about-open').click();
+      await expect(about.getByRole('heading')).toHaveText(`CR-2 ${long}`);
+      await expect(about.locator('#review-about-text')).toContainText('Paragraph 6');
+      const width = (await about.boundingBox())!.width;
+      expect(Math.abs(width - page.viewportSize()!.width * 0.66)).toBeLessThan(4);
+      await page.keyboard.press('Escape');
+      await expect(about).toBeHidden();
+      await page.locator('#review-about-open').click();
+      await expect(about).toBeVisible();
+      await page.mouse.click(5, page.viewportSize()!.height - 5);
+      await expect(about).toBeHidden();
     },
   );
 
+  test('About opens by itself the first time a review opens, not the next (ATM-1456)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await page.addInitScript(() => {
+      const prefs = JSON.parse(localStorage.getItem('atm-dashboard') || '{}');
+      if (!sessionStorage.getItem('about-test')) {
+        sessionStorage.setItem('about-test', '1');
+        localStorage.setItem('atm-dashboard', JSON.stringify({ ...prefs, reviewAboutFirstOpen: true }));
+      }
+    });
+    await openReviews(page, tasksServer, 'CR-2', 'closed');
+    const about = page.locator('#review-about-panel');
+    await expect(about).toBeVisible();
+    await expect(page.locator('#review-files-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await expect(page.locator('#review-page')).toBeVisible();
+    await expect(about).toBeHidden();
+  });
+
   test(
-    'the rounds’ notes in the round menu, and the round shown’s in the threads',
+    'the rounds’ notes in the round menu, and the round shown’s in its About',
     WEBKIT_TOO,
     async ({ page, tasksServer }) => {
       await openReviews(page, tasksServer);
@@ -908,7 +947,8 @@ test.describe('a review’s page', () => {
         'Trims the names.',
       ]);
       await page.keyboard.press('Escape');
-      const shownNote = page.locator('#review-threads #review-round-note');
+      await page.locator('#review-about-open').click();
+      const shownNote = page.locator('#review-about-panel #review-round-note');
       await expect(shownNote.locator('summary')).toHaveText(/Round 3's note\s*Answered c2/);
       await expect(shownNote.getByRole('listitem')).toBeHidden();
       await shownNote.locator('summary').click();
@@ -1607,12 +1647,7 @@ test.describe('a review’s page', () => {
         const after = await pane.evaluate((p) => p.scrollTop);
         expect(Math.abs(after - before), `the pane moved from ${before} to ${after}`).toBeLessThan(40);
         await expect(box).toBeInViewport();
-        const below = await box.evaluate(
-          (b, l) => b.getBoundingClientRect().top - (l as HTMLElement).getBoundingClientRect().bottom,
-          await line.elementHandle(),
-        );
-        expect(below).toBeGreaterThanOrEqual(-1);
-        expect(below).toBeLessThan(120);
+        await expect(page.locator('#review-threads .new-thread')).toContainText('docs/a.md · Line 21');
       },
     );
 
@@ -1734,7 +1769,7 @@ test.describe('a review’s page', () => {
     }
   });
 
-  test('the one page: the title, whose turn, the tasks as links, the counts; About and the conversation beside the diffs', async ({
+  test('the one page: the title, whose turn, the tasks as links, the counts; About by the title, the conversation beside the diffs', async ({
     page,
     tasksServer,
   }) => {
@@ -1748,8 +1783,13 @@ test.describe('a review’s page', () => {
     await expect(page.locator('#review-counts')).toHaveCount(0);
     await expect(page.locator('#review-threads [data-filter="open"] .review-count')).toHaveText(/^\d+$/);
     const threads = page.locator('#review-threads');
-    await expect(threads.locator('.review-summary')).toContainText('Trims the names.');
-    await expect(threads.locator('#review-facts')).toContainText('dev/1');
+    await expect(threads.locator('#review-facts')).toHaveCount(0);
+    await page.locator('#review-about-open').click();
+    const about = page.locator('#review-about-panel');
+    await expect(about.locator('#review-about-text')).toContainText('Trims the names.');
+    await expect(about.locator('#review-facts')).toContainText('dev/1');
+    await page.keyboard.press('Escape');
+    await expect(about).toBeHidden();
     await expect(threads.locator('.review-conversation [data-chain="t3"]')).toBeVisible();
     await expect(card(page, 'src/a.rs')).toBeVisible();
     const [files, middle, side] = await Promise.all(

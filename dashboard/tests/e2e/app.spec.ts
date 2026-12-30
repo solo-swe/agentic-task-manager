@@ -867,6 +867,7 @@ test.describe('the dashboard in the atm app', () => {
 
   async function scrolledReview(page: Page, tasksServer: TasksServer) {
     tasksServer.use('standard');
+    await page.addInitScript(() => sessionStorage.setItem('atm-review-sidebars:r2', '[]'));
     const header = {
       id: 'r2',
       reference: 'CR-2',

@@ -11,7 +11,6 @@ vi.mock('../../src/lib/compmd', async (actual) => ({ ...(await actual()), loadCo
 
 function show(page: ReviewPage = pageData(), more: Record<string, unknown> = {}) {
   const handlers = {
-    onopen: vi.fn(),
     oncomment: vi.fn(),
     onreply: vi.fn(),
     onresolve: vi.fn(),
@@ -19,15 +18,11 @@ function show(page: ReviewPage = pageData(), more: Record<string, unknown> = {})
   const result = render(ReviewOverview, {
     page,
     chains: page.chains,
-    fileCount: 2,
-    totals: { added: 5, removed: 3 },
     ...handlers,
     ...more,
   });
   return { ...result, ...handlers };
 }
-
-const facts = () => document.getElementById('review-facts')?.textContent?.replace(/\s+/g, ' ').trim();
 
 beforeEach(() => {
   localStorage.clear();
@@ -38,88 +33,13 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe('ReviewOverview: About', () => {
-  it('the facts in one line: its author, who decides it, its branch, the change’s size', () => {
-    show();
-    expect(facts()).toBe('claude:a · decided by Ana · dev/1 · 2 files, +5 −3');
-  });
-
-  it('no reviewers named: anyone but its author; no author yet; no branch: none said; one file', () => {
-    const page = pageData({ branch: null });
-    page.review = { ...page.review, reviewers: [], author: null };
-    show(page, { fileCount: 1 });
-    expect(facts()).toBe('nobody yet · decided by anyone but its author · 1 file, +5 −3');
-  });
-
-  it('the shown round’s note under the description, folded; opened, in full', async () => {
-    const note = {
-      round: 2,
-      note: '## Fixed c1\n\nThe parser now [reads it](docs/x.md).',
-      by: 'claude:a',
-      at: '2026-11-12',
-    };
-    show(pageData(), { shownNote: note });
-    const description = screen.getByRole('region', { name: 'Description' });
-    const fold = description.querySelector('details#review-round-note') as HTMLDetailsElement;
-    expect(fold.open).toBe(false);
-    expect(fold.querySelector('summary')?.textContent?.replace(/\s+/g, ' ').trim()).toBe("Round 2's note Fixed c1");
-    await fireEvent.click(fold.querySelector('summary')!);
-    expect(fold.querySelector('.round-note-body')?.textContent).toContain('The parser now');
-  });
-
-  it('no note shown: none; nor one that is the description itself (round 1’s, unchanged)', () => {
-    const { unmount } = show();
-    expect(document.getElementById('review-round-note')).toBeNull();
-    unmount();
-    const page = pageData();
-    show(page, { shownNote: { round: 1, note: page.summary, by: 'claude:a', at: '2026-11-11' } });
-    expect(document.getElementById('review-round-note')).toBeNull();
-  });
-
-  it('no description: says so', () => {
-    show(pageData({ summary: '  ' }));
-    expect(screen.getByText('No description.')).toBeTruthy();
-  });
-
-  it('starts with the title in full, however long (ATM-1265)', () => {
-    const page = pageData();
-    const long = `Parse ${'every part of the configuration file '.repeat(8)}and say what is wrong`;
-    page.review = { ...page.review, title: long };
-    show(page);
-    const about = screen.getByRole('region', { name: 'Description' });
-    const title = document.getElementById('review-about-title');
-    expect(title?.textContent?.replace(/\s+/g, ' ').trim()).toBe(`Title: ${long}`);
-    expect(about.querySelector('h2 + p')).toBe(title);
-  });
-
-  it('folded: its title alone, no description, note or facts; opened again, all of it; remembered', async () => {
-    const note = { round: 2, note: 'Fixed c1', by: 'claude:a', at: '2026-11-12' };
-    const { unmount } = show(pageData({ summary: '## Parse it\n\nThe parser **reads** it.' }), { shownNote: note });
-    const toggle = screen.getByRole('button', { name: /About/ });
-    const text = () => document.getElementById('review-about-text');
-    const title = () => document.getElementById('review-about-title');
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(text()).toBeVisible();
-    await fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(title()).toBeVisible();
-    expect(text()).not.toBeVisible();
-    expect(document.getElementById('review-round-note')).toBeNull();
-    expect(document.getElementById('review-facts')).not.toBeVisible();
-    unmount();
-    show(pageData({ summary: '' }));
-    const again = screen.getByRole('button', { name: /About/ });
-    expect(again).toHaveAttribute('aria-expanded', 'false');
-    expect(text()).not.toBeVisible();
-    await fireEvent.click(again);
-    expect(text()?.textContent?.trim()).toBe('No description.');
-    expect(text()).toBeVisible();
-    expect(document.getElementById('review-facts')).toBeVisible();
-    expect(localStorage.getItem('atm-dashboard')).toContain('"reviewAboutFolded":false');
-  });
-});
-
 describe('ReviewOverview: the conversation', () => {
+  it('should hold no About: it is a popup from the review’s title (ATM-1456)', () => {
+    show();
+    expect(document.getElementById('review-about')).toBeNull();
+    expect(document.getElementById('review-facts')).toBeNull();
+  });
+
   it('lists the review’s own chains only, not the files’', () => {
     const page = pageData({ chains: [chain('t1', null), chain('t2', 'src/a.rs')] });
     const { container } = show(page);

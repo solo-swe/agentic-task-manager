@@ -29,8 +29,11 @@
     titleHost,
     info,
     updates,
+    onabout,
   }: {
     info?: Snippet;
+    /** Show the review's About (ATM-1456): the pill by its title, when given */
+    onabout?: () => void;
     updates?: Snippet;
     page: ReviewPage;
     project?: string | null;
@@ -188,8 +191,15 @@
     <PageTitle class="review-title">
       {#snippet reference()}{#if !review.tasks.length && project}<span class="review-project">{`${project} `}</span
           >{/if}{#if review.number}<span class="review-ref">{review.reference}</span>{/if}{/snippet}
-      <span class="review-name">{review.number ? review.title : `${review.title} (not saved)`}</span>
+      <span class="review-name" title={review.title}
+        >{review.number ? review.title : `${review.title} (not saved)`}</span
+      >
     </PageTitle>
+    {#if onabout}
+      <!-- Its description, the round's note and the facts, in a popup (Hakan, ATM-1456): the title whole there too -->
+      <button class="review-about-open" id="review-about-open" title="About this review" onclick={onabout}>About</button
+      >
+    {/if}
     <!-- Where the review stands (ATM-1264): one icon, the most pressing state's; pointed at or focused, each state
          with what it means -->
     <span class="review-states" class:open={statesOpen}>
@@ -630,6 +640,25 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* The ABOUT pill (ATM-1456): small caps, beside the title, before where the review stands */
+  .review-about-open {
+    flex: none;
+    padding: var(--space-1) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  .review-about-open:hover {
+    color: var(--text);
+    border-color: var(--text-muted);
   }
   .review-states {
     position: relative;
