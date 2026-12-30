@@ -107,6 +107,21 @@
   type Intent = 'submit' | 'request_changes' | 'close' | 'skip';
   let intent = $state<Intent>('submit');
   let submitting = $state(false);
+  let opener: HTMLElement | null = null;
+  function opening(open: boolean) {
+    if (open && document.activeElement instanceof HTMLElement) opener = document.activeElement;
+  }
+  const formOpen = $derived(submitting || poking || reopening);
+  $effect(() => {
+    if (formOpen) return;
+    const back = untrack(() => opener);
+    opener = null;
+    if (back)
+      requestAnimationFrame(() => {
+        const at = document.activeElement;
+        if ((!at || at === document.body) && back.isConnected) back.focus();
+      });
+  });
   let summary = $state('');
   function openFor(next: Intent) {
     intent = next;
@@ -242,7 +257,7 @@
     {#if pokeable}
       <!-- A poke (ATM-611): a nudge its agent hears and answers, saying where the review stands -->
       <div class="review-submit-anchor">
-        <Popover.Root bind:open={poking}>
+        <Popover.Root bind:open={poking} onOpenChange={opening}>
           <Popover.Trigger>
             {#snippet child({ props })}
               <button
@@ -263,7 +278,7 @@
       <!-- Reopen (ATM-1111), where the decision is on a review still open: an approved or closed review waits on
                its reviewers again, its tasks back in review -->
       <div class="review-submit-anchor">
-        <Popover.Root bind:open={reopening}>
+        <Popover.Root bind:open={reopening} onOpenChange={opening}>
           <Popover.Trigger>
             {#snippet child({ props })}
               <button
@@ -291,7 +306,13 @@
       <div class="review-submit-anchor review-decisions">
         <!-- Submit (Hakan, CR-656): the one button for a decision, its form offering Comment, Request changes and
              Approve; Actions opens the same form for Close or Skip -->
-        <Popover.Root bind:open={submitting} onOpenChange={(open) => open && (intent = 'submit')}>
+        <Popover.Root
+          bind:open={submitting}
+          onOpenChange={(open) => {
+            opening(open);
+            if (open) intent = 'submit';
+          }}
+        >
           <Popover.Trigger>
             {#snippet child({ props })}
               <button {...props} class="review-button primary review-submit-toggle" id="review-submit" disabled={busy}

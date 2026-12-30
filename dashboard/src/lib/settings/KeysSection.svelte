@@ -170,6 +170,10 @@
       </tbody>
     {/each}
   </table>
+  <p class="settings-note" id="keys-fixed">
+    Always, and not to be changed: the arrows move among the cards, tiles and rows, Enter opens the one chosen, Esc
+    closes a menu or a dialog, and Tab goes through the page’s controls.
+  </p>
 </section>
 
 <style>

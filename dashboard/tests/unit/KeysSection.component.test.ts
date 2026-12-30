@@ -53,6 +53,13 @@ describe('Settings ▸ Keys (docs/keyboard-shortcuts-design.md §3.8)', () => {
     expect(shown(container, 'add_to_inbox')).toBe('q');
   });
 
+  it('the keys that can’t change said after the list: the arrows, Enter, Esc and Tab (ATM-1433)', () => {
+    const { container } = render(KeysSection);
+    const fixed = container.querySelector('#keys-fixed')!;
+    expect(fixed.previousElementSibling).toHaveClass('key-settings');
+    for (const key of ['arrows', 'Enter', 'Esc', 'Tab']) expect(fixed).toHaveTextContent(key);
+  });
+
   it('one grid for every group, so each column lines up down the whole list (ATM-1426)', () => {
     const { container } = render(KeysSection);
     expect(container.querySelectorAll('table.key-settings')).toHaveLength(1);
