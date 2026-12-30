@@ -219,6 +219,29 @@ test.describe('All projects board', () => {
     await expect(page.locator('#detail-overlay.open')).toHaveCount(0);
   });
 
+  test('the board and the List by keys (ATM-1432): Up and Down in a column, Left and Right across, Down through the rows', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openBoard(page, tasksServer);
+    const todo = column(page, 'todo').locator('.board-card .card-link');
+    await todo.first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(todo.nth(1)).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(column(page, 'todo').locator('.card-link:focus')).toHaveCount(0);
+    await expect(page.locator('#all-board .card-link:focus')).toHaveCount(1);
+    await page.keyboard.press('Home');
+    await expect(page.locator('#all-board .board-card .card-link').first()).toBeFocused();
+
+    await page.locator('#overview-tab-list').click();
+    const rows = page.locator('#all-list .all-list-name');
+    await rows.first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(1)).toBeFocused();
+    await expect(rows.first()).toHaveAttribute('tabindex', '-1');
+  });
+
   test('“+ N more” opens the project’s Kanban', async ({ page, tasksServer }) => {
     await openBoard(page, tasksServer);
     const more = column(page, 'todo').locator('.board-more');

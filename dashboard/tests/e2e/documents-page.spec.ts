@@ -41,6 +41,20 @@ test.describe('the Documents page', () => {
     expect(tasksServer.documentListRequests.every((q) => q === '')).toBe(true);
   });
 
+  test('by keys (ATM-1432): Enter opens a folder, Down moves through the rows, Space opens a document', async ({
+    page,
+  }) => {
+    await page.locator('[data-folder="docs"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-folder="docs"]')).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('[data-folder="docs/adr"]')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('[data-path="docs/design.md"]')).toBeFocused();
+    await page.keyboard.press(' ');
+    await expect(page.locator('#doc-title')).toHaveText('The design');
+  });
+
   test('the header line’s search filters titles and paths in the page; Recent lists by last change; both in the address', async ({
     page,
   }) => {

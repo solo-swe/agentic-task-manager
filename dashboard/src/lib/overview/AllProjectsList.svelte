@@ -7,6 +7,7 @@
   import type { ProjectEntry } from '../load';
   import { dashboard } from '../state.svelte';
   import { followInPlace } from '../new-tab-clicks';
+  import { rovingFocus } from '../roving-focus';
   import { withTask } from '../routes';
   import { kindStyle } from '../theme';
   import ProjectLogo from '../ui/ProjectLogo.svelte';
@@ -34,7 +35,7 @@
   }
 </script>
 
-<div class="all-list" id="all-list">
+<div class="all-list" id="all-list" {@attach rovingFocus('.all-list-name')}>
   {#each groups as group (group.id)}
     <section class="list-group" data-group={group.id}>
       <header class="list-group-header">

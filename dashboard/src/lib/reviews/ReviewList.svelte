@@ -3,6 +3,7 @@
   import type { TaskLinks } from '../compmd';
   import { formatAgoOrDate } from '../format';
   import { readStored, writeStored } from '../prefs';
+  import { rovingFocus } from '../roving-focus';
   import Icon from '../ui/Icon.svelte';
   import { listeningNotice } from './listening';
   import { groupReviews, waitedFor } from './page';
@@ -108,7 +109,7 @@
   const ago = (at: string) => formatAgoOrDate(at, Date.now());
 </script>
 
-<div class="review-list" id="review-list">
+<div class="review-list" id="review-list" {@attach rovingFocus('.review-row .review-link')}>
   {#if waiting.length || onlive}<div class="review-list-bar">
       {#if waiting.length}
         <button class="review-next" onclick={() => onopen(waiting[0].review.reference, false, waiting[0])}>

@@ -71,6 +71,14 @@ describe('ReviewList', () => {
     expect(within(rows[1] as HTMLElement).getByText('Approved')).toBeTruthy();
   });
 
+  it('the reviews should be one Tab stop, Space opening the one focused (ATM-1432)', async () => {
+    const { container, onopen } = show([entry(3, 'waiting'), entry(2, 'waiting'), entry(1, 'approved')]);
+    const links = [...container.querySelectorAll<HTMLElement>('.review-row .review-link')];
+    expect(links.map((l) => l.tabIndex)).toEqual([0, -1, -1]);
+    await fireEvent.keyDown(links[0], { key: ' ' });
+    expect(onopen.mock.calls[0][0]).toBe('CR-3');
+  });
+
   it('a row’s tasks: a known key a link that opens its task (⌘ a tab of its own), an unknown one text', async () => {
     const open = vi.fn();
     const { onopen, container } = show(

@@ -20,6 +20,7 @@
   import { getPref, setPref } from '../prefs';
   import { offerReviewSearch, type OfferedSearch } from '../reviews/search.svelte';
   import ReviewSearch from '../reviews/ReviewSearch.svelte';
+  import { rovingFocus } from '../roving-focus';
   import { dashboard } from '../state.svelte';
   import { inBackground, tabActions, wantsNewTab } from '../tab-actions';
   import Icon from '../ui/Icon.svelte';
@@ -215,7 +216,12 @@
   {:else if !shown.length}
     <p class="documents-note" id="documents-none">No document’s title or path holds “{list.q}”.</p>
   {:else}
-    <ul class="documents-list" id="documents-list" data-view={list.view}>
+    <ul
+      class="documents-list"
+      id="documents-list"
+      data-view={list.view}
+      {@attach rovingFocus('.documents-link, .documents-folder')}
+    >
       {#if list.view === 'recent'}
         {#each recent as doc (doc.path)}{@render documentRow(doc, 0)}{/each}
       {:else if tree}

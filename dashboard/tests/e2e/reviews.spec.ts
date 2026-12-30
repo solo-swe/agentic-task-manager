@@ -272,6 +272,19 @@ test.describe('the reviews tab', () => {
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('?q=names&status=open');
   });
 
+  test('the list by keys (ATM-1432): Down to the next review, Enter opens it', async ({ page, tasksServer }) => {
+    await openReviews(page, tasksServer);
+    const links = page.locator('.review-row .review-link');
+    await expect(links).toHaveCount(2);
+    await links.first().focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(links.nth(1)).toBeFocused();
+    await expect(links.first()).toHaveAttribute('tabindex', '-1');
+    const reference = await page.locator('.review-row').nth(1).getAttribute('data-review');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/reviews/${reference}`));
+  });
+
   test('what waits for you (ATM-606): a count on the Code Reviews tab, and a review answered since you wrote marked', async ({
     page,
     tasksServer,

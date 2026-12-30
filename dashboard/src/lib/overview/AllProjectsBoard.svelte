@@ -21,10 +21,12 @@
   import TaskKey from '../ui/TaskKey.svelte';
   import ReviewLink from '../details/ReviewLink.svelte';
   import { followInPlace } from '../new-tab-clicks';
+  import { rovingFocus } from '../roving-focus';
   import { withTask } from '../routes';
 
   let { projects }: { projects: ProjectEntry[] } = $props();
 
+  const CARDS = '.board-card .card-link';
   const search = boardSearch(() => projects);
   const match = $derived(search.match);
   const scope = $derived(dashboard.boardScope);
@@ -155,7 +157,7 @@
   />
 {/if}
 {#if dashboard.boardGroupByProject}
-  <div class="all-board-lanes" id="all-board">
+  <div class="all-board-lanes" id="all-board" {@attach rovingFocus(CARDS)}>
     {#each lanes as lane (lane.project.id)}
       <div class="kanban-lane board-lane" data-project={lane.project.id}>
         <div class="kanban-lane-header">
@@ -179,7 +181,9 @@
     {/each}
   </div>
 {:else}
-  <div class="kanban-board all-board" id="all-board">{@render boardColumns(columns, false)}</div>
+  <div class="kanban-board all-board" id="all-board" {@attach rovingFocus(CARDS)}>
+    {@render boardColumns(columns, false)}
+  </div>
 {/if}
 
 <style>

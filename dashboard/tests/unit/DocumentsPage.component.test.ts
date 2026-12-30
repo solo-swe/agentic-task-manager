@@ -110,6 +110,13 @@ describe('DocumentsPage', () => {
     expect(rows(container)).not.toContain('docs/sidebar.md');
   });
 
+  it('the folders and documents should be one Tab stop, on the first row (ATM-1432)', async () => {
+    const { container } = render(DocumentsPage);
+    await waitFor(() => expect(container.querySelector('#documents-list')).not.toBeNull());
+    const rows = [...container.querySelectorAll<HTMLElement>('.documents-link, .documents-folder')];
+    expect(rows.map((r) => r.tabIndex)).toEqual([0, -1, -1]);
+  });
+
   it('the open folders come back from the preferences, per project', async () => {
     setPref('documentFolders', { fixture: ['docs', 'docs/adr'], other: ['vendor'] });
     const { container } = render(DocumentsPage);
