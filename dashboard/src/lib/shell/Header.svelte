@@ -1,7 +1,7 @@
 <script lang="ts">
   import { dashboard } from '../state.svelte';
-  import { headerCounts } from '../tally';
   import { needsYouItems } from '../waiting';
+  import TaskCounts from './TaskCounts.svelte';
   import Filters from '../tasks/Filters.svelte';
   import NeedsYouMenu from './NeedsYouMenu.svelte';
   import ActivityWidget from '../progress/ActivityWidget.svelte';
@@ -30,12 +30,6 @@
         ? 'Projects Overview'
         : 'Task Dashboard',
   );
-  const tallied = $derived(headerCounts(dashboard.tally));
-  const counts = $derived(
-    `${tallied.tasks} tasks` +
-      (tallied.sprints ? ` across ${tallied.sprints} sprint${tallied.sprints !== 1 ? 's' : ''}` : '') +
-      (tallied.backlog && tallied.sprints ? ` · ${tallied.backlog} in the backlog` : ''),
-  );
   const summary = $derived(dashboard.projects.find((p) => p.id === dashboard.projectId)?.summary);
   const reviewsNeedingYou = $derived(summary?.needs_you_reviews ?? []);
   const needYou = $derived(needsYouItems(summary?.needs_you_tasks ?? []));
@@ -46,9 +40,11 @@
   const reviewSearch = $derived(offeredReviewSearch());
   const chooser = $derived(inApp && !dashboard.withSidebar);
   const hosted = $derived(hostsPageBars());
+  const screensOwn = $derived(dashboard.zoomShell);
   const onTaskViews = $derived(
     onProject &&
       !ownPage &&
+      !screensOwn &&
       (dashboard.tab === 'kanban' ||
         dashboard.tab === 'list' ||
         dashboard.tab === 'graph' ||
@@ -60,23 +56,7 @@
 <!-- What a project's page says of itself: its counts, the archive's toggle, what needs you -->
 {#snippet projectSubtitle()}
   {#if dashboard.loaded}
-    <!-- One text node when nothing is archived, as before the archive existed (screenshots compare glyphs exactly) -->
-    {#if dashboard.archivedCount}
-      <!-- The archive one click away (T-354, found in T-277): it toggles Include archived -->
-      {counts} ·
-      <button
-        class="archived-toggle"
-        id="archived-count"
-        aria-pressed={dashboard.includeArchived}
-        title={dashboard.includeArchived
-          ? 'Hide the archived tasks again'
-          : 'Show the archived tasks too (search, List, Graph, Agents)'}
-        onclick={() => dashboard.setIncludeArchived(!dashboard.includeArchived)}
-        >{dashboard.includeArchived ? 'showing ' : ''}{dashboard.archivedCount} archived</button
-      >
-    {:else}
-      {counts}
-    {/if}
+    <TaskCounts />
     <NeedsYouMenu
       items={needYou}
       onopen={(id) => dashboard.showDetail(id)}
@@ -146,7 +126,11 @@
 {#snippet appEnd()}
   <SettingsMenu />
 {/snippet}
-{#if hosted}
+{#if hosted && screensOwn}
+  <!-- The zoom shell (ATM-1443): the title bar is the window's; each screen has its search, Filters and pills in its own
+       bar, a task view's counts in the footer -->
+  <AppTitleBar {title} end={appEnd} />
+{:else if hosted}
   <!-- Tab-focused (ATM-830): the tab's search, summary and pills in the window's title bar, the page right under it -->
   {#if onProject}
     <AppTitleBar
@@ -190,20 +174,3 @@
     />
   {/if}
 {/if}
-
-<style>
-  /* ATM-1144: from app.css. The subtitle's "N archived": a toggle for Include archived (T-354), looking like a link */
-  .archived-toggle {
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    color: var(--accent);
-    cursor: pointer;
-    text-decoration: underline dotted;
-    text-underline-offset: 3px;
-  }
-  .archived-toggle:hover {
-    text-decoration-style: solid;
-  }
-</style>

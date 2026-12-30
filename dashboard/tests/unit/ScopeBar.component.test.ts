@@ -1,5 +1,5 @@
 import { fireEvent, render } from '@testing-library/svelte';
-import { tick } from 'svelte';
+import { createRawSnippet, tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ScopeBar from '../../src/lib/shell/ScopeBar.svelte';
 import { ACTIVE, BACKLOG } from '../../src/lib/filters';
@@ -228,5 +228,21 @@ describe('ScopeBar (T-323)', () => {
     loadIntoDashboard({ meta: { project: 'Plain' }, tasks: [] });
     const { container } = render(ScopeBar);
     expect(container.querySelector('#scope-bar')).toBeNull();
+  });
+
+  const tools = createRawSnippet(() => ({ render: () => '<input id="view-search" />' }));
+
+  it('a view’s tools should sit in its scope bar, with the sprint', () => {
+    const { container } = render(ScopeBar, { tools });
+    expect(container.querySelector('#scope-bar .scope-tools #view-search')).not.toBeNull();
+    expect(container.querySelector('#scope-trigger')).not.toBeNull();
+  });
+
+  it('a project without sprints should still have a bar for its view’s tools, and nothing else in it', () => {
+    loadIntoDashboard({ meta: { project: 'Plain' }, tasks: [] });
+    const { container } = render(ScopeBar, { tools });
+    expect(container.querySelector('#scope-bar')?.getAttribute('data-scope')).toBe('none');
+    expect(container.querySelector('#scope-bar #view-search')).not.toBeNull();
+    expect(container.querySelector('#scope-trigger')).toBeNull();
   });
 });

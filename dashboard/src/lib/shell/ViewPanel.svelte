@@ -22,6 +22,9 @@
   import ViewTabs from './ViewTabs.svelte';
   import TaskGrid from '../tasks/TaskGrid.svelte';
   import TimelinePage from '../timeline/TimelinePage.svelte';
+  import Filters from '../tasks/Filters.svelte';
+  import ProgressWidget from '../progress/ProgressWidget.svelte';
+  import ActivityWidget from '../progress/ActivityWidget.svelte';
 
   const view = $derived(dashboard.tab);
   const row = $derived(rowOf(availableView(customization.value, 'project', customization.value.project_view), view));
@@ -62,6 +65,13 @@
   });
 </script>
 
+<!-- Under the zoom shell, a task view's own search and Filters, and its Progress and Activity pills (ATM-1443) -->
+{#snippet taskTools()}
+  <Filters />
+  <ProgressWidget />
+  <ActivityWidget />
+{/snippet}
+
 <div class="graph-section" id="graph-section">
   <!-- Every layout: one row, whatever the window (ATM-902); none under the zoom shell, whose project level chooses the
        view (ATM-1395) -->
@@ -82,7 +92,11 @@
       />
     </div>{/if}
   <div class="view-panels">
-    {#if view === 'kanban' || view === 'list' || view === 'graph'}<ScopeBar />{/if}
+    {#if view === 'kanban' || view === 'list' || view === 'graph'}<ScopeBar
+        tools={dashboard.zoomShell && dashboard.loaded ? taskTools : undefined}
+      />{:else if view === 'inbox' && dashboard.zoomShell && dashboard.loaded}<div class="view-tools" id="view-tools">
+        {@render taskTools()}
+      </div>{/if}
     <!-- Inactive panels stay mounted (hidden) so each view keeps its state, e.g. the graph's pan/zoom (FR-2.4) -->
     <div class="view-panel" id="panel-graph" role="tabpanel" aria-labelledby="tab-graph" hidden={view !== 'graph'}>
       <DepGraph />
@@ -156,3 +170,15 @@
     </div>
   </div>
 </div>
+
+<style>
+  /* The Inbox's search, Filters and pills under the zoom shell (ATM-1443): a row as the task views' scope bar */
+  .view-tools {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-4);
+    padding: var(--space-3) var(--space-7);
+    border-bottom: 1px solid var(--border);
+  }
+</style>

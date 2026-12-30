@@ -23,6 +23,8 @@
   import RemoteProjects from './RemoteProjects.svelte';
   import { absentLine, type AbsentMachine } from '../remote-projects';
   import { inApp } from '../api/http';
+  import BoardSearch from './BoardSearch.svelte';
+  import OverviewActivity from './OverviewActivity.svelte';
 
   const ordered = $derived(orderProjects(dashboard.present));
   const active = $derived(ordered.filter((p) => isActive(p, dashboard.loadedAt)));
@@ -72,7 +74,9 @@
     />{/if}
   <div class="projects-toolbar">
     {#if onTasks}
-      <!-- The search over every project's tasks is up in the title bar, where a project's is (ATM-737: Header) -->
+      <!-- The search over every project's tasks: in the title bar, where a project's is (ATM-737: Header); here under
+           the zoom shell, whose title bar is the window's (ATM-1443) -->
+      {#if dashboard.zoomShell}<BoardSearch />{/if}
       <InfoTip label="all projects' tasks">
         <p>
           What's happening now across your projects: the tasks <strong>to do</strong> (ready ones first),
@@ -143,6 +147,7 @@
         >{noSprint.length} project{noSprint.length === 1 ? ' has' : 's have'} no active sprint</span
       >
     {/if}
+    {#if onTasks && dashboard.zoomShell}<span class="projects-activity"><OverviewActivity /></span>{/if}
   </div>
   <div id="overview-panel" role="tabpanel" aria-labelledby={tabs.length > 1 ? `overview-tab-${tab}` : undefined}>
     {#if filtered && !onTasksShown.length && shown.length}
@@ -212,6 +217,9 @@
     color: var(--text);
     font-weight: 600;
     box-shadow: 0 1px 2px color-mix(in srgb, var(--overlay) 35%, transparent);
+  }
+  .projects-activity {
+    margin-left: auto;
   }
   .projects-active-only {
     display: inline-flex;

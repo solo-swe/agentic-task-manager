@@ -9,6 +9,9 @@
   import ListOptions from '../tasks/ListOptions.svelte';
   import { listSource } from '../tasks/list-source.svelte';
   import SprintMarker from '../progress/SprintMarker.svelte';
+  import type { Snippet } from 'svelte';
+
+  let { tools }: { tools?: Snippet } = $props();
 
   const CLOSED_IN_MENU = 5;
   const scope = $derived(dashboard.scope);
@@ -127,7 +130,11 @@
   {/if}
 {/snippet}
 
-{#if scope.kind !== 'none'}
+{#if scope.kind === 'none' && tools}
+  <section class="scope-bar" id="scope-bar" data-scope="none" aria-label="Tasks">
+    <div class="scope-tools">{@render tools()}</div>
+  </section>
+{:else if scope.kind !== 'none'}
   <section
     class="scope-bar"
     id="scope-bar"
@@ -135,6 +142,7 @@
     data-state={scope.kind === 'sprint' ? scope.sprint.state : undefined}
     aria-label="Sprint"
   >
+    {#if tools}<div class="scope-tools">{@render tools()}</div>{/if}
     <div class="scope-head">
       <span class="menu-anchor">
         <DropdownMenu.Root bind:open={menuOpen}>
@@ -333,6 +341,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* The zoom shell's search, Filters and pills (ATM-1443): the bar's last part, at its right end */
+  .scope-tools {
+    order: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    margin-left: auto;
+  }
+  .scope-tools:has(~ .scope-head .scope-options) {
+    margin-left: 0;
   }
   .scope-options {
     order: 1;

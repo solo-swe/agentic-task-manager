@@ -18,7 +18,8 @@
   import { latest } from '../latest';
   import { currentAddress, navigate } from '../navigation';
   import { getPref, setPref } from '../prefs';
-  import { offerReviewSearch } from '../reviews/search.svelte';
+  import { offerReviewSearch, type OfferedSearch } from '../reviews/search.svelte';
+  import ReviewSearch from '../reviews/ReviewSearch.svelte';
   import { dashboard } from '../state.svelte';
   import { inBackground, tabActions, wantsNewTab } from '../tab-actions';
   import Icon from '../ui/Icon.svelte';
@@ -108,16 +109,15 @@
   }
   const isOpen = (folder: Folder) => !!list.q || open.has(folder.path);
 
-  $effect(() =>
-    offerReviewSearch({
-      get q() {
-        return list.q;
-      },
-      search: (q) => navigate(withDocumentsList(currentAddress(), { ...list, q }), { replace: true }),
-      placeholder: 'Search documents',
-      title: 'Search the documents’ titles and paths (/)',
-    }),
-  );
+  const search: OfferedSearch = {
+    get q() {
+      return list.q;
+    },
+    search: (q) => navigate(withDocumentsList(currentAddress(), { ...list, q }), { replace: true }),
+    placeholder: 'Search documents',
+    title: 'Search the documents’ titles and paths (/)',
+  };
+  $effect(() => offerReviewSearch(search));
 
   function show(view: DocumentsView) {
     navigate(withDocumentsList(currentAddress(), { ...list, view }));
@@ -184,16 +184,20 @@
 {/snippet}
 
 <div class="documents-page" id="documents-page">
-  <div class="documents-views" role="group" aria-label="How the documents are listed">
-    <button class="documents-view" data-view="tree" aria-pressed={list.view === 'tree'} onclick={() => show('tree')}
-      >Tree</button
-    >
-    <button
-      class="documents-view"
-      data-view="recent"
-      aria-pressed={list.view === 'recent'}
-      onclick={() => show('recent')}>Recent</button
-    >
+  <div class="documents-toolbar">
+    <!-- Under the zoom shell the page's own search, in its own bar (ATM-1443); the title bar has it elsewhere -->
+    {#if dashboard.zoomShell}<ReviewSearch offered={search} />{/if}
+    <div class="documents-views" role="group" aria-label="How the documents are listed">
+      <button class="documents-view" data-view="tree" aria-pressed={list.view === 'tree'} onclick={() => show('tree')}
+        >Tree</button
+      >
+      <button
+        class="documents-view"
+        data-view="recent"
+        aria-pressed={list.view === 'recent'}
+        onclick={() => show('recent')}>Recent</button
+      >
+    </div>
   </div>
 
   {#if problem}<p class="documents-note" role="alert" id="documents-problem">{problem}</p>{/if}
@@ -233,6 +237,12 @@
     gap: var(--space-5);
     max-width: 960px;
     padding: var(--space-7) var(--space-6);
+  }
+  .documents-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4);
   }
   .documents-views {
     display: flex;

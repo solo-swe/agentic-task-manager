@@ -254,6 +254,37 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(crumbs(page)).toHaveText(['atm', 'Documents', 'The design']);
   });
 
+  test('search, Filters and the counts only where they apply (ATM-1443): each in its screen’s own bar, a task view’s counts in the status bar', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    await expect(page.locator('#scope-bar #task-search')).toBeVisible();
+    await expect(page.locator('#scope-bar #filters-toggle')).toBeVisible();
+    await expect(page.locator('#app-titlebar #task-search')).toHaveCount(0);
+    await expect(page.locator('#app-titlebar #attention-count')).toHaveCount(0);
+    await expect(page.locator('#status-counts')).toContainText('tasks');
+
+    await crumb(page, 'project').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await expect(page.locator('#project-level')).toBeVisible();
+    await expect(page.locator('#task-search')).toBeHidden();
+    await expect(page.locator('#filters-toggle')).toBeHidden();
+    await expect(page.locator('#status-counts')).toHaveCount(0);
+
+    await page.goto(`/projects/${id}/reviews`);
+    await expect(page.locator('#review-list .review-filters .review-search')).toBeVisible();
+    await expect(page.locator('#filters-toggle')).toBeHidden();
+    await expect(page.locator('#status-counts')).toHaveCount(0);
+
+    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nOne part.\n'));
+    await page.goto(`/projects/${id}/documents`);
+    await expect(page.locator('#documents-page .review-search')).toBeVisible();
+    await expect(page.locator('#filters-toggle')).toBeHidden();
+  });
+
   test('one project (ATM-1411): its page is the top, no workspace shown; Add another project opens Add project, Done its page again', async ({
     page,
     tasksServer,

@@ -346,4 +346,20 @@ describe('ReviewList', () => {
       expect(screen.queryByRole('button', { name: /New live review/ })).toBeNull();
     });
   });
+
+  describe('its own search (the zoom shell’s, ATM-1443)', () => {
+    it('a list with its own search should show it in its filters row, searching as it is typed', async () => {
+      const { container, onquery } = show([entry(1, 'waiting')], { ...NO_QUERY }, { ownSearch: true });
+      const search = container.querySelector<HTMLInputElement>('.review-filters .review-search')!;
+      expect(search).not.toBeNull();
+      await fireEvent.input(search, { target: { value: 'sync' } });
+      vi.advanceTimersByTime(300);
+      expect(onquery).toHaveBeenCalledWith({ ...NO_QUERY, q: 'sync' });
+    });
+
+    it('a list without its own search should leave it to the title bar', () => {
+      const { container } = show([entry(1, 'waiting')]);
+      expect(container.querySelector('.review-search')).toBeNull();
+    });
+  });
 });

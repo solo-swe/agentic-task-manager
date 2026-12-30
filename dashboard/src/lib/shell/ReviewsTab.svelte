@@ -539,6 +539,7 @@
       onlive={featureOn(customization.value, 'live_reviews') ? startLive : undefined}
       taskHref={taskPage}
       {taskLinks}
+      ownSearch={dashboard.zoomShell}
     />
   {/if}
 </div>

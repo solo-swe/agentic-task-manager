@@ -7,6 +7,9 @@
   import { syncLineOf } from '../sync-line';
   import { fullTextWhenCut } from '../ui/cut-title';
   import Logo from '../ui/Logo.svelte';
+  import { placeOf } from '../address';
+  import { footerCountsAt } from './footer-counts';
+  import TaskCounts from './TaskCounts.svelte';
 
   const notice = $derived(archiveNotice(dashboard.archiveHint));
   const problems = $derived(problemCount(dashboard.fileProblems, dashboard.tally));
@@ -17,6 +20,8 @@
       ? dashboard.claims.size
       : dashboard.projects.reduce((n, p) => n + (p.summary?.agents_working ?? 0), 0),
   );
+  const counted = $derived(dashboard.zoomShell ? footerCountsAt(placeOf(dashboard.address)) : null);
+  const present = $derived(dashboard.projects.filter((p) => !p.missing).length);
   function showAgents() {
     if (dashboard.onProject) dashboard.selectTab('agents');
     else dashboard.selectOverviewTab('agents');
@@ -76,6 +81,13 @@
       <button class="status-item" id="status-agents" onclick={showAgents}
         >{working} agent{working === 1 ? '' : 's'} working</button
       >
+    {/if}
+    <!-- Under the zoom shell, what the screen shown counts (ATM-1443): a project's tasks on its task views, the
+         projects on All projects' Board and List -->
+    {#if counted === 'tasks' && dashboard.loaded}
+      <span class="status-counts" id="status-counts"><TaskCounts /></span>
+    {:else if counted === 'projects' && dashboard.projectsLoaded}
+      <span class="status-counts" id="status-counts">{present} project{present === 1 ? '' : 's'}</span>
     {/if}
     <span class="status-end">
       {@render notices()}
@@ -237,6 +249,9 @@
   .status-item:hover {
     background: var(--surface);
     color: var(--text);
+  }
+  .status-counts {
+    padding: 0 var(--space-2);
   }
   /* One line, always (ATM-1093): the left's items keep their width; at the right, without room, the copyright is cut
      short first, then the notices, never the links */

@@ -14,6 +14,7 @@
   import ReviewProjects from './ReviewProjects.svelte';
   import type { ListQuery, ReviewEntry } from '../reviews/types';
   import { tabActions } from '../tab-actions';
+  import { dashboard } from '../state.svelte';
 
   let { projects }: { projects: ProjectEntry[] } = $props();
 
@@ -110,6 +111,7 @@
     onquery={chooseQuery}
     onopen={open}
     searchAside={present.length > 1 ? projectsFilter : undefined}
+    ownSearch={dashboard.zoomShell}
   />
 </div>
 

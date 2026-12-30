@@ -7,7 +7,8 @@
   import { listeningNotice } from './listening';
   import { groupReviews, waitedFor } from './page';
   import type { Status, UnreadableReview } from '$generated/api';
-  import { offerReviewSearch } from './search.svelte';
+  import { offerReviewSearch, type OfferedSearch } from './search.svelte';
+  import ReviewSearch from './ReviewSearch.svelte';
   import { NO_QUERY, STATUS_LABELS, type ListQuery as Query, type ReviewEntry, type StatusFilter } from './types';
 
   let {
@@ -24,6 +25,7 @@
     taskLinks,
     unreadable = [],
     searchAside,
+    ownSearch = false,
   }: {
     entries: ReviewEntry[];
     query: Query;
@@ -38,6 +40,8 @@
     taskLinks?: TaskLinks;
     unreadable?: UnreadableReview[];
     searchAside?: Snippet;
+    /** Its search shown in its own filters row, not offered to a title bar elsewhere (the zoom shell's, ATM-1443) */
+    ownSearch?: boolean;
   } = $props();
 
   function openTask(e: MouseEvent, key: string) {
@@ -69,17 +73,16 @@
     (groups ? groups.flatMap((g) => g.entries) : entries).filter((e) => e.needs_you || e.waiting === 'answered'),
   );
 
-  $effect(() =>
-    offerReviewSearch({
-      get q() {
-        return query.q;
-      },
-      search: (q) => onquery({ ...query, q }),
-      get aside() {
-        return searchAside;
-      },
-    }),
-  );
+  const search: OfferedSearch = {
+    get q() {
+      return query.q;
+    },
+    search: (q) => onquery({ ...query, q }),
+    get aside() {
+      return searchAside;
+    },
+  };
+  $effect(() => offerReviewSearch(search));
 
   function toggleStatus(status: StatusFilter) {
     const status_ = query.status.includes(status)
@@ -122,6 +125,7 @@
       {/if}
     </div>{/if}
   <div class="review-filters" role="group" aria-label="Filters">
+    {#if ownSearch}<ReviewSearch offered={search} />{/if}
     {#each STATUSES as status (status)}
       <button
         class="review-chip status-{status}"
