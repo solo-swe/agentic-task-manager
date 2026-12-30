@@ -70,7 +70,9 @@ there is the order the switcher numbers them (§5).
 - **Step 2: the floating project switcher.** A pill over the page's bottom lists every project of the workspace,
   numbered, each with its count of what needs you: `0 All · 1 atm 3 · 2 sidedb 1 · 3 hstack`. A click, or the
   modifier and the number, goes to that project and keeps the view (Kanban to Kanban). It is a preference of the zoom
-  shell, on or off, and hides under two projects, on the workspace and Workspaces pages and in the queue. It answers
+  shell, on or off, and shows only on a level's page or a view: never on an item's page (a task, a review, a
+  document), where switching makes no sense (CR-651), nor on Settings, the workspace and Workspaces pages, under two
+  projects or in the queue. It answers
   what recent projects in the bar did not: no arbitrary count, no width taken from the bar, every project at a
   glance.
 - **Step 3: pins.** *Pin* shows on an item (a review, a task, a document) and puts it in the bar's right end; a click

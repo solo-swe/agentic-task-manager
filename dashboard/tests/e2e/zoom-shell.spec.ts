@@ -446,7 +446,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect.poll(() => pathOf(page)).toMatch(/^\/settings/);
   });
 
-  test('a review’s file in view: a crumb after the review’s, its tree unfolding from the bar (ATM-1422); the switcher there too', async ({
+  test('a review’s file in view: a crumb after the review’s, its tree unfolding from the bar (ATM-1422); no switcher on an item’s page, its view’s has one (CR-651)', async ({
     page,
     tasksServer,
   }) => {
@@ -454,7 +454,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await tasksServer.customize(ZOOM);
     tasksServer.addProject('second', 'minimal', 'Second Project');
     await new ReviewFake(page, tasksServer).open('?file=src/app.rs', { realClock: true });
-    await expect(page.locator('#project-switcher .switcher-entry[data-number]')).toHaveCount(3);
+    await expect(page.locator('#project-switcher')).toHaveCount(0);
     const fileCrumb = page.locator('#crumb-file');
     await expect(fileCrumb).toHaveText('app.rs');
     await fileCrumb.click();
@@ -466,6 +466,8 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(menu).toHaveCount(0);
     await expect(fileCrumb).toHaveText(path.split('/').at(-1)!);
     await expect.poll(() => addressOf(page)).toContain(`file=${encodeURIComponent(path).replace(/%2F/g, '/')}`);
+    await crumb(page, 'view').click();
+    await expect(page.locator('#project-switcher .switcher-entry[data-number]')).toHaveCount(3);
   });
 
   test('no project: the mark alone and Add your first project', async ({ page, tasksServer }) => {

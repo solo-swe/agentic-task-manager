@@ -47,6 +47,10 @@ describe('the project switcher’s entries (ATM-1412)', () => {
     ['the workspace’s page in another workspace', '/w/home/projects'],
     ['the landing page', '/'],
     ['the Workspaces page', '/workspaces'],
+    ['a task’s page', '/projects/p2/tasks/ATM-1'],
+    ['a review’s page', '/projects/p1/reviews/CR-4'],
+    ['a document’s page', '/projects/p1/documents/docs/plan.md'],
+    ['Settings', '/settings'],
   ])('hidden on %s', (_, address) => {
     expect(at(address)).toBeNull();
   });
@@ -83,35 +87,14 @@ describe('the project switcher’s entries (ATM-1412)', () => {
     expect(addresses('/board', projects(2), noKanban)[1]).toBe('/projects/p1/list');
   });
 
-  it('an item’s page keeps its view: a review to each project’s Code Reviews, a task to its Kanban', () => {
-    expect(addresses('/projects/p1/reviews/CR-4')).toEqual([
-      '/reviews',
-      '/projects/p1/reviews',
-      '/projects/p2/reviews',
-      '/projects/p3/reviews',
-    ]);
-    expect(addresses('/projects/p2/tasks/ATM-1')[1]).toBe('/projects/p1/kanban');
-    expect(at('/projects/p2/tasks/ATM-1')!.bar[2].current).toBe(true);
-  });
-
   it('a level to the other levels', () => {
     expect(addresses('/projects/p1')).toEqual(['/all', '/projects/p1', '/projects/p2', '/projects/p3']);
     const home = switcherEntries(placeOf('/w/home/all'), 'home', projects(2), VIEWS, 'pages')!;
     expect(home.bar.map((e) => e.address)).toEqual(['/w/home/all', '/w/home/projects/p1', '/w/home/projects/p2']);
   });
 
-  it('a page outside the levels (Settings): each one’s first view, none current', () => {
-    expect(addresses('/settings')).toEqual([
-      '/all/projects',
-      '/projects/p1/kanban',
-      '/projects/p2/kanban',
-      '/projects/p3/kanban',
-    ]);
-    expect(at('/settings')!.bar.some((e) => e.current)).toBe(false);
-  });
-
   it('a scope that shows no view: its level', () => {
-    expect(addresses('/settings', projects(2), { project: [], all: [] })).toEqual([
+    expect(addresses('/projects/p1/kanban', projects(2), { project: [], all: [] })).toEqual([
       '/all',
       '/projects/p1',
       '/projects/p2',
