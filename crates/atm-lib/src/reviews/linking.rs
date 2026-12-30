@@ -63,6 +63,41 @@ pub(super) fn resolve(project: &Project, keys: &[TaskHandle]) -> Result<Vec<Task
         .collect()
 }
 
+/// The tasks of `keys` that exist, one no longer in the project left out when `review` names it, so that the review
+/// can drop it (ATM-1442).
+pub(super) fn resolve_named(
+    project: &Project,
+    review: &ReviewModel,
+    keys: &[TaskHandle],
+) -> Result<Vec<TaskId>> {
+    keys.iter()
+        .filter(|k| !(review.covers().contains(k) && matches!(existing(project, k), Ok(None))))
+        .map(|k| project.resolve_task(&k.to_string()))
+        .collect()
+}
+
+fn existing(project: &Project, key: &TaskHandle) -> Result<Option<TaskId>> {
+    let id = match project.resolve_task(&key.to_string()) {
+        Ok(id) => id,
+        Err(Error::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let data = project.data();
+    let kept = data.task(&id)?.is_some() || data.archived_task(&id)?.is_some();
+    Ok(kept.then_some(id))
+}
+
+/// The tasks `review` names that are no longer in the project (ATM-1442), for `atm review show` to say so.
+#[must_use]
+pub fn gone_tasks(project: &Project, review: &ReviewModel) -> Vec<TaskHandle> {
+    review
+        .covers()
+        .iter()
+        .filter(|k| matches!(existing(project, k), Ok(None)))
+        .cloned()
+        .collect()
+}
+
 /// A task as a person names it for a review (`--task`, the page's task list): its key, with or without the `~` an
 /// older atm printed before a provisional key, an older ID or the UUID. Resolved when the review is changed.
 ///

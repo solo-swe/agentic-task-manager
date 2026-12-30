@@ -203,6 +203,13 @@ pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder
                 },
                 found.header.created
             );
+            for gone in reviews::gone_tasks(project, &model) {
+                say!(
+                    project,
+                    "  {gone} is no longer in the project: atm review tasks {} --remove {gone} drops it",
+                    found.header.reference
+                );
+            }
             if let Some(take) = &found.header.worker {
                 let from = take
                     .from

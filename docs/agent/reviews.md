@@ -14,6 +14,7 @@
   already in review is linked, unless another review already waits on it (add a round to that one); one to do and not
   started by you, blocked, done or skipped is refused.
   Naming more tasks later (`atm review tasks CR-7 --add <key>`, `--remove <key>`) checks each added one the same way.
+  A task the review names that is no longer in the project is listed by `atm review show`; `--remove` drops it.
 - **Submodules:** work in a submodule is the project's: atm run in a submodule's folder finds the project it is a
   submodule of (unless the submodule has a task folder of its own). A round made there (`--range`, `--uncommitted`)
   is of the submodule's commits, its files named as the project has them (`lib/b.txt`); `--file` paths in one

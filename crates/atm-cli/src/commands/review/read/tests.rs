@@ -220,6 +220,23 @@ fn a_review_is_shown_with_who_decides_it_and_each_rounds_kind() {
 }
 
 #[test]
+fn a_review_naming_a_task_no_longer_in_the_project_should_say_so_and_how_to_drop_it() {
+    let dir = TestDir::new();
+    let mut f = review_folder_in_repository(&dir, json!([tasks()[0].clone()]), &repository());
+    open(&mut f, new_review("Gone", stored(None), None));
+    let shown = review(&mut f, &["show", "CR-1"], TEXT);
+    assert!(
+        shown.contains(
+            "\n  T-2 is no longer in the project: atm review tasks CR-1 --remove T-2 drops it\n"
+        ),
+        "{shown}"
+    );
+    review(&mut f, &["tasks", "CR-1", "--remove", "T-2"], TEXT);
+    let shown = review(&mut f, &["show", "CR-1"], TEXT);
+    assert!(!shown.contains("no longer in the project"), "{shown}");
+}
+
+#[test]
 fn a_rounds_diff_is_the_change_from_the_base_or_since_another_round() {
     let dir = TestDir::new();
     let mut f = two_reviews(&dir);

@@ -4,13 +4,14 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::super::test_support::{
-    AGENT, HAKAN, LATER, NOW, as_actor, at_commit, claim, has_review, in_progress, new_live,
-    new_review, notes, project, project_at, review, round, task, tasks, tid, with_status,
+    AGENT, HAKAN, LATER, NOW, as_actor, at_commit, claim, has_review, in_progress, model, new_live,
+    new_review, notes, open, project, project_at, review, round, task, tasks, tid, with_status,
 };
 use super::{
     add_round, check_decision, close, create, create_live, edit_summary, set_tasks, submit,
 };
 use crate::project::Project;
+use crate::reviews::gone_tasks;
 use crate::reviews::{Actor, ReviewRef, Status, Verdict};
 use crate::runtime::MemoryRuntime;
 use crate::state::Command;
@@ -511,6 +512,51 @@ fn tasks_are_named_or_unnamed_linked_unlinked_and_noted() {
     );
     assert_eq!(task(&agent, "T-1").get("code_reviews"), None);
     assert!(notes(&agent, "T-1").contains(&"No longer reviewed in CR-1".to_string()));
+}
+
+fn naming_a_gone_task() -> Project {
+    let p = project(&tasks(&[in_progress("T-1")]), AGENT);
+    open(
+        &p,
+        new_review(&["T-1", "T-9"], Status::Waiting, Some(AGENT)),
+        &round(AGENT),
+    );
+    p
+}
+
+#[test]
+fn a_task_no_longer_in_the_project_should_be_dropped_from_the_review_that_names_it() {
+    let mut p = naming_a_gone_task();
+    assert_eq!(
+        gone_tasks(&p, &model(&p, "CR-1")),
+        [atm_common::TaskHandle::parse("T-9").unwrap()]
+    );
+    let header = set_tasks(
+        &mut p,
+        &cr1(),
+        &[],
+        &[atm_common::TaskHandle::parse("T-9").unwrap()],
+    )
+    .unwrap();
+    assert_eq!(
+        header.tasks,
+        [atm_common::TaskHandle::parse("T-1").unwrap()]
+    );
+    assert_eq!(gone_tasks(&p, &model(&p, "CR-1")), []);
+}
+
+#[test]
+fn a_task_no_longer_in_the_project_should_be_refused_when_the_review_doesnt_name_it() {
+    let mut p = naming_a_gone_task();
+    let refused = set_tasks(
+        &mut p,
+        &cr1(),
+        &[],
+        &[atm_common::TaskHandle::parse("T-8").unwrap()],
+    )
+    .unwrap_err();
+    assert_eq!(refused.to_string(), "no task T-8");
+    assert_eq!(review(&p, "CR-1").header.tasks.len(), 2);
 }
 
 #[test]
