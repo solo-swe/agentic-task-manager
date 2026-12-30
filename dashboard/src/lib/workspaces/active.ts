@@ -5,7 +5,7 @@ import { navigate } from '../navigation';
 import { dashboard } from '../state.svelte';
 
 export function makeActive(id: string): void {
-  if (inApp && appTabs.perWorkspace) {
+  if (inApp && appTabs.byWorkspace) {
     dashboard.openWorkspace(id);
     return;
   }

@@ -1,5 +1,6 @@
 import { addressParams, namesNewTab, sameAddress, withWorkspace, workspaceOf } from './address';
 import type { KeptTabs } from './api/shell';
+import { leavesFrozen, leavesRow } from './frozen';
 import type { HistoryEntry, TabHistory } from './navigation';
 import { getPref, setPref } from './prefs';
 import { withProject } from './routes';
@@ -105,6 +106,9 @@ const HISTORY_LIMIT = 50;
 /** How many closed tabs each workspace keeps to reopen (ATM-889): the oldest go first */
 export const CLOSED_LIMIT = 25;
 
+/** How many closed tabs a strip keeps to reopen (ATM-1447), every workspace's together: the oldest go first */
+export const STRIP_CLOSED_LIMIT = 10;
+
 const USED_LIMIT = 100;
 
 interface ClosedTab {
@@ -128,6 +132,10 @@ export class AppTabs implements TabHistory {
   workspace = $state(DEFAULT_WORKSPACE);
   /** Whether only the workspace's tabs are shown and switched among: the app's (ATM-842) */
   perWorkspace = $state(false);
+  /** Whether the tabs are a browser's strip: the zoom shell's (ATM-1447, docs/zoom-shell-tabs-design.md §5). One strip
+   * for every workspace, a tab closed shows its right neighbor (else its left), the last ten closed are kept, and every
+   * link navigates in place, a pinned or frozen tab and a row's too */
+  strip = $state(false);
   #next = 1;
   #storage: Storage | null;
   #activeIn: Record<string, string> = {};
@@ -263,9 +271,31 @@ export class AppTabs implements TabHistory {
     };
   }
 
-  /** The tabs the window shows: the workspace's (ATM-842) */
+  /** Whether the window shows one workspace's tabs at a time (ATM-842): the app's, but on a strip */
+  get byWorkspace(): boolean {
+    return this.perWorkspace && !this.strip;
+  }
+
+  /** The tabs the window shows: the workspace's (ATM-842), every tab on a strip */
   get shown(): AppTab[] {
-    return this.perWorkspace ? this.tabs.filter((t) => tabWorkspace(t) === this.workspace) : this.tabs;
+    return this.byWorkspace ? this.tabs.filter((t) => tabWorkspace(t) === this.workspace) : this.tabs;
+  }
+
+  /** Whether following a link from `from` to `address` in the active tab opens a new tab instead: never on a strip
+   * (ATM-1447); a row's step out of its project (`leavesRow`), and a frozen tab's step out of where it is when frozen
+   * tabs are on (`leavesFrozen`) */
+  opensElsewhere(from: string, address: string, frozenTabs: boolean): boolean {
+    const tab = this.current;
+    if (this.strip || !tab) return false;
+    if (isRow(tab)) return leavesRow(from, address);
+    return frozenTabs && !!tab.frozen && leavesFrozen(from, address);
+  }
+
+  /** Tab `n` of those shown (⌘1 to ⌘8), the last for 9 (⌘9), made active: its address, to go to; none past the end */
+  selectNumber(n: number): string | null {
+    const shown = this.shown;
+    const tab = n === 9 ? shown.at(-1) : n >= 1 ? shown[n - 1] : undefined;
+    return tab ? this.select(tab.id) : null;
   }
 
   /** The first tab of the workspace shown, in the sidebar's order, that shows what `address` does (ATM-1118,
@@ -369,7 +399,7 @@ export class AppTabs implements TabHistory {
    * opener, `open`), in the workspace shown (ATM-842). Its address, to go to */
   append(address: string): string {
     const there =
-      this.perWorkspace && workspaceOf(address) !== this.workspace ? withWorkspace(address, this.workspace) : address;
+      this.byWorkspace && workspaceOf(address) !== this.workspace ? withWorkspace(address, this.workspace) : address;
     const tab: AppTab = { id: `t${this.#next++}`, address: there, history: historyAt(there) };
     this.tabs.push(tab);
     this.#show(tab);
@@ -435,12 +465,13 @@ export class AppTabs implements TabHistory {
 
   /** Close tab `id`. When it was active, the one taking its place among those shown is, and its address is the
    * answer, to go to: the one used last of those still open (ATM-1117: back to the board a review was opened from),
-   * else its neighbor (the next, else the one before); the workspace's last tab closed opens All Projects in it while
-   * other workspaces have tabs (ATM-842); `null` when it was the window's last tab (the window closes); `undefined`
-   * when nothing else changes */
+   * else its neighbor (the next, else the one before), and on a strip always its neighbor, as a browser's; the
+   * workspace's last tab closed opens All Projects in it while other workspaces have tabs (ATM-842); `null` when it
+   * was the window's last tab (the window closes); `undefined` when nothing else changes. A row closes only on a strip,
+   * where it is a tab like the others */
   close(id: string): string | null | undefined {
     const tab = this.tabs.find((t) => t.id === id);
-    if (!tab || isRow(tab)) return undefined;
+    if (!tab || (isRow(tab) && !this.strip)) return undefined;
     const shownBefore = this.shown;
     const at = shownBefore.findIndex((t) => t.id === id);
     const place = this.tabs.indexOf(tab);
@@ -459,7 +490,7 @@ export class AppTabs implements TabHistory {
     }
     const shown = this.shown;
     if (shown.length === 0) return this.append(withWorkspace(ALL_PROJECTS, this.workspace));
-    const before = [...this.#used].reverse().find((u) => shown.some((t) => t.id === u));
+    const before = this.strip ? undefined : [...this.#used].reverse().find((u) => shown.some((t) => t.id === u));
     return this.select(before ?? shown[Math.min(Math.max(at, 0), shown.length - 1)].id);
   }
 
@@ -515,13 +546,17 @@ export class AppTabs implements TabHistory {
 
   #lastClosed(): number {
     for (let i = this.closed.length - 1; i >= 0; i--)
-      if (!this.perWorkspace || tabWorkspace(this.closed[i].tab) === this.workspace) return i;
+      if (!this.byWorkspace || tabWorkspace(this.closed[i].tab) === this.workspace) return i;
     return -1;
   }
 
   #keepClosed(tab: AppTab, before: string | null) {
     const copy = JSON.parse(JSON.stringify(tab)) as AppTab;
     const closed = [...this.closed, { tab: copy, before }];
+    if (this.strip) {
+      this.closed = closed.slice(-STRIP_CLOSED_LIMIT);
+      return;
+    }
     const there = tabWorkspace(copy);
     const same = closed.filter((c) => tabWorkspace(c.tab) === there);
     const over = same.length - CLOSED_LIMIT;
@@ -715,7 +750,7 @@ export class AppTabs implements TabHistory {
     if (this.active && this.active !== tab.id && !this.#used.includes(this.active)) this.#use(this.active);
     this.#use(tab.id);
     this.active = tab.id;
-    if (this.perWorkspace) this.workspace = tabWorkspace(tab);
+    if (this.byWorkspace) this.workspace = tabWorkspace(tab);
   }
 
   #use(id: string) {
@@ -724,7 +759,7 @@ export class AppTabs implements TabHistory {
 
   #moved() {
     const tab = this.current;
-    if (tab && this.perWorkspace) this.workspace = tabWorkspace(tab);
+    if (tab && this.byWorkspace) this.workspace = tabWorkspace(tab);
     if (tab?.pinned) this.#reportPins();
     if (tab?.frozen) this.#keepFrozen();
     this.#save();

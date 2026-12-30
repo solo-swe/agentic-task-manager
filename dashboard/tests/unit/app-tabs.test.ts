@@ -1045,3 +1045,102 @@ describe('the tab list’s changes (T-514)', () => {
     expect(tabs.close(tabs.active)).toBeNull();
   });
 });
+
+describe('the zoom shell’s strip (ATM-1447)', () => {
+  function strip(...at: string[]): AppTabs {
+    const tabs = new AppTabs();
+    tabs.perWorkspace = true;
+    tabs.strip = true;
+    tabs.start(at[0]);
+    for (const address of at.slice(1)) tabs.append(address);
+    return tabs;
+  }
+
+  it('one strip should show every workspace’s tabs, and opening one keeps its own workspace', () => {
+    const tabs = strip('/projects/a', '/w/home/projects/b');
+    expect(tabs.byWorkspace).toBe(false);
+    expect(tabs.shown.map((t) => t.address)).toEqual(['/projects/a', '/w/home/projects/b']);
+    expect(tabs.append('/w/other/projects/c')).toBe('/w/other/projects/c');
+  });
+
+  it('a new tab should open after the one shown, whatever workspace it is in', () => {
+    const tabs = strip('/projects/a', '/projects/b', '/projects/c');
+    tabs.select(tabs.tabs[0].id);
+    expect(tabs.open('/w/home/workspaces')).toBe('/w/home/workspaces');
+    expect(addresses(tabs)).toEqual(['/projects/a', '/w/home/workspaces', '/projects/b', '/projects/c']);
+  });
+
+  it('closing the tab shown should show its right neighbor, else its left, never the one used last', () => {
+    const tabs = strip('/projects/a', '/projects/b', '/projects/c', '/projects/d');
+    tabs.select(tabs.tabs[3].id);
+    tabs.select(tabs.tabs[1].id);
+    expect(tabs.close(tabs.active)).toBe('/projects/c');
+    expect(tabs.close(tabs.tabs[2].id)).toBeUndefined();
+    tabs.select(tabs.tabs[1].id);
+    expect(tabs.close(tabs.active)).toBe('/projects/a');
+    expect(tabs.close(tabs.active)).toBeNull();
+  });
+
+  it('the reopen list should keep the last ten closed, every workspace’s, each with its history', () => {
+    const tabs = strip('/projects/keep');
+    for (let i = 1; i <= 12; i++) {
+      tabs.append(i % 2 ? `/projects/p${i}` : `/w/home/projects/p${i}`);
+      tabs.push({ address: `/projects/p${i}/list`, state: {} });
+      tabs.close(tabs.active);
+    }
+    expect(tabs.closed).toHaveLength(10);
+    expect(tabs.closed[0].tab.address).toBe('/projects/p3/list');
+    expect(tabs.reopen()).toBe('/projects/p12/list');
+    expect(tabs.current!.history.entries.map((e) => e.address)).toEqual(['/w/home/projects/p12', '/projects/p12/list']);
+  });
+
+  it('a pinned tab should stay first, moved among the pinned only, the others among the others', () => {
+    const tabs = strip('/projects/a', '/projects/b', '/projects/c');
+    tabs.place(tabs.tabs[2].id, true);
+    expect(addresses(tabs)).toEqual(['/projects/c', '/projects/a', '/projects/b']);
+    tabs.move(tabs.tabs[0].id, 2);
+    expect(addresses(tabs)[0]).toBe('/projects/c');
+    tabs.move(tabs.tabs[2].id, 0);
+    expect(addresses(tabs)).toEqual(['/projects/c', '/projects/b', '/projects/a']);
+  });
+
+  it('every link should navigate in place on a strip, a frozen tab’s and a row’s too, and elsewhere only off it', () => {
+    const tabs = strip('/projects/a/kanban');
+    tabs.freeze(tabs.active, true);
+    expect(tabs.opensElsewhere('/projects/a/kanban', '/projects/b/kanban', true)).toBe(false);
+    tabs.strip = false;
+    expect(tabs.opensElsewhere('/projects/a/kanban', '/projects/b/kanban', true)).toBe(true);
+    expect(tabs.opensElsewhere('/projects/a/kanban', '/projects/b/kanban', false)).toBe(false);
+    tabs.freeze(tabs.active, false);
+    expect(tabs.opensElsewhere('/projects/a/kanban', '/projects/b/kanban', true)).toBe(false);
+    tabs.syncRows('default', ['a']);
+    tabs.select(tabs.row('a')!.id);
+    expect(tabs.opensElsewhere('/projects/a/kanban', '/projects/b/kanban', false)).toBe(true);
+    expect(tabs.opensElsewhere('/projects/a/kanban', '/projects/a/list', false)).toBe(false);
+    tabs.strip = true;
+    expect(tabs.opensElsewhere('/projects/a/kanban', '/projects/b/kanban', false)).toBe(false);
+    expect(new AppTabs().opensElsewhere('/a', '/b', true)).toBe(false);
+  });
+
+  it('a row should close as any tab on a strip, and stay off it', () => {
+    const tabs = strip('/projects/a');
+    tabs.strip = false;
+    tabs.syncRows('default', ['b']);
+    const row = tabs.row('b')!.id;
+    expect(tabs.close(row)).toBeUndefined();
+    expect(tabs.tabs.some((t) => t.id === row)).toBe(true);
+    tabs.strip = true;
+    tabs.close(row);
+    expect(tabs.tabs.some((t) => t.id === row)).toBe(false);
+  });
+
+  it('tab N should show the Nth tab, 9 the last, and nothing past the end', () => {
+    const tabs = strip('/projects/a', '/projects/b', '/projects/c');
+    expect(tabs.selectNumber(2)).toBe('/projects/b');
+    expect(tabs.selectNumber(9)).toBe('/projects/c');
+    expect(tabs.selectNumber(1)).toBe('/projects/a');
+    expect(tabs.selectNumber(4)).toBeNull();
+    expect(tabs.selectNumber(0)).toBeNull();
+    expect(new AppTabs().selectNumber(9)).toBeNull();
+  });
+});

@@ -676,7 +676,7 @@ export class DashboardState {
    * Never this page carried over: a project of this workspace isn't the other's */
   openWorkspace(id: string) {
     if (id === this.workspace) return;
-    if (inApp && appTabs.perWorkspace) {
+    if (inApp && appTabs.byWorkspace) {
       rememberScroll();
       if (appTabs.switchTo(id) !== null) showTab();
       return;

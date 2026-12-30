@@ -14,7 +14,7 @@ const f = vi.hoisted(() => ({
   tab: 't1',
   storage: true,
   version: '1.2.0' as string | undefined,
-  appTabs: { perWorkspace: false, switchTo: vi.fn<(id: string) => string | null>(() => '/x') },
+  appTabs: { byWorkspace: false, switchTo: vi.fn<(id: string) => string | null>(() => '/x') },
   loadWorkspaces: vi.fn(),
   loadProjects: vi.fn(),
   listRemote: vi.fn(),
@@ -197,7 +197,7 @@ beforeEach(() => {
   f.inApp = false;
   f.storage = true;
   f.version = '1.2.0';
-  f.appTabs.perWorkspace = false;
+  f.appTabs.byWorkspace = false;
   f.appTabs.switchTo.mockReset().mockReturnValue('/x');
   setApiWorkspace('default');
   f.loadWorkspaces.mockReset().mockResolvedValue({ workspaces: [{ id: 'default', projects: 1 }], recent: 'default' });
@@ -1277,7 +1277,7 @@ describe('pages, tabs and workspaces', () => {
 
   it('another workspace in the app, tabs per workspace: its own tabs, the one left keeping its scroll (ATM-842)', () => {
     f.inApp = true;
-    f.appTabs.perWorkspace = true;
+    f.appTabs.byWorkspace = true;
     const s = new DashboardState();
     s.openWorkspace('work');
     expect(f.appTabs.switchTo).toHaveBeenCalledWith('work');

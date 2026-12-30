@@ -55,7 +55,6 @@
     useTabHistory,
     type EntryState,
   } from '../lib/navigation';
-  import { leavesFrozen, leavesRow } from '../lib/frozen';
   import { markRowsUpgraded, numberedEntry, rowHomes, rowsUpgraded, shownSections } from '../lib/tab-rows';
   import { newTabAddress } from '../lib/new-tab-clicks';
   import AppContextMenu from '../lib/ui/AppContextMenu.svelte';
@@ -92,16 +91,13 @@
   if (inApp) useTabHistory(appTabs);
   if (inApp)
     useElsewhere((address, from) => {
-      if (appTabs.current?.home !== undefined) {
-        if (!leavesRow(from, address)) return false;
-        tabs.open(address);
-        return true;
-      }
-      if (!featureOn(customization.value, 'frozen_tabs')) return false;
-      if (!appTabs.current?.frozen || !leavesFrozen(from, address)) return false;
+      if (!appTabs.opensElsewhere(from, address, featureOn(customization.value, 'frozen_tabs'))) return false;
       tabs.open(address);
       return true;
     });
+  $effect(() => {
+    appTabs.strip = dashboard.zoomShell;
+  });
 
   function selectNumberedTab(e: KeyboardEvent) {
     const n = numberPressed(e, keymap.value, 'project_tabs');

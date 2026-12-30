@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeActive } from '../../src/lib/workspaces/active';
 
-const fakes = vi.hoisted(() => ({ inApp: false, perWorkspace: false, did: [] as string[] }));
+const fakes = vi.hoisted(() => ({ inApp: false, byWorkspace: false, did: [] as string[] }));
 vi.mock('../../src/lib/api/http', () => ({
   get inApp() {
     return fakes.inApp;
@@ -9,8 +9,8 @@ vi.mock('../../src/lib/api/http', () => ({
 }));
 vi.mock('../../src/lib/app-tabs.svelte', () => ({
   appTabs: {
-    get perWorkspace() {
-      return fakes.perWorkspace;
+    get byWorkspace() {
+      return fakes.byWorkspace;
     },
   },
 }));
@@ -23,14 +23,14 @@ vi.mock('../../src/lib/state.svelte', () => ({
 
 beforeEach(() => {
   fakes.inApp = false;
-  fakes.perWorkspace = false;
+  fakes.byWorkspace = false;
   fakes.did = [];
 });
 
 describe('makeActive', () => {
   it('in the app with tabs per workspace: the dashboard switches to its tabs', () => {
     fakes.inApp = true;
-    fakes.perWorkspace = true;
+    fakes.byWorkspace = true;
     makeActive('work');
     expect(fakes.did).toEqual(['openWorkspace work']);
   });
@@ -38,9 +38,9 @@ describe('makeActive', () => {
   it.each([
     ['in the browser', false, true],
     ['in the app, one set of tabs', true, false],
-  ])('%s: the Workspaces screen stays, in that workspace', (_, inApp, perWorkspace) => {
+  ])('%s: the Workspaces screen stays, in that workspace', (_, inApp, byWorkspace) => {
     fakes.inApp = inApp;
-    fakes.perWorkspace = perWorkspace;
+    fakes.byWorkspace = byWorkspace;
     makeActive('work');
     expect(fakes.did).toEqual(['navigate /w/work/workspaces?w=work']);
   });
