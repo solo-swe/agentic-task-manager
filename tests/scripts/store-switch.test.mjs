@@ -68,9 +68,9 @@ function assertAlphaDoneGammaThereAndCr1ClosedIn(clone) {
   assert.equal(statusOfReview(clone, 'CR-1'), 'closed', `CR-1 in ${where}`);
 }
 
-describe('given clone A finished Alpha, added Gamma, closed CR-1 and converted to sidedb without pushing its commit', () => {
+describe('a second clone converting to sidedb from task files older than the store', () => {
   test(
-    'when clone B converts from its older task files and both sync, then both hold every change A made',
+    'converting_online_should_keep_the_first_clones_newer_tasks_and_reviews_in_both_clones',
     { todo: 'ATM-1437: B’s conversion replaces the store’s newer tasks and reviews' },
     () => {
       const { a, b, cleanUp } = aPushedProjectOnTaskFilesWithTasksAlphaBetaAndReviewCr1AndASecondClone();
@@ -90,7 +90,7 @@ describe('given clone A finished Alpha, added Gamma, closed CR-1 and converted t
   );
 
   test(
-    'when clone B converts offline and syncs once back online, then both hold every change A made',
+    'converting_offline_then_syncing_should_keep_the_first_clones_newer_tasks_and_reviews_in_both_clones',
     { todo: 'ATM-1437, ATM-1438: B’s offline store holds its own copies of the tasks, and the sync refuses the two' },
     () => {
       const { remote, dir, a, b, cleanUp } = aPushedProjectOnTaskFilesWithTasksAlphaBetaAndReviewCr1AndASecondClone();
@@ -112,9 +112,9 @@ describe('given clone A finished Alpha, added Gamma, closed CR-1 and converted t
   );
 });
 
-describe('given clone A converted to sidedb and pushed, and clone B pulled and started Beta there', () => {
+describe('a project converted back and forth between sidedb and the task files in different clones', () => {
   test(
-    'when A converts back to the task files and then to sidedb again, then Beta stays in progress in both clones',
+    'converting_back_should_keep_a_change_another_clone_made_on_sidedb_through_every_conversion',
     { todo: 'ATM-1439: B doesn’t follow the switch back, its change left in the store it left' },
     () => {
       const { a, b, cleanUp } = aPushedProjectOnTaskFilesWithTasksAlphaBetaAndReviewCr1AndASecondClone();
@@ -145,8 +145,8 @@ describe('given clone A converted to sidedb and pushed, and clone B pulled and s
   );
 });
 
-describe('given clone A converted to sidedb, pushed, and added Delta', () => {
-  test('when clone B pulls and syncs with no conversion of its own, then B has Delta and A gets B’s change to Beta', () => {
+describe('a clone following a store switch another clone pushed', () => {
+  test('pulling_the_switch_then_syncing_should_bring_the_other_clones_later_tasks_and_send_its_own', () => {
     const { a, b, cleanUp } = aPushedProjectOnTaskFilesWithTasksAlphaBetaAndReviewCr1AndASecondClone();
     try {
       atm(a, ['db', 'convert', '--to', 'sidedb']);
@@ -164,11 +164,9 @@ describe('given clone A converted to sidedb, pushed, and added Delta', () => {
       cleanUp();
     }
   });
-});
 
-describe('given clone A converted to sidedb and pushed, and clone B started Beta in its task files without pulling', () => {
   test(
-    'when B runs atm sync, then B follows the switch with Beta carried, its pull goes in cleanly, and A gets Beta',
+    'syncing_before_pulling_should_follow_the_switch_keep_its_unpushed_change_and_leave_the_pull_clean',
     { todo: 'ATM-1439: atm sync doesn’t see the switch upstream, and the pull stops on the changed task file' },
     () => {
       const { a, b, cleanUp } = aPushedProjectOnTaskFilesWithTasksAlphaBetaAndReviewCr1AndASecondClone();
@@ -191,9 +189,9 @@ describe('given clone A converted to sidedb and pushed, and clone B started Beta
   );
 });
 
-describe('given clone A pushed a switch to laterdb, a store this atm doesn’t have', () => {
+describe('a clone seeing a switch to laterdb, a store this atm doesn’t have', () => {
   test(
-    'when clone B starts Beta and syncs, then B stays on its task files, says to update atm, and keeps Beta',
+    'syncing_should_keep_the_clone_on_its_task_files_with_its_change_and_report_that_atm_needs_updating',
     { todo: 'ATM-1440: nothing says the project moved to a store this atm lacks' },
     () => {
       const { a, b, cleanUp } = aPushedProjectOnTaskFilesWithTasksAlphaBetaAndReviewCr1AndASecondClone();
@@ -216,8 +214,8 @@ describe('given clone A pushed a switch to laterdb, a store this atm doesn’t h
   );
 });
 
-describe('given clone A converted to sidedb and pushed, and clone B pulled and synced with CR-1 waiting', () => {
-  test('when A closes CR-1 and both sync, then CR-1 is closed in B', () => {
+describe('reviews of a project both clones moved to sidedb', () => {
+  test('closing_a_review_in_one_clone_should_close_it_in_the_other_after_both_sync', () => {
     const { a, b, cleanUp } = aPushedProjectOnTaskFilesWithTasksAlphaBetaAndReviewCr1AndASecondClone();
     try {
       atm(a, ['db', 'convert', '--to', 'sidedb']);
