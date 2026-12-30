@@ -66,6 +66,13 @@ describe('withView', () => {
   it('round-trips through viewOf', () => {
     for (const v of VIEWS) expect(viewOf(withView('/projects/p1?x=y', v))).toBe(v);
   });
+
+  it('from a review’s or a task’s page, the view’s page: the item left behind (found trying the app, ATM-1411)', () => {
+    expect(withView('/projects/p1/reviews/CR-2', 'kanban')).toBe('/projects/p1/kanban');
+    expect(withView('/projects/p1/reviews/CR-2/diffs?round=2&file=a.rs', 'kanban')).toBe('/projects/p1/kanban');
+    expect(withView('/projects/p1/tasks/T-1', 'list')).toBe('/projects/p1/list');
+    expect(withView('/projects/p1/documents/docs/x.md', 'graph')).toBe('/projects/p1/graph');
+  });
 });
 
 describe('reviewsHome (ATM-1261)', () => {

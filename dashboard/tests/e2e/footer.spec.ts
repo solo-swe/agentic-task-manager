@@ -33,7 +33,9 @@ test.describe('Footer', () => {
     await openDashboard(page, tasksServer, 'large-90');
     await openView(page, 'list');
     const viewport = page.viewportSize()!;
-    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(viewport.height);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollHeight))
+      .toBeGreaterThan(viewport.height);
     for (const y of [0, 600, 100_000]) {
       await page.evaluate((top) => window.scrollTo(0, top), y);
       const box = (await page.locator('#site-footer').boundingBox())!;

@@ -802,6 +802,17 @@ describe('the address', () => {
     expect(f.went).toHaveLength(1);
   });
 
+  it('while the project’s data isn’t in (loading, or failing to load), its tab still follows the address (found trying the app, ATM-1411)', async () => {
+    const s = await onProject();
+    s.loaded = false;
+    f.address = '/projects/p1/reviews';
+    s.onNavigate();
+    expect(s.tab).toBe('reviews');
+    f.address = '/projects/p1/kanban';
+    s.onNavigate();
+    expect(s.tab).toBe('kanban');
+  });
+
   it('a task opened by its address on the first load opens its details', async () => {
     f.address = '/projects/p1/kanban?task=P-1';
     const s = new DashboardState();

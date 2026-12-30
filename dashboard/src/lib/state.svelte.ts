@@ -653,8 +653,9 @@ export class DashboardState {
       void this.loader.reload();
       return;
     }
-    if (route.page !== 'project' || !this.loaded) return;
+    if (route.page !== 'project') return;
     this.#showTab(address);
+    if (!this.loaded) return;
     if (!this.peeking) {
       const task = taskOf(address);
       if (task === null) this.detailOpen = false;

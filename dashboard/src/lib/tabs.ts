@@ -176,6 +176,7 @@ export function namesView(address: string): boolean {
 export function withView(address: string, view: ViewId): string {
   const params = addressParams(address);
   params.set('view', view);
+  for (const key of ['round', 'against', 'file']) params.delete(key);
   if (!SPRINT_VIEWS.has(view)) for (const key of [...FILTER_GROUPS, 'q']) params.delete(key);
   return formatAddress(params);
 }
