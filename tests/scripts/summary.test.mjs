@@ -113,7 +113,7 @@ test('the board’s To Do: every to-do task, the loop’s first, then with you, 
   });
 });
 
-test('needs you: with-you tasks only in the active sprint and ready; reviews and blocks anywhere (T-347)', () => {
+test('needs you: ready with-you tasks, reviews and blocks anywhere, each marked in the active sprint or not, the counts the active sprint’s (T-347, ATM-1411)', () => {
   const tasks = [
     task('W-1', 'todo', { with: 'user', sprint: 'Now' }),
     task('W-2', 'todo', { with: 'user', sprint: 'Later' }),
@@ -125,7 +125,7 @@ test('needs you: with-you tasks only in the active sprint and ready; reviews and
     task('R-1', 'in_review', { sprint: 'Later' }),
     task('B-1', 'blocked', { waiting_on: 'user' }),
   ];
-  const ids = (s) => s.needs_you_tasks.map((t) => `${t.id}:${t.reason}`);
+  const ids = (s) => s.needs_you_tasks.map((t) => `${t.id}:${t.reason}${t.in_active_sprint ? '' : ':elsewhere'}`);
   withProject(
     {
       meta: {
@@ -138,7 +138,14 @@ test('needs you: with-you tasks only in the active sprint and ready; reviews and
     },
     (root) => {
       const s = summary(root);
-      assert.deepEqual(ids(s), ['W-1:together', 'W-5:together', 'R-1:review', 'B-1:blocked']);
+      assert.deepEqual(ids(s), [
+        'W-1:together',
+        'W-2:together:elsewhere',
+        'W-3:together:elsewhere',
+        'W-5:together',
+        'R-1:review:elsewhere',
+        'B-1:blocked:elsewhere',
+      ]);
       assert.deepEqual(s.needs_you, { review: 1, blocked_on_user: 1, together: 2, code_reviews: 0 });
     },
   );

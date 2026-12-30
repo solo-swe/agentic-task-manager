@@ -260,8 +260,9 @@ describe('serve', () => {
         active_sprint: { review: 1, blocked_on_user: 1, together: 0, code_reviews: 0 },
       },
       needs_you_tasks: [
-        { id: 'T-5', name: 'T-5', reason: 'review' },
-        { id: 'T-6', name: 'T-6', reason: 'blocked' },
+        // No active sprint: every task counts as in it (ATM-1411)
+        { id: 'T-5', name: 'T-5', reason: 'review', in_active_sprint: true },
+        { id: 'T-6', name: 'T-6', reason: 'blocked', in_active_sprint: true },
       ],
       needs_you_reviews: [],
       git: { branch: 'main', pr: null },
