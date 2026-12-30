@@ -1,6 +1,7 @@
 <script lang="ts">
   import { BACKLOG, sprintSelection } from '../filters';
   import { pagedGroups, severalSprints, shownFacets, sprintsSelected, type PagedGroup } from '../list-groups';
+  import { rovingFocus } from '../roving-focus';
   import { dashboard } from '../state.svelte';
   import Icon from '../ui/Icon.svelte';
   import ViewsHeld from '../ui/ViewsHeld.svelte';
@@ -97,7 +98,7 @@
   </section>
 {/snippet}
 
-<div id="phases">
+<div id="phases" {@attach rovingFocus('.task-card .task-name')}>
   {#if dashboard.viewsHeld}
     <ViewsHeld words={dashboard.viewsHeld} />
   {:else if dashboard.loaded}
