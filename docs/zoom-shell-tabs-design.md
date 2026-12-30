@@ -220,9 +220,9 @@ window "atm" device=desktop:
 
 | Doing | How | What happens |
 |---|---|---|
-| Open a tab | ⌘T or +; ⌘-click or a middle-click on a link; "Open in new tab" in a link's menu | a new tab after the one shown: + and ⌘T on the workspace's page, a link on its target |
+| Open a tab | ⌘T or +; ⌘-click or a middle-click on a link; "Open in new tab" in a link's menu | a new tab after the one shown: + and ⌘T on the top zoom level (Workspaces), a link on its target |
 | Go somewhere | any link, crumb, tile, card | in the tab shown, with its own Back and Forward |
-| Close | ×, a middle-click on the tab, ⌘W | the tab to its right is shown (else to its left); the last tab closing leaves a new one on the workspace's page |
+| Close | ×, a middle-click on the tab, ⌘W | the tab to its right is shown (else to its left); the last tab closing closes the window, as a browser's does |
 | Reopen | ⌘⇧T, the tab menu | the last ten closed tabs, each with its history |
 | Pin | the tab's menu, or dragged among the pinned | icon only, first, no ×, kept over a restart; following a link in it navigates it, as a browser's pinned tab |
 | Reorder | drag | among the pinned or among the others |
@@ -230,20 +230,20 @@ window "atm" device=desktop:
 | Too many | | tabs narrow down to a least width, then the strip scrolls; all tabs ▾ lists them, with a filter |
 | Its menu (right-click) | New tab to the right, Duplicate, Pin or Unpin, Close, Close other tabs, Close tabs to the right, Reopen closed tab | |
 
-**Per workspace**, as now (`appTabs.perWorkspace`): each workspace has its tabs, and switching workspace switches the
-strip.
+**One strip for the window**, nothing per workspace: a tab is a place in the zoom hierarchy, at any level and in any
+workspace, and going to another workspace is going somewhere in the tab shown. Tabs per workspace
+(`appTabs.perWorkspace`) aren't used under the zoom shell; something workspace-specific may come later.
 
 ```mermaid
 flowchart TD
   A[A link is followed] --> B{⌘, middle button, or Open in new tab?}
   B -- yes --> C[a new tab after this one, on the link's target]
   B -- no --> D[this tab goes there, one Back step]
-  E[+ or ⌘T] --> F[a new tab after this one, on the workspace's page]
+  E[+ or ⌘T] --> F[a new tab after this one, on Workspaces]
   G[× or ⌘W] --> H{the last tab?}
   H -- no --> I[close it; show its right neighbor, else its left]
-  H -- yes --> J[close it; a new tab on the workspace's page]
+  H -- yes --> J[the window closes]
   I --> K[kept in the reopen list, with its history]
-  J --> K
 ```
 
 ```mermaid
@@ -310,7 +310,7 @@ takes what the title bar had).
   retires.
 - `CrumbPins.svelte` and `OpenTabsMenu.svelte` go.
 - The tabs' model (`app-tabs.svelte.ts`) gets their order, the reopen list's ten, the pinned tab navigating in place,
-  and the last tab's replacement; the menu actions get new tab, the tab numbers and ⌃Tab.
+  the last tab closing the window, and one strip for every workspace under the zoom shell; the menu actions get new tab, the tab numbers and ⌃Tab.
 - `Header.svelte`'s `lead`, `summary` and `trail` move to the screens (ATM-1443).
 
 ## 8. Tests
@@ -344,10 +344,11 @@ takes what the title bar had).
 Tasks 1 and 4 to 6 don't depend on each other; 2 needs 1; 3 needs 2's row to leave; 7 follows 2; 8 follows 1; 9
 follows 2 and 3; 10 comes last.
 
-## 10. Open questions
+## 10. The questions, decided in review (CR-638)
 
-1. **The last tab closed**: a new tab on the workspace's page (proposed), or the window closes, as a browser's does?
-2. **Tabs per workspace** (proposed, as now), or one strip for every workspace, each tab naming its workspace?
-3. **A pinned tab following a link**: navigates in place (proposed, a browser's way), or opens a new tab (today's
-   frozen tab)?
-4. **+ opens** the workspace's page (proposed), or the new tab page (`/new`)?
+1. ~~**The last tab closed**~~: decided, the window closes, as a browser's does.
+2. ~~**Tabs per workspace**~~: decided, one strip of simple tabs, nothing per workspace for now.
+3. ~~**A pinned tab following a link**~~: decided, everything navigates in place under the zoom shell, a pinned tab
+   too, unless ⌘-clicked (or middle-clicked), which opens a new tab.
+4. ~~**+ opens**~~: decided, the top zoom level, Workspaces (with a single project, that project's level, as the
+   first run shows it).
