@@ -114,15 +114,15 @@ describe('the project switcher’s numbers (ATM-1414)', () => {
   });
   const entries = { bar: [0, 1, 2, 3, 4, 5].map(entry), more: [6, 7].map(entry) };
   const digit = (n: number, more: Partial<Parameters<typeof isKeysKey>[0]> = {}) =>
-    press(String(n), { code: `Digit${n}`, ctrlKey: true, ...more });
+    press(String(n), { code: `Digit${n}`, metaKey: true, ...more });
 
-  it.each([0, 1, 5, 6, 7])('⌃%i goes to that entry, in the bar or its menu', (n) => {
+  it.each([0, 1, 5, 6, 7])('⌘%i goes to that entry, in the bar or its menu (CR-651)', (n) => {
     expect(switcherTarget(digit(n), MAC, entries)).toBe(`/to/${n}`);
   });
 
-  it('Alt+Shift and a digit on Windows and Linux', () => {
-    expect(switcherTarget(digit(2, { ctrlKey: false, altKey: true, shiftKey: true }), OTHERS, entries)).toBe('/to/2');
-    expect(switcherTarget(digit(2), OTHERS, entries)).toBeNull();
+  it('Ctrl and a digit on Windows and Linux', () => {
+    expect(switcherTarget(digit(2, { metaKey: false, ctrlKey: true }), OTHERS, entries)).toBe('/to/2');
+    expect(switcherTarget(digit(2, { metaKey: false, altKey: true, shiftKey: true }), OTHERS, entries)).toBeNull();
   });
 
   it.each([
@@ -130,9 +130,9 @@ describe('the project switcher’s numbers (ATM-1414)', () => {
     ['in a field', digit(1, { target: inside('input') })],
     ['in an editor', digit(1, { target: inside('[contenteditable="true"]') })],
     ['held down', digit(1, { repeat: true })],
-    ['with ⌘ too', digit(1, { metaKey: true })],
-    ['the sidebar’s ⌘ alone', digit(1, { ctrlKey: false, metaKey: true })],
-    ['a digit with no modifier', digit(1, { ctrlKey: false })],
+    ['with ⌃ too', digit(1, { ctrlKey: true })],
+    ['⌃ alone', digit(1, { metaKey: false, ctrlKey: true })],
+    ['a digit with no modifier', digit(1, { metaKey: false })],
   ])('%s: nothing', (_, e) => {
     expect(switcherTarget(e, MAC, entries)).toBeNull();
   });
@@ -143,7 +143,7 @@ describe('the project switcher’s numbers (ATM-1414)', () => {
 
   it('its pair as changed does it; taken away, nothing does', () => {
     const map = keymapOf([{ action: 'switcher_entries', platform: 'mac', key: 'Alt+Shift' }], true);
-    expect(switcherTarget(digit(3, { ctrlKey: false, altKey: true, shiftKey: true }), map, entries)).toBe('/to/3');
+    expect(switcherTarget(digit(3, { metaKey: false, altKey: true, shiftKey: true }), map, entries)).toBe('/to/3');
     const none = keymapOf([{ action: 'switcher_entries', platform: 'mac', key: null }], true);
     expect(switcherTarget(digit(3), none, entries)).toBeNull();
   });
@@ -152,7 +152,7 @@ describe('the project switcher’s numbers (ATM-1414)', () => {
     const listed = (zoom: boolean) =>
       everywhereKeys(MAC, zoom).find((r) => r.does.startsWith('The project switcher’s'));
     expect(listed(false)).toBeUndefined();
-    expect(listed(true)?.keys).toEqual(['⌃0 to ⌃9']);
+    expect(listed(true)?.keys).toEqual(['⌘0 to ⌘9']);
     const none = keymapOf([{ action: 'switcher_entries', platform: 'mac', key: null }], true);
     expect(everywhereKeys(none, true).some((r) => r.does.startsWith('The project switcher’s'))).toBe(false);
   });

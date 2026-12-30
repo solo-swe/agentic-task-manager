@@ -75,12 +75,19 @@ describe('a key refused as it is pressed', () => {
   it('a number pair’s digits are taken by it, and it by a key on one of them', () => {
     expect(refusalOf('CmdOrCtrl+Digit4', 'copy_link', MAC)).toEqual({ kind: 'taken', by: 'sidebar_entries' });
     expect(refusalOf('Alt+CmdOrCtrl', 'sidebar_entries', MAC)).toEqual({ kind: 'taken', by: 'project_tabs' });
+    expect(refusalOf('Alt+CmdOrCtrl', 'switcher_entries', MAC)).toEqual({ kind: 'taken', by: 'project_tabs' });
   });
 
   it('a code review’s keys may share a menu item’s, as they take it first on their page; not one another’s', () => {
     expect(refusalOf('CmdOrCtrl+R', 'review_find', MAC)).toBeNull();
     expect(refusalOf('CmdOrCtrl+B', 'find', MAC)).toBeNull();
     expect(refusalOf('N', 'review_viewed', MAC)).toEqual({ kind: 'taken', by: 'review_next_change' });
+  });
+
+  it('the sidebar’s numbers and the project switcher’s may share theirs: never in force together (CR-651)', () => {
+    expect(refusalOf('CmdOrCtrl', 'switcher_entries', MAC)).toBeNull();
+    expect(refusalOf('CmdOrCtrl', 'sidebar_entries', OTHERS)).toBeNull();
+    expect(refusalOf('CmdOrCtrl+Digit0', 'copy_link', MAC)).toEqual({ kind: 'taken', by: 'switcher_entries' });
   });
 
   it('its own key is no refusal', () => {

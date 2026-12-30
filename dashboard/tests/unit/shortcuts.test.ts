@@ -151,9 +151,9 @@ describe('the numbers’ modifiers', () => {
   });
 
   it('the project switcher’s count from 0, All projects (ATM-1414); the others from 1', () => {
-    expect(numberPressed(key('0', 'Digit0', { ctrlKey: true }), MAC, 'switcher_entries')).toBe(0);
-    expect(numberPressed(key('9', 'Digit9', { ctrlKey: true }), MAC, 'switcher_entries')).toBe(9);
-    expect(numberPressed(key(')', 'Digit0', { altKey: true, shiftKey: true }), OTHERS, 'switcher_entries')).toBe(0);
+    expect(numberPressed(key('0', 'Digit0', { metaKey: true }), MAC, 'switcher_entries')).toBe(0);
+    expect(numberPressed(key('9', 'Digit9', { metaKey: true }), MAC, 'switcher_entries')).toBe(9);
+    expect(numberPressed(key('0', 'Digit0', { ctrlKey: true }), OTHERS, 'switcher_entries')).toBe(0);
     expect(numberPressed(key('0', 'Digit0', { metaKey: true }), MAC, 'sidebar_entries')).toBeNull();
   });
 });

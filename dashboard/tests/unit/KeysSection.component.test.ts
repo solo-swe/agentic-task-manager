@@ -98,11 +98,12 @@ describe('Settings ▸ Keys (docs/keyboard-shortcuts-design.md §3.8)', () => {
     expect(shown(container, 'project_tabs')).toBe('Shift 1–9');
   });
 
-  it('the project switcher’s pair (ATM-1414) is Alt+Shift by default, and another numbers pair can’t take it', async () => {
+  it('the project switcher’s pair is the sidebar’s, Ctrl, by default (CR-651), and another numbers pair can’t take it', async () => {
     const { container } = render(KeysSection);
-    expect(shown(container, 'switcher_entries')).toBe('Alt+Shift 0–9');
-    await record(container, 'project_tabs', { key: '#', code: 'Digit3', altKey: true, shiftKey: true });
-    expect(container.querySelector('#key-refused')).toHaveTextContent('The project switcher’s entries');
+    expect(shown(container, 'switcher_entries')).toBe('Ctrl 0–9');
+    expect(shown(container, 'sidebar_entries')).toBe('Ctrl 1–9');
+    await record(container, 'project_tabs', { key: '3', code: 'Digit3', ctrlKey: true });
+    expect(container.querySelector('#key-refused')).toHaveTextContent('entries');
     expect(api.saved).toEqual([]);
   });
 

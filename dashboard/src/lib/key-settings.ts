@@ -1,6 +1,6 @@
 import type { KeyCombo, ShortcutChoice } from '$generated/api';
 import { DEFAULT_SHORTCUTS } from '$generated/shortcuts';
-import { familyOf, type KeyPress, type Keymap, type ShortcutName } from './shortcuts';
+import { familyOf, firstNumber, type KeyPress, type Keymap, type ShortcutName } from './shortcuts';
 
 type Scope = (typeof DEFAULT_SHORTCUTS)[number]['scope'];
 
@@ -163,10 +163,11 @@ const has = (p: ComboParts, ...modifiers: string[]) => {
   return modifiers.every((m) => held.includes(m)) && held.length === modifiers.length;
 };
 
-function combosOf(combo: KeyCombo, scope: Scope, mac: boolean): ComboParts[] {
+function combosOf(combo: KeyCombo, action: ShortcutName, mac: boolean): ComboParts[] {
   const p = partsOf(combo, mac);
-  if (scope !== 'numbers') return [p];
-  return [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ modifiers: p.modifiers, key: `Digit${n}` }));
+  if (scopeOf(action) !== 'numbers') return [p];
+  const digits = Array.from({ length: 10 - firstNumber(action) }, (_, at) => firstNumber(action) + at);
+  return digits.map((n) => ({ modifiers: p.modifiers, key: `Digit${n}` }));
 }
 
 const sameCombo = (a: ComboParts, b: ComboParts) => a.modifiers === b.modifiers && a.key === b.key;
@@ -200,17 +201,22 @@ export type KeyRefusal =
 const isReviewKey = (action: ShortcutName) => action.startsWith('review_');
 const scopeOf = (action: ShortcutName): Scope => DEFAULT_SHORTCUTS.find((s) => s.action === action)!.scope;
 
+const OF_ONE_LAYOUT = new Set<ShortcutName>(['sidebar_entries', 'switcher_entries']);
+
 function shareKeys(a: ShortcutName, b: ShortcutName): boolean {
   const menu = (x: ShortcutName) => scopeOf(x) === 'menu';
+  if (OF_ONE_LAYOUT.has(a) && OF_ONE_LAYOUT.has(b)) return false;
   return !((isReviewKey(a) && menu(b)) || (menu(a) && isReviewKey(b)));
 }
 
 /** Why `combo` can't be `action`'s key with the keys `map` has in force; none when it can. A code review's keys take
- * theirs before the menus' on its page (ATM-1024), so only they may share one with a menu item */
+ * theirs before the menus' on its page (ATM-1024), so only they may share one with a menu item. The sidebar's numbers
+ * and the project switcher's never are in force together, one the sidebar's layout's and one the zoom shell's, so they
+ * share theirs (Hakan, CR-651) */
 export function refusalOf(combo: KeyCombo, action: ShortcutName, map: Keymap): KeyRefusal | null {
   const mac = map.mac;
   const scope = scopeOf(action);
-  const wanted = combosOf(combo, scope, mac);
+  const wanted = combosOf(combo, action, mac);
   const p = wanted[0];
   const system = mac ? SYSTEM_MAC : SYSTEM_OTHERS;
   if (wanted.some((w) => system.some((s) => sameCombo(w, s))) || (!mac && p.modifiers.split('+').includes('Super')))
@@ -222,7 +228,7 @@ export function refusalOf(combo: KeyCombo, action: ShortcutName, map: Keymap): K
     return { kind: 'altgr' };
   for (const [other, key] of Object.entries(map.keys) as [ShortcutName, KeyCombo | null][]) {
     if (other === action || !key || !shareKeys(action, other)) continue;
-    const theirs = combosOf(key, scopeOf(other), mac);
+    const theirs = combosOf(key, other, mac);
     if (wanted.some((w) => theirs.some((t) => sameCombo(w, t)))) return { kind: 'taken', by: other };
   }
   return null;
@@ -252,7 +258,7 @@ export function browserTakes(combo: KeyCombo, action: ShortcutName, mac: boolean
       ]
     : [];
   const taken = [...BROWSER_TAKES, ...others, ...macTabs];
-  return combosOf(combo, scopeOf(action), mac).some((c) => taken.some((t) => sameCombo(c, t)));
+  return combosOf(combo, action, mac).some((c) => taken.some((t) => sameCombo(c, t)));
 }
 
 function withChoice(keys: readonly ShortcutChoice[], choice: ShortcutChoice): ShortcutChoice[] {

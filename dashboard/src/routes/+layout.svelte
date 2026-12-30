@@ -123,7 +123,8 @@
             projects: dashboard.projects,
           })
         : null;
-    const to = up ?? (dashboard.zoomShell ? switcherTarget(e, keymap.value, pageSwitcher()) : null);
+    const to =
+      up ?? (dashboard.zoomShell && !e.defaultPrevented ? switcherTarget(e, keymap.value, pageSwitcher()) : null);
     if (to) {
       e.preventDefault();
       if (up) zoomTo(up, 'out');

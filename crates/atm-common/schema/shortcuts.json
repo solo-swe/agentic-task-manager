@@ -18,7 +18,7 @@
     { "action": "help", "scope": "menu", "mac": "CmdOrCtrl+Shift+Slash", "others": "F1" },
     { "action": "sidebar_entries", "scope": "numbers", "mac": "CmdOrCtrl", "others": "CmdOrCtrl" },
     { "action": "project_tabs", "scope": "numbers", "mac": "Alt+CmdOrCtrl", "others": "Shift+CmdOrCtrl" },
-    { "action": "switcher_entries", "scope": "numbers", "mac": "Ctrl", "others": "Alt+Shift" },
+    { "action": "switcher_entries", "scope": "numbers", "mac": "CmdOrCtrl", "others": "CmdOrCtrl" },
     { "action": "show_keys", "scope": "page", "mac": "Shift+Slash", "others": "Shift+Slash" },
     { "action": "add_to_inbox", "scope": "page", "mac": "Q", "others": "Q" },
     { "action": "level_up", "scope": "page", "mac": "Backspace", "others": "Backspace" },
