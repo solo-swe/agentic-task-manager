@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DropdownMenu } from 'bits-ui';
-  import { placeOf, type Scope } from '../../address';
+  import { addProjectPage, placeOf, type Scope } from '../../address';
   import { crumbsOf, ITEM_VIEW } from '../../crumbs';
   import { customization } from '../../customization.svelte';
   import { levelTiles } from '../../level-tiles';
@@ -62,6 +62,22 @@
     if (wantsNewTab(e)) tabs.open(href);
     else zoomTo(href, 'out', e.currentTarget as Element);
   }
+
+  const markActions = [
+    {
+      id: 'add-project',
+      label: 'Add a project',
+      icon: 'plus',
+      run: () => navigate(addProjectPage(dashboard.workspace)),
+    },
+    {
+      id: 'new-workspace',
+      label: 'New workspace',
+      icon: 'layout-grid',
+      run: () => navigate(dashboard.workspacesScreen({ draft: true })),
+    },
+    { id: 'settings', label: 'Settings', icon: 'settings', run: () => dashboard.openSettings() },
+  ] as const;
 </script>
 
 <!-- The zoom shell's bar (ATM-1392, docs/zoom-shell-design.md §1): where you are, each level a link to its page; the
@@ -79,6 +95,36 @@
         href={crumb.address}
         onclick={(e) => follow(e, crumb.address!)}>{crumb.label}</a
       >
+    {/if}
+    {#if i === 0}
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger>
+          {#snippet child({ props })}
+            <button {...props} class="crumb-siblings" id="crumb-mark-more" aria-label="Add and settings" title="Add…"
+              ><Icon name="chevron-down" size={12} /></button
+            >
+          {/snippet}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content side="bottom" align="start" sideOffset={4} preventScroll={false} aria-label="atm">
+            {#snippet child({ props, wrapperProps })}
+              <div {...wrapperProps}>
+                <div {...props} class="menu crumb-siblings-menu" id="crumb-mark-menu">
+                  {#each markActions as action (action.id)}
+                    <DropdownMenu.Item onSelect={action.run}>
+                      {#snippet child({ props: row })}
+                        <div {...row} class="crumb-sibling" data-action={action.id}>
+                          <Icon name={action.icon} size={14} />{action.label}
+                        </div>
+                      {/snippet}
+                    </DropdownMenu.Item>
+                  {/each}
+                </div>
+              </div>
+            {/snippet}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
     {/if}
     {#if crumb.level === 'view' && siblings.length > 1}
       <DropdownMenu.Root>

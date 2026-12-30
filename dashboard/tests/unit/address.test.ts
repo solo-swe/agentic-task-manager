@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_ITEMS,
+  addProjectPage,
   addressOf,
+  asksToAddProject,
   addressParams,
   boardHiddenOf,
   formatAddress,
@@ -80,6 +82,17 @@ describe('a page’s place among the zoom shell’s levels (ATM-1391)', () => {
     expect(placeOf('/projects/atm/reviews/CR-4/diffs?round=2')).toEqual(placeOf('/projects/atm/reviews/CR-4'));
     expect(placeOf('/settings/keys')).toEqual(placeOf('/settings'));
     expect(formatAddress(addressParams('/w/home/all?x=1'))).toBe('/w/home/all?x=1');
+  });
+
+  it('a workspace’s page with Add project open (ATM-1411): its own address, and asked only there', () => {
+    expect(addProjectPage('default')).toBe('/projects?add');
+    expect(addProjectPage('home')).toBe('/w/home/projects?add');
+    expect(formatAddress(addressParams('/w/home/projects?add'))).toBe('/w/home/projects?add');
+    expect(asksToAddProject('/projects?add')).toBe(true);
+    expect(asksToAddProject('/w/home/projects?add')).toBe(true);
+    expect(asksToAddProject('/projects')).toBe(false);
+    expect(asksToAddProject('/workspaces?w=default&add')).toBe(false);
+    expect(asksToAddProject('/projects/atm?add')).toBe(false);
   });
 
   it('All projects’ Overview under its level (ATM-1409): kept through a query, the Overview’s page, a page path', () => {

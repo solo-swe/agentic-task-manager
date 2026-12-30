@@ -720,6 +720,19 @@ export function placeAddress(place: Place): string {
   }
 }
 
+const ADD_PROJECT = 'add';
+
+/** The workspace's page with Add project open on it (ATM-1411: the atm mark's menu), the way to a second project
+ * when the only one's page stands in for the workspace's */
+export function addProjectPage(workspace: string): string {
+  return `${placeAddress({ level: 'workspace', workspace })}?${ADD_PROJECT}`;
+}
+
+/** Whether `address` is a workspace's page asking for Add project ([`addProjectPage`]) */
+export function asksToAddProject(address: string): boolean {
+  return placeOf(address).level === 'workspace' && addressParams(address).has(ADD_PROJECT);
+}
+
 export function isPagePath(pathname: string): boolean {
   return PAGE_PATH.test(pathname);
 }

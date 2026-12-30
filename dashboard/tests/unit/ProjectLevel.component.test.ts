@@ -1,6 +1,5 @@
-import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WorkspaceMember } from '../../src/lib/api/workspace-changes';
 import { defaultCustomization, everything } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
 import { rememberTab } from '../../src/lib/project-tabs';
@@ -10,21 +9,6 @@ import { summary } from './summary.helpers';
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('../../src/lib/navigation', async (actual) => ({ ...(await actual()), navigate }));
-const api = vi.hoisted(() => ({
-  members: [] as WorkspaceMember[],
-  loadMembers: vi.fn(async () => api.members),
-  loadRemoteMembers: vi.fn(async () => []),
-  editWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
-  deleteWorkspace: vi.fn(async () => ({ ok: true as const, body: {} })),
-  addKnownProject: vi.fn(async () => ({ ok: true as const, body: {} })),
-  removeProject: vi.fn(async () => ({ ok: true as const, body: {} })),
-  removeRemoteEntry: vi.fn(async () => ({ ok: true as const, body: { removed: true } })),
-  pruneWorkspace: vi.fn(async () => ({ ok: false as const, message: 'the app’s' })),
-  addFolder: vi.fn(async () => ({ ok: false as const, message: 'in the app' })),
-  setUpFolder: vi.fn(async () => ({ ok: false as const, message: 'in the app' })),
-  chooseFolder: vi.fn(async () => ({ ok: false as const, message: 'in the app' })),
-}));
-vi.mock('../../src/lib/api/workspace-changes', () => api);
 
 const tiles = (container: HTMLElement) =>
   [...container.querySelectorAll<HTMLAnchorElement>('#project-level .level-tile')].map((t) => t.dataset.view);
@@ -68,19 +52,15 @@ describe('ProjectLevel (ATM-1393)', () => {
     beforeEach(() => {
       dashboard.workspaces = [{ id: 'default', projects: 1 }];
       dashboard.projects = dashboard.projects.slice(0, 1);
-      api.members = [{ id: 'atm', name: 'atm', path: '/a', missing: false }];
     });
 
-    it('Add another project last, which opens Add project in place; Done brings the tiles back', async () => {
+    it('Add another project last, which opens the workspace’s page with Add project open', async () => {
       const { container } = render(ProjectLevel, { workspace: 'default', scope: { kind: 'project', id: 'atm' } });
       const grid = container.querySelector('#project-level')!;
       expect(grid.lastElementChild?.id).toBe('project-level-add');
+      expect(grid.lastElementChild?.getAttribute('href')).toBe('/projects?add');
       await fireEvent.click(grid.lastElementChild!);
-      expect(container.querySelector('#project-level')).toBeNull();
-      expect(container.querySelector('#project-level-adding')).not.toBeNull();
-      await waitFor(() => expect(api.loadMembers).toHaveBeenCalled());
-      await fireEvent.click(container.querySelector('#project-level-add-done')!);
-      expect(container.querySelector('#project-level')).not.toBeNull();
+      expect(navigate).toHaveBeenCalledWith('/projects?add');
     });
 
     it('not with a second project, nor with a second workspace', () => {

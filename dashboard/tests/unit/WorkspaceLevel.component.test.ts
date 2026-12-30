@@ -46,6 +46,7 @@ describe('WorkspaceLevel (ATM-1394)', () => {
   });
   afterEach(() => {
     customization.value = defaultCustomization();
+    dashboard.address = '/';
     dashboard.projects = [];
     dashboard.projectsLoaded = false;
     dashboard.workspaces = [{ id: 'default', projects: 0 }];
@@ -136,6 +137,28 @@ describe('WorkspaceLevel (ATM-1394)', () => {
       dashboard.projects = [project('a', 'Alpha')] as unknown as typeof dashboard.projects;
       render(WorkspaceLevel, { workspace: 'default' });
       expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('asked for with ?add (the atm mark’s menu): Add project open, the address its plain page, the only project kept here while adding, its page once done', async () => {
+      dashboard.projects = [project('a', 'Alpha')] as unknown as typeof dashboard.projects;
+      dashboard.address = '/projects?add';
+      const { container } = render(WorkspaceLevel, { workspace: 'default' });
+      expect(navigate).toHaveBeenCalledWith('/projects', { replace: true });
+      expect(navigate).not.toHaveBeenCalledWith('/projects/a', { replace: true });
+      expect(container.querySelector('#workspace-level-grid')).toBeNull();
+      await waitFor(() => expect(api.loadMembers).toHaveBeenCalled());
+      dashboard.address = '/projects';
+      await fireEvent.click(container.querySelector('#workspace-level-edit')!);
+      expect(navigate).toHaveBeenCalledWith('/projects/a', { replace: true });
+    });
+
+    it('?add while already on the page opens Add project there too', async () => {
+      dashboard.address = '/projects';
+      const { container } = render(WorkspaceLevel, { workspace: 'default' });
+      expect(container.querySelector('#workspace-level-grid')).not.toBeNull();
+      dashboard.address = '/projects?add';
+      await waitFor(() => expect(container.querySelector('#workspace-level-grid')).toBeNull());
+      expect(container.querySelector('#workspace-level-edit')).toHaveTextContent('Done');
     });
 
     it('New workspace only once there are two projects; Edit workspace only once there is one', () => {

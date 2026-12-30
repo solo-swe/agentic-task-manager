@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { placeAddress } from '../../address';
+  import { asksToAddProject, placeAddress } from '../../address';
   import { navigate } from '../../navigation';
   import type { ProjectEntry } from '../../load';
   import { orderProjects } from '../../projects';
@@ -20,7 +20,13 @@
   const entry = $derived(dashboard.workspaces.find((w) => w.id === workspace) ?? null);
   const projects = $derived(orderProjects(dashboard.present));
   const allProjects = $derived(placeAddress({ level: 'project', workspace, scope: { kind: 'all' } }));
-  let editing = $state<'edit' | 'add' | null>(null);
+  let editing = $state<'edit' | 'add' | null>(untrack(() => (asksToAddProject(dashboard.address) ? 'add' : null)));
+
+  $effect(() => {
+    if (!asksToAddProject(dashboard.address)) return;
+    editing = 'add';
+    untrack(() => navigate(placeAddress({ level: 'workspace', workspace }), { replace: true }));
+  });
 
   const noProjects = $derived(dashboard.projectsLoaded && !dashboard.projects.length);
   const waiting = $derived(

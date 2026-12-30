@@ -63,6 +63,39 @@ describe('CrumbBar (ATM-1392)', () => {
     expect(container.querySelector('#crumb-bar .crumb.current')).toHaveTextContent('other.md');
   });
 
+  describe('the atm mark’s menu (ATM-1411): what a first user, who sees no workspace, adds from', () => {
+    const openMarkMenu = async (container: HTMLElement) => {
+      await fireEvent.keyDown(container.querySelector('#crumb-mark-more')!, { key: 'Enter' });
+      return waitFor(() => document.querySelector<HTMLElement>('#crumb-mark-menu')!);
+    };
+
+    it.each([
+      ['add-project', '/projects?add'],
+      ['new-workspace', '/workspaces?draft'],
+    ])('beside the mark at every level: %s', async (action, address) => {
+      dashboard.address = '/projects/fixture/kanban';
+      const { container } = render(CrumbBar);
+      const menu = await openMarkMenu(container);
+      expect([...menu.querySelectorAll<HTMLElement>('.crumb-sibling')].map((r) => r.dataset.action)).toEqual([
+        'add-project',
+        'new-workspace',
+        'settings',
+      ]);
+      await fireEvent.click(menu.querySelector(`[data-action="${action}"]`)!);
+      expect(navigate).toHaveBeenCalledWith(address);
+    });
+
+    it('Settings opens the settings', async () => {
+      const settings = vi.spyOn(dashboard, 'openSettings').mockImplementation(() => {});
+      dashboard.address = '/projects';
+      const { container } = render(CrumbBar);
+      const menu = await openMarkMenu(container);
+      await fireEvent.click(menu.querySelector('[data-action="settings"]')!);
+      expect(settings).toHaveBeenCalled();
+      settings.mockRestore();
+    });
+  });
+
   describe('the view crumb’s siblings (ATM-1419)', () => {
     afterEach(() => {
       customization.value = defaultCustomization();

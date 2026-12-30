@@ -254,7 +254,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(crumbs(page)).toHaveText(['atm', 'Documents', 'The design']);
   });
 
-  test('one project (ATM-1411): its page is the top, no workspace shown; Add another project there, in place', async ({
+  test('one project (ATM-1411): its page is the top, no workspace shown; Add another project opens Add project, Done its page again', async ({
     page,
     tasksServer,
   }) => {
@@ -267,9 +267,31 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await page.keyboard.press('Backspace');
     await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
     await page.locator('#project-level-add').click();
-    await expect(page.locator('#project-level-adding')).toBeVisible();
-    await page.locator('#project-level-add-done').click();
+    await expect.poll(() => addressOf(page)).toBe('/projects');
+    await expect(page.locator('#workspace-level-edit')).toHaveText('Done');
+    await page.locator('#workspace-level-edit').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
     await expect(page.locator('#project-level .level-tile[data-view="kanban"]')).toBeVisible();
+  });
+
+  test('the atm mark’s menu (ATM-1411): Add a project and New workspace from any page, Settings', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    const choose = async (action: string) => {
+      await page.locator('#crumb-mark-more').click();
+      await page.locator(`#crumb-mark-menu [data-action="${action}"]`).click();
+    };
+    await page.goto(`/projects/${id}/kanban`);
+    await choose('new-workspace');
+    await expect.poll(() => addressOf(page)).toBe('/workspaces?draft');
+    await page.goto(`/projects/${id}/kanban`);
+    await choose('add-project');
+    await expect(page.locator('#workspace-level-edit')).toHaveText('Done');
+    await choose('settings');
+    await expect.poll(() => pathOf(page)).toMatch(/^\/settings/);
   });
 
   test('a review’s file in view: a crumb after the review’s, its tree unfolding from the bar (ATM-1422); the switcher there too', async ({
