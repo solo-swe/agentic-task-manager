@@ -128,6 +128,7 @@
   {#if sidebar}<Sidebar />{/if}
   <AppTitleBar title={reviewWindow.title || dashboard.projectName} end={reviewEnd} />
   <main class="review-tab-main" id="app-main"><ReviewsTab /></main>
+  {#if dashboard.zoomShell}<ProjectSwitcher /><QueueBar />{/if}
   <!-- As every page: the status bar under it (ATM-887) -->
   <Footer />
 {:else if dashboard.route.page === 'new'}
@@ -156,6 +157,7 @@
   <!-- A review's page in the browser (ATM-574): the whole window -->
   <div class="review-window" id="review-window">
     <main class="review-window-main" id="app-main"><ReviewsTab /></main>
+    {#if dashboard.zoomShell}<ProjectSwitcher /><QueueBar />{/if}
     <!-- As every page: the footer under it (ATM-887) -->
     <Footer />
   </div>

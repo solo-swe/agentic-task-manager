@@ -243,13 +243,15 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(crumbs(page)).toHaveText(['atm', 'Standard Project', 'Documents', 'The design']);
   });
 
-  test('a review’s file in view: a crumb after the review’s, its tree unfolding from the bar (ATM-1422)', async ({
+  test('a review’s file in view: a crumb after the review’s, its tree unfolding from the bar (ATM-1422); the switcher there too', async ({
     page,
     tasksServer,
   }) => {
     await tasksServer.asApp();
     await tasksServer.customize(ZOOM);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
     await new ReviewFake(page, tasksServer).open('?file=src/app.rs', { realClock: true });
+    await expect(page.locator('#project-switcher .switcher-entry[data-number]')).toHaveCount(3);
     const fileCrumb = page.locator('#crumb-file');
     await expect(fileCrumb).toHaveText('app.rs');
     await fileCrumb.click();
