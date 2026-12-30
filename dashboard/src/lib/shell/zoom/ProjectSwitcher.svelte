@@ -13,20 +13,33 @@
   const place = $derived(switcherPlacement.place);
   const entries = $derived((place.dock === 'bar') === docked ? pageSwitcher() : null);
 
+  const DRAG_START_PX = 4;
+  let dragging = $state(false);
+
   function drag(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
     const grip = e.currentTarget as HTMLElement;
-    const half = (grip.parentElement?.offsetWidth ?? 0) / 2;
+    const bar = grip.parentElement?.getBoundingClientRect();
+    const half = (bar?.width ?? 0) / 2;
+    const fromCenter = (bar ? bar.left + half : e.clientX) - e.clientX;
     grip.setPointerCapture?.(e.pointerId);
     const move = (m: PointerEvent) => {
+      if (!dragging && Math.abs(m.clientX - e.clientX) < DRAG_START_PX) return;
+      dragging = true;
       const width = window.innerWidth;
-      switcherPlacement.set({ dock: 'bottom', x: Math.min(Math.max(m.clientX, half), width - half) / width });
+      const center = Math.min(Math.max(m.clientX + fromCenter, half), width - half);
+      switcherPlacement.set({ dock: 'bottom', x: center / width });
     };
     const stop = () => {
+      dragging = false;
       grip.removeEventListener('pointermove', move);
       grip.removeEventListener('pointerup', stop);
+      grip.removeEventListener('pointercancel', stop);
     };
     grip.addEventListener('pointermove', move);
     grip.addEventListener('pointerup', stop);
+    grip.addEventListener('pointercancel', stop);
   }
 
   function go(e: MouseEvent, address: string) {
@@ -48,8 +61,10 @@
   <nav
     class="project-switcher"
     class:docked
+    class:dragging
     id="project-switcher"
     aria-label="Projects"
+    ondragstart={(e) => e.preventDefault()}
     style:left={place.dock === 'bottom' ? `${place.x * 100}%` : null}
   >
     {#if !docked}
@@ -164,6 +179,14 @@
     display: inline-flex;
     flex: none;
     touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .project-switcher.dragging,
+  .project-switcher.dragging * {
+    cursor: grabbing;
+    user-select: none;
+    -webkit-user-select: none;
   }
   .switcher-dock {
     align-items: center;

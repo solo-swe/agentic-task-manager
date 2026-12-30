@@ -110,8 +110,16 @@ describe('ProjectSwitcher (ATM-1413)', () => {
     it('dragged by its grip along the bottom, kept at the side it was dropped, within the window', async () => {
       const { container } = render(ProjectSwitcher);
       const grip = container.querySelector<HTMLElement>('#project-switcher-grip')!;
-      await fireEvent.pointerDown(grip, { pointerId: 1, clientX: 512 });
-      await fireEvent.pointerMove(grip, { pointerId: 1, clientX: window.innerWidth / 4 });
+      const bar = container.querySelector<HTMLElement>('#project-switcher')!;
+      const center = window.innerWidth / 2;
+      bar.getBoundingClientRect = () => ({ left: center - 100, width: 200 }) as DOMRect;
+      const pressed = center - 80;
+      await fireEvent.pointerDown(grip, { pointerId: 1, button: 0, clientX: pressed });
+      await fireEvent.pointerMove(grip, { pointerId: 1, clientX: pressed + 2 });
+      await fireEvent.pointerUp(grip, { pointerId: 1 });
+      expect(switcherPlacement.place).toEqual({ dock: 'bottom', x: 0.5 });
+      await fireEvent.pointerDown(grip, { pointerId: 1, button: 0, clientX: pressed });
+      await fireEvent.pointerMove(grip, { pointerId: 1, clientX: window.innerWidth / 4 - 80 });
       await fireEvent.pointerUp(grip, { pointerId: 1 });
       await fireEvent.pointerMove(grip, { pointerId: 1, clientX: window.innerWidth });
       expect(switcherPlacement.place).toEqual({ dock: 'bottom', x: 0.25 });

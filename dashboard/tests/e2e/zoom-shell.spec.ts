@@ -139,40 +139,46 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(switcher).toHaveCount(0);
   });
 
-  test('the project switcher dragged along the bottom, then docked in the bar, kept over a reload (ATM-1420)', async ({
-    page,
-    tasksServer,
-  }) => {
-    await inTheApp(tasksServer);
-    tasksServer.addProject('second', 'minimal', 'Second Project');
-    await page.goto(`/projects/${tasksServer.projectId}/list`);
-    const switcher = page.locator('#project-switcher');
-    const viewport = page.viewportSize()!;
-    const grip = (await page.locator('#project-switcher-grip').boundingBox())!;
-    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(viewport.width / 4, grip.y, { steps: 4 });
-    await page.mouse.up();
-    const box = (await switcher.boundingBox())!;
-    expect(box.x + box.width / 2).toBeLessThan(viewport.width / 2 - 100);
-    await page.locator('#project-switcher-dock').click();
-    await expect(page.locator('#app-subtitlebar #project-switcher.docked')).toBeVisible();
-    await page.screenshot({
-      path: test.info().outputPath('docked.png'),
-      clip: { x: viewport.width - 400, y: 40, width: 400, height: 30 },
-    });
-    const bar = (await page.locator('#app-subtitlebar').boundingBox())!;
-    const docked = (await switcher.boundingBox())!;
-    expect(docked.x + docked.width).toBeLessThanOrEqual(Math.min(bar.x + bar.width, viewport.width));
-    expect(docked.y).toBeGreaterThanOrEqual(bar.y);
-    expect(docked.y + docked.height).toBeLessThanOrEqual(bar.y + bar.height);
-    await page.reload();
-    await expect(page.locator('#app-subtitlebar #project-switcher.docked')).toBeVisible();
-    await switcher.locator('[data-number="2"]').click();
-    await expect.poll(() => pathOf(page)).toBe('/projects/second/list');
-    await page.locator('#project-switcher-dock').click();
-    await expect(page.locator('#project-switcher:not(.docked)')).toBeVisible();
-  });
+  test(
+    'the project switcher dragged along the bottom, then docked in the bar, kept over a reload (ATM-1420)',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await inTheApp(tasksServer);
+      tasksServer.addProject('second', 'minimal', 'Second Project');
+      await page.goto(`/projects/${tasksServer.projectId}/list`);
+      const switcher = page.locator('#project-switcher');
+      const viewport = page.viewportSize()!;
+      const grip = (await page.locator('#project-switcher-grip').boundingBox())!;
+      const before = (await switcher.boundingBox())!;
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2 + 1, grip.y + grip.height / 2);
+      await page.mouse.up();
+      expect((await switcher.boundingBox())!.x).toBeCloseTo(before.x, 0);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2 - 200, grip.y, { steps: 4 });
+      await page.mouse.up();
+      const box = (await switcher.boundingBox())!;
+      expect(box.x).toBeCloseTo(before.x - 200, -1);
+      await page.locator('#project-switcher-dock').click();
+      await expect(page.locator('#app-subtitlebar #project-switcher.docked')).toBeVisible();
+      await page.screenshot({
+        path: test.info().outputPath('docked.png'),
+        clip: { x: viewport.width - 400, y: 40, width: 400, height: 30 },
+      });
+      const bar = (await page.locator('#app-subtitlebar').boundingBox())!;
+      const docked = (await switcher.boundingBox())!;
+      expect(docked.x + docked.width).toBeLessThanOrEqual(Math.min(bar.x + bar.width, viewport.width));
+      expect(docked.y).toBeGreaterThanOrEqual(bar.y);
+      expect(docked.y + docked.height).toBeLessThanOrEqual(bar.y + bar.height);
+      await page.reload();
+      await expect(page.locator('#app-subtitlebar #project-switcher.docked')).toBeVisible();
+      await switcher.locator('[data-number="2"]').click();
+      await expect.poll(() => pathOf(page)).toBe('/projects/second/list');
+      await page.locator('#project-switcher-dock').click();
+      await expect(page.locator('#project-switcher:not(.docked)')).toBeVisible();
+    },
+  );
 
   test('pins (ATM-1416): a review pinned, left, gone back to through its pin; unpinned from its menu', async ({
     page,
