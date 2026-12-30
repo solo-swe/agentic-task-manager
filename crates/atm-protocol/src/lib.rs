@@ -20,10 +20,12 @@ use corridor::{Endpoint, Protocol};
 use serde::{Deserialize, Serialize};
 
 mod gzip;
+mod pieces;
 #[cfg(test)]
 mod tests;
 
 pub use gzip::{ACCEPT_ENCODING, CONTENT_ENCODING, GZIP, MAX_UNZIPPED, gunzip, gzip};
+pub use pieces::{ACCEPT_PIECES, MAX_PIECES, PIECES, PieceCount, PieceIndex, ReplyKey, pieces};
 
 /// Where `atm service` listens for corridor's bridge on a Linux or macOS server: a fixed path under the SSH user's
 /// home, as corridor names it before it knows the server's platform, in a folder of its own outside atm's state folder
@@ -70,6 +72,8 @@ pub enum Call {
         headers: HttpHeaders,
         body: HttpBody,
     },
+    /// A later piece of a reply that came in pieces ([`Reply::Pieces`]).
+    Piece { reply: ReplyKey, index: PieceIndex },
 }
 
 /// The router's response to a call.
@@ -81,6 +85,17 @@ pub enum Reply {
         headers: HttpHeaders,
         body: HttpBody,
     },
+    /// A response too large for one message, to a call that asked for pieces ([`ACCEPT_PIECES`]): its first piece,
+    /// the others kept under `reply` for the caller to fetch, each with a [`Call::Piece`].
+    Pieces {
+        status: HttpStatus,
+        headers: HttpHeaders,
+        reply: ReplyKey,
+        count: PieceCount,
+        first: HttpBody,
+    },
+    /// A later piece, as a [`Call::Piece`] asked.
+    Piece { body: HttpBody },
 }
 
 /// What a page in the app shows of the server's, to be told of each change to (ATM-1048): the server's own
@@ -201,6 +216,12 @@ pub enum ProtocolError {
     BodyEncoding,
     #[error("the body isn't gzip, or unzips past {MAX_UNZIPPED} bytes")]
     Gzip,
+    #[error("{0} isn't a number of pieces (2 to {MAX_PIECES})")]
+    Pieces(usize),
+    #[error("{0} isn't a piece's index (under {MAX_PIECES})")]
+    PieceIndex(usize),
+    #[error("the reply is {0} bytes, over {MAX_UNZIPPED} even in pieces")]
+    PiecedTooLarge(usize),
     #[error("{0} isn't an HTTP status (100 to 599)")]
     Status(u16),
     #[error(

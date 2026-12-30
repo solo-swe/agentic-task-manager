@@ -15,6 +15,7 @@ use crate::remote::{
 use crate::workspaces::{RemoteListEntry, remote_entries};
 use crate::{AtmRuntime, OnChange, Subscription};
 use atm_db::MachineStore;
+use atm_protocol::{Call, Reply};
 
 pub mod catalog;
 pub mod suggestions;
@@ -233,19 +234,36 @@ impl<'a> Machines<'a> {
     /// # Errors
     /// As [`Self::link`]; a request that can't be carried ([`RemoteRequest::call`]); the connection's failure, in the
     /// words of what the user can do about it ([`crate::remote::call_failure`]); one lost under a connection that
-    /// stopped, in the words of why it stopped (ATM-1054, [`crate::remote::call_failure_in`]).
+    /// stopped, in the words of why it stopped (ATM-1054, [`crate::remote::call_failure_in`]). A reply too large for
+    /// one message comes in pieces, each fetched in turn and the body gathered from them (ATM-1411); `Failed` when the
+    /// machine answers a piece with anything else.
     pub async fn request(&self, id: &MachineId, request: RemoteRequest) -> Result<RemoteReply> {
         let call = request.call()?;
         let machine = self.get(id)?;
         let link = self.runtime.links().link(&machine)?;
-        match link.request(call).await {
-            Ok(reply) => RemoteReply::try_from(reply),
-            Err(lost @ (::corridor::Error::LinkLost | ::corridor::Error::Canceled)) => {
-                let now = after_loss(link.states(), LOSS_TOLD_WITHIN).await;
-                Err(call_failure_in(machine.name(), &lost, &now))
+        let (status, headers, reply, count, first) =
+            match answered(&machine, link.as_ref(), call).await? {
+                Reply::Pieces {
+                    status,
+                    headers,
+                    reply,
+                    count,
+                    first,
+                } => (status, headers, reply, count, first),
+                whole => return RemoteReply::try_from(whole),
+            };
+        let mut body = first.into_bytes();
+        for index in count.later() {
+            match answered(&machine, link.as_ref(), Call::Piece { reply, index }).await? {
+                Reply::Piece { body: piece } => body.extend(piece.into_bytes()),
+                _ => {
+                    return Err(Error::failed(
+                        "the machine's answer: not the piece asked for",
+                    ));
+                }
             }
-            Err(e) => Err(call_failure(machine.name(), &e)),
         }
+        RemoteReply::of(status, headers, body)
     }
 
     /// Tell `tell` the state of the connection to the machine `id` now and at each change, until the subscription is
@@ -645,6 +663,17 @@ impl<'a> Machines<'a> {
                 Ok(moved)
             })?;
         Ok(moved)
+    }
+}
+
+async fn answered(machine: &Machine, link: &dyn MachineLink, call: Call) -> Result<Reply> {
+    match link.request(call).await {
+        Ok(reply) => Ok(reply),
+        Err(lost @ (::corridor::Error::LinkLost | ::corridor::Error::Canceled)) => {
+            let now = after_loss(link.states(), LOSS_TOLD_WITHIN).await;
+            Err(call_failure_in(machine.name(), &lost, &now))
+        }
+        Err(e) => Err(call_failure(machine.name(), &e)),
     }
 }
 

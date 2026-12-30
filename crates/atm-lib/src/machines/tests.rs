@@ -14,7 +14,10 @@ use crate::remote::{
     FakeLinkOpener, FakeMachineLink, LinkState, RemoteReply, RemoteRequest, RemoteWatch,
 };
 use crate::runtime::MemoryRuntime;
-use atm_protocol::{Call, HttpBody, HttpHeaders, HttpStatus, Reply};
+use atm_common::Result;
+use atm_protocol::{
+    Call, HttpBody, HttpHeader, HttpHeaders, HttpStatus, PieceCount, PieceIndex, Reply, ReplyKey,
+};
 use corridor::Error as CorridorError;
 
 fn address(host: &str) -> MachineAddress {
@@ -612,6 +615,83 @@ async fn a_request_goes_through_the_machines_connection() {
     assert_eq!(memory.link_opener().opened(), [id("box")]);
 }
 
+fn in_pieces(answer: impl Fn(PieceIndex) -> Reply + Send + Sync + 'static) -> Arc<FakeMachineLink> {
+    Arc::new(FakeMachineLink::answering(move |call| {
+        Ok(match call {
+            Call::Http { .. } => Reply::Pieces {
+                status: HttpStatus::new(200).unwrap(),
+                headers: HttpHeaders::new(vec![HttpHeader::new("etag", "\"e\"").unwrap()]).unwrap(),
+                reply: ReplyKey::new(9),
+                count: PieceCount::new(3).unwrap(),
+                first: HttpBody::new(b"ab".to_vec()).unwrap(),
+            },
+            Call::Piece { reply, index } => {
+                assert_eq!(reply.get(), 9);
+                answer(*index)
+            }
+        })
+    }))
+}
+
+async fn asked_of(link: &Arc<FakeMachineLink>) -> Result<RemoteReply> {
+    let memory = MemoryRuntime::default()
+        .reaching(FakeLinkOpener::default().with(&id("box"), Arc::clone(link)));
+    let runtime = runtime(&memory);
+    runtime.machines().keep(&address("box"), None).unwrap();
+    runtime.machines().request(&id("box"), whoami()).await
+}
+
+#[tokio::test]
+async fn a_reply_in_pieces_is_gathered_each_piece_asked_for_in_turn() {
+    let link = in_pieces(|index| Reply::Piece {
+        body: HttpBody::new(vec![b'b' + u8::try_from(index.get()).unwrap()]).unwrap(),
+    });
+    let reply = asked_of(&link).await.unwrap();
+    assert_eq!(
+        reply,
+        RemoteReply {
+            status: 200,
+            headers: vec![("etag".into(), "\"e\"".into())],
+            body: b"abcd".to_vec(),
+        }
+    );
+    let pieces: Vec<usize> = link
+        .calls()
+        .iter()
+        .filter_map(|c| match c {
+            Call::Piece { index, .. } => Some(index.get()),
+            Call::Http { .. } => None,
+        })
+        .collect();
+    assert_eq!(pieces, [1, 2]);
+}
+
+#[tokio::test]
+async fn a_piece_answered_with_anything_else_fails_the_request() {
+    let link = in_pieces(|_| reply(200, "{}"));
+    let failed = asked_of(&link).await.unwrap_err();
+    assert!(matches!(failed, Error::Failed { .. }), "{failed}");
+    assert_eq!(link.calls().len(), 2, "no further piece asked for");
+}
+
+#[tokio::test]
+async fn a_piece_no_longer_kept_fails_the_request_in_the_connections_words() {
+    let link = Arc::new(FakeMachineLink::answering(|call| match call {
+        Call::Http { .. } => Ok(Reply::Pieces {
+            status: HttpStatus::new(200).unwrap(),
+            headers: HttpHeaders::default(),
+            reply: ReplyKey::new(1),
+            count: PieceCount::new(2).unwrap(),
+            first: HttpBody::default(),
+        }),
+        Call::Piece { .. } => Err(CorridorError::EndpointUnavailable {
+            reason: "gone".into(),
+        }),
+    }));
+    let failed = asked_of(&link).await.unwrap_err();
+    assert!(matches!(failed, Error::Failed { .. }), "{failed}");
+}
+
 #[tokio::test]
 async fn a_connections_failure_is_the_requests_in_words_naming_the_machine() {
     let link = Arc::new(FakeMachineLink::answering(|_| {
@@ -1089,7 +1169,9 @@ fn answering_by_path(
     answers: &'static [(&'static str, u16, &'static str)],
 ) -> Arc<FakeMachineLink> {
     Arc::new(FakeMachineLink::answering(move |call| {
-        let Call::Http { path, .. } = call;
+        let Call::Http { path, .. } = call else {
+            panic!("not a request: {call:?}")
+        };
         let (_, status, body) = answers
             .iter()
             .find(|(p, _, _)| *p == path.as_str())

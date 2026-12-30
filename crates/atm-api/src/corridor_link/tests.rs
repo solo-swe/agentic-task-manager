@@ -6,7 +6,8 @@ use atm_common::FakeEnvironment;
 use atm_common::home::state_dir_in;
 use atm_lib::runtime::MemoryRuntime;
 use atm_protocol::{
-    Call, HttpBody, HttpHeader, HttpHeaders, HttpMethod, MAX_BODY, Reply, RequestPath,
+    Call, HttpBody, HttpHeader, HttpHeaders, HttpMethod, MAX_BODY, MAX_UNZIPPED, PieceIndex, Reply,
+    RequestPath,
 };
 use axum::http::{HeaderValue, StatusCode};
 use serde_json::{Value, json};
@@ -65,11 +66,7 @@ fn call(method: HttpMethod, path: &str, headers: &[(&str, &str)], body: &str) ->
 }
 
 fn answer(link: &CorridorLink, call: Call) -> Answer {
-    let Reply::Http {
-        status,
-        headers,
-        body,
-    } = block_on(link.answer(call)).expect("an answer");
+    let (status, headers, body) = http(block_on(link.answer(call)).expect("an answer"));
     Answer {
         status: status.code(),
         headers: Vec::from(headers).into_iter().map(Into::into).collect(),
@@ -276,21 +273,50 @@ fn a_request_the_router_cant_be_given_is_a_bad_request() {
     }
 }
 
+const PLAIN: ReplyForm = ReplyForm {
+    gzip: false,
+    pieces: false,
+};
+const GZIP_ONLY: ReplyForm = ReplyForm {
+    gzip: true,
+    pieces: false,
+};
+const PIECES_ONLY: ReplyForm = ReplyForm {
+    gzip: false,
+    pieces: true,
+};
+
+fn replied(response: Response, form: ReplyForm) -> Result<Reply, RemoteError> {
+    block_on(reply(
+        response,
+        form,
+        &PieceShelf::default(),
+        Instant::now(),
+    ))
+}
+
+fn http(reply: Reply) -> (HttpStatus, HttpHeaders, HttpBody) {
+    match reply {
+        Reply::Http {
+            status,
+            headers,
+            body,
+        } => (status, headers, body),
+        other => panic!("not one reply: {other:?}"),
+    }
+}
+
 #[test]
 fn a_response_too_large_is_refused_and_a_header_not_text_left_out() {
     let large = Response::new(Body::from(vec![b'x'; MAX_BODY + 1]));
-    let error = block_on(reply(large, false)).unwrap_err();
+    let error = replied(large, PLAIN).unwrap_err();
     assert_eq!(error.code(), "too_large");
     let mut response = Response::new(Body::from(vec![b'x'; MAX_BODY]));
     *response.status_mut() = StatusCode::CREATED;
     let headers = response.headers_mut();
     headers.insert("x-text", HeaderValue::from_static("plain"));
     headers.insert("x-bytes", HeaderValue::from_bytes(&[0xff, 0xfe]).unwrap());
-    let Reply::Http {
-        status,
-        headers,
-        body,
-    } = block_on(reply(response, false)).unwrap();
+    let (status, headers, body) = http(replied(response, PLAIN).unwrap());
     assert_eq!(status.code(), 201);
     let names: Vec<_> = headers.as_slice().iter().map(HttpHeader::name).collect();
     assert_eq!(names, ["x-text"]);
@@ -305,7 +331,7 @@ fn asked_for_gzip_a_reply_past_a_calls_limit_comes_gzipped_and_says_so() {
     response
         .headers_mut()
         .insert(header::CONTENT_LENGTH, HeaderValue::from(tasks.len()));
-    let Reply::Http { headers, body, .. } = block_on(reply(response, true)).unwrap();
+    let (_, headers, body) = http(replied(response, GZIP_ONLY).unwrap());
     assert!(headers.says_gzip());
     assert!(
         !headers
@@ -327,7 +353,11 @@ fn gzip_only_when_asked_and_never_over_a_coding_the_router_set() {
                 .headers_mut()
                 .insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
         }
-        let Reply::Http { headers, body, .. } = block_on(reply(response, gzip)).unwrap();
+        let form = ReplyForm {
+            gzip,
+            pieces: false,
+        };
+        let (_, headers, body) = http(replied(response, form).unwrap());
         (headers.says_gzip(), body.into_bytes())
     };
     assert_eq!(plain(false, false), (false, b"{}".to_vec()));
@@ -335,33 +365,101 @@ fn gzip_only_when_asked_and_never_over_a_coding_the_router_set() {
     assert!(plain(true, false).0);
 }
 
-#[test]
-fn a_reply_that_even_gzipped_is_past_a_calls_limit_is_refused() {
+fn noise(len: usize) -> Vec<u8> {
     let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-    let noise: Vec<u8> = (0..MAX_BODY + 1024)
+    (0..len)
         .map(|_| {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
             state.to_le_bytes()[0]
         })
-        .collect();
-    let error = block_on(reply(Response::new(Body::from(noise)), true)).unwrap_err();
-    assert_eq!(error.code(), "too_large");
+        .collect()
 }
 
 #[test]
-fn the_calls_accept_encoding_isnt_the_routers() {
+fn a_reply_that_even_gzipped_is_past_a_calls_limit_is_refused_unless_pieces_were_asked_for() {
+    let error = replied(Response::new(Body::from(noise(MAX_BODY + 1024))), GZIP_ONLY).unwrap_err();
+    assert_eq!(error.code(), "too_large");
+    let both = ReplyForm {
+        gzip: true,
+        pieces: true,
+    };
+    let reply = replied(Response::new(Body::from(noise(MAX_BODY + 1024))), both).unwrap();
+    assert!(matches!(reply, Reply::Pieces { headers, .. } if headers.says_gzip()));
+}
+
+#[test]
+fn asked_for_pieces_a_reply_past_a_calls_limit_comes_first_piece_first_the_rest_kept_to_take() {
+    let shelf = PieceShelf::default();
+    let now = Instant::now();
+    let bytes = noise(MAX_BODY * 2 + 10);
+    let mut response = Response::new(Body::from(bytes.clone()));
+    *response.status_mut() = StatusCode::CREATED;
+    response
+        .headers_mut()
+        .insert("etag", HeaderValue::from_static("\"e1\""));
+    let Reply::Pieces {
+        status,
+        headers,
+        reply: key,
+        count,
+        first,
+    } = block_on(reply(response, PIECES_ONLY, &shelf, now)).unwrap()
+    else {
+        panic!("not in pieces")
+    };
+    assert_eq!((status.code(), count.get()), (201, 3));
+    assert_eq!(headers.as_slice()[0].value(), "\"e1\"");
+    let mut gathered = first.into_bytes();
+    for index in count.later() {
+        gathered.extend(shelf.take(key, index, now).unwrap().into_bytes());
+    }
+    assert_eq!(gathered, bytes);
+}
+
+#[test]
+fn asked_for_pieces_a_reply_that_fits_comes_whole_and_one_past_every_limit_is_refused() {
+    let (_, _, body) = http(replied(Response::new(Body::from("{}")), PIECES_ONLY).unwrap());
+    assert_eq!(body.as_bytes(), b"{}");
+    let huge = Response::new(Body::from(vec![0; MAX_UNZIPPED + 1]));
+    assert_eq!(replied(huge, PIECES_ONLY).unwrap_err().code(), "too_large");
+}
+
+#[test]
+fn a_piece_is_answered_from_the_shelf_once_and_not_after() {
+    let link = link();
+    let key = link
+        .shelf
+        .keep(vec![HttpBody::new(vec![1, 2]).unwrap()], Instant::now());
+    let piece = Call::Piece {
+        reply: key,
+        index: PieceIndex::new(1).unwrap(),
+    };
+    assert_eq!(
+        block_on(link.answer(piece.clone())).unwrap(),
+        Reply::Piece {
+            body: HttpBody::new(vec![1, 2]).unwrap()
+        }
+    );
+    let error = block_on(link.answer(piece.clone())).unwrap_err();
+    assert_eq!(error.code(), "not_found");
+    assert_eq!(link.request(piece).unwrap_err().code(), "bad_request");
+}
+
+#[test]
+fn the_calls_accept_encoding_and_accept_pieces_arent_the_routers() {
     let link = link();
     let request = link
         .request(call(
             HttpMethod::Get,
             customization(),
-            &[("Accept-Encoding", "gzip")],
+            &[("Accept-Encoding", "gzip"), ("atm-accept-pieces", "yes")],
             "",
         ))
         .unwrap();
     assert!(request.headers().get(header::ACCEPT_ENCODING).is_none());
+    assert!(request.headers().get(ACCEPT_PIECES).is_none());
 }
 
 fn link_of(atm: &MemoryRuntime) -> CorridorLink {

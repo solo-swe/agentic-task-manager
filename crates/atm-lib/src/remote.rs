@@ -8,8 +8,9 @@ use atm_common::{
 };
 use atm_db::subscription::{OnChange, Subscription};
 use atm_protocol::{
-    ACCEPT_ENCODING, CONTENT_ENCODING, Call, Event, GZIP, HttpBody, HttpHeader, HttpHeaders,
-    HttpMethod, ProtocolError, RemoteId, Reply, RequestPath, gunzip,
+    ACCEPT_ENCODING, ACCEPT_PIECES, CONTENT_ENCODING, Call, Event, GZIP, HttpBody, HttpHeader,
+    HttpHeaders, HttpMethod, HttpStatus, PIECES, ProtocolError, RemoteId, Reply, RequestPath,
+    gunzip,
 };
 use corridor::{Fix, Update, Versions};
 use tokio::sync::watch;
@@ -485,11 +486,15 @@ impl RemoteRequest {
         let mut headers = self
             .headers
             .into_iter()
-            .filter(|(name, _)| !name.eq_ignore_ascii_case(ACCEPT_ENCODING))
+            .filter(|(name, _)| {
+                !name.eq_ignore_ascii_case(ACCEPT_ENCODING)
+                    && !name.eq_ignore_ascii_case(ACCEPT_PIECES)
+            })
             .map(|(name, value)| HttpHeader::new(name, value))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| refusal(&e))?;
         headers.push(HttpHeader::new(ACCEPT_ENCODING, GZIP).map_err(|e| refusal(&e))?);
+        headers.push(HttpHeader::new(ACCEPT_PIECES, PIECES).map_err(|e| refusal(&e))?);
         Ok(Call::Http {
             method,
             path: RequestPath::new(self.path).map_err(|e| refusal(&e))?,
@@ -521,19 +526,32 @@ impl TryFrom<Reply> for RemoteReply {
     type Error = Error;
 
     /// # Errors
-    /// `Failed` for a body that says it is gzip and isn't, or unzips past `MAX_UNZIPPED`.
+    /// As [`Self::of`]; `Failed` for a reply in pieces, which [`crate::Machines::request`] gathers first.
     fn try_from(reply: Reply) -> Result<Self> {
-        let Reply::Http {
-            status,
-            headers,
-            body,
-        } = reply;
+        match reply {
+            Reply::Http {
+                status,
+                headers,
+                body,
+            } => Self::of(status, headers, body.into_bytes()),
+            Reply::Pieces { .. } | Reply::Piece { .. } => Err(Error::failed(
+                "the machine's answer: a piece of a reply, not a reply",
+            )),
+        }
+    }
+}
+
+impl RemoteReply {
+    /// The reply of `status`, `headers` and `body`, the body gathered from its pieces when it came in some.
+    ///
+    /// # Errors
+    /// `Failed` for a body that says it is gzip and isn't, or unzips past `MAX_UNZIPPED`.
+    pub fn of(status: HttpStatus, headers: HttpHeaders, body: Vec<u8>) -> Result<Self> {
         let zipped = headers.says_gzip();
         let body = if zipped {
-            gunzip(body.as_bytes())
-                .map_err(|e| Error::failed(format!("the machine's answer: {e}")))?
+            gunzip(&body).map_err(|e| Error::failed(format!("the machine's answer: {e}")))?
         } else {
-            body.into_bytes()
+            body
         };
         let headers = Vec::from(headers)
             .into_iter()

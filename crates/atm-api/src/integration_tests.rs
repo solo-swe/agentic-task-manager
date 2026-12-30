@@ -117,7 +117,9 @@ async fn a_call_over_corridor_reaches_the_router_through_the_socket() {
         body: HttpBody::new(Vec::new()).unwrap(),
     };
     let reply = tokio::time::timeout(Duration::from_secs(60), client.call(whoami)).await;
-    let Reply::Http { status, body, .. } = reply.expect("in time").expect("a reply");
+    let Reply::Http { status, body, .. } = reply.expect("in time").expect("a reply") else {
+        panic!("not one reply")
+    };
     assert_eq!(status.code(), 200);
     let text = String::from_utf8(body.into_bytes()).unwrap();
     assert!(text.contains(r#""atm": true"#), "{text}");
@@ -151,7 +153,10 @@ async fn ask(
     } = asked
         .await
         .expect("in time")
-        .map_err(|e| call_failure("box", &e))?;
+        .map_err(|e| call_failure("box", &e))?
+    else {
+        panic!("not one reply")
+    };
     let headers = Vec::from(headers).into_iter().map(Into::into).collect();
     Ok((
         status.code(),
@@ -187,6 +192,49 @@ async fn a_machines_connection_reads_gets_304s_and_is_refused_as_over_http() {
     assert_eq!(*machine.states().borrow(), LinkState::Connected);
     assert_eq!(machine.os(), MachineOs::of_rust(std::env::consts::OS));
     assert!(machine.os().is_some());
+    OpenSocket::close(Some(socket));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reply_too_large_for_one_message_comes_over_corridor_in_pieces_gathered_whole() {
+    let tasks: Vec<_> = (0..1000)
+        .map(|n| serde_json::json!({"id": format!("T-{n}"), "name": "A task", "description": "x".repeat(4000)}))
+        .collect();
+    let home = TestDir::new();
+    let atm = MemoryRuntime::of(test_support::project(&serde_json::json!(tasks)));
+    let served = CorridorLink::new(Arc::new(ServerFacts::of(&atm.runtime(), 7781)));
+    let socket = OpenSocket::open(&socket_path(home.path()), served).unwrap();
+    let machine = CorridorMachineLink::open(Target::local(home.path())).unwrap();
+    let call = Call::Http {
+        method: HttpMethod::Get,
+        path: RequestPath::new("api/v1/projects/p1/tasks").unwrap(),
+        headers: HttpHeaders::new(vec![HttpHeader::new("atm-accept-pieces", "yes").unwrap()])
+            .unwrap(),
+        body: HttpBody::default(),
+    };
+    let first = tokio::time::timeout(Duration::from_secs(60), machine.request(call));
+    let Reply::Pieces {
+        status,
+        reply,
+        count,
+        first,
+        ..
+    } = first.await.expect("in time").expect("a reply")
+    else {
+        panic!("not in pieces")
+    };
+    assert_eq!(status.code(), 200);
+    let mut body = first.into_bytes();
+    for index in count.later() {
+        let piece = machine.request(Call::Piece { reply, index });
+        let Reply::Piece { body: piece } = piece.await.expect("a piece") else {
+            panic!("not a piece")
+        };
+        body.extend(piece.into_bytes());
+    }
+    assert!(body.len() > atm_protocol::MAX_BODY);
+    let read: serde_json::Value = serde_json::from_slice(&body).expect("the whole JSON");
+    assert_eq!(read["tasks"].as_array().map(Vec::len), Some(1000));
     OpenSocket::close(Some(socket));
 }
 

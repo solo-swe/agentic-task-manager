@@ -123,6 +123,7 @@ fn a_request_is_carried_by_a_call_with_each_method_atm_answers() {
                 headers: HttpHeaders::new(vec![
                     HttpHeader::new("If-None-Match", "\"t\"").unwrap(),
                     HttpHeader::new("accept-encoding", "gzip").unwrap(),
+                    HttpHeader::new("atm-accept-pieces", "yes").unwrap(),
                 ])
                 .unwrap(),
                 body: HttpBody::new(b"{}".to_vec()).unwrap(),
@@ -180,17 +181,58 @@ fn a_reply_is_what_a_browser_gets() {
 }
 
 #[test]
-fn a_call_asks_for_gzip_once_whatever_the_page_asked() {
-    let Call::Http { headers, .. } = request("GET", "api", &[("Accept-Encoding", "br")], b"")
-        .call()
-        .unwrap();
-    let asked: Vec<_> = headers
-        .as_slice()
-        .iter()
-        .filter(|h| h.name().eq_ignore_ascii_case("accept-encoding"))
-        .map(HttpHeader::value)
-        .collect();
-    assert_eq!(asked, ["gzip"]);
+fn a_call_asks_for_gzip_and_pieces_once_whatever_the_page_asked() {
+    let asked = &[("Accept-Encoding", "br"), ("ATM-Accept-Pieces", "no")];
+    let Call::Http { headers, .. } = request("GET", "api", asked, b"").call().unwrap() else {
+        panic!("not a request")
+    };
+    let said = |name: &str| -> Vec<String> {
+        headers
+            .as_slice()
+            .iter()
+            .filter(|h| h.name().eq_ignore_ascii_case(name))
+            .map(|h| h.value().to_owned())
+            .collect()
+    };
+    assert_eq!(said("accept-encoding"), ["gzip"]);
+    assert_eq!(said("atm-accept-pieces"), ["yes"]);
+}
+
+#[test]
+fn a_reply_in_pieces_isnt_one_reply_until_gathered() {
+    let pieces = Reply::Pieces {
+        status: HttpStatus::new(200).unwrap(),
+        headers: HttpHeaders::default(),
+        reply: atm_protocol::ReplyKey::new(1),
+        count: atm_protocol::PieceCount::new(2).unwrap(),
+        first: HttpBody::default(),
+    };
+    let piece = Reply::Piece {
+        body: HttpBody::default(),
+    };
+    for reply in [pieces, piece] {
+        assert!(matches!(
+            RemoteReply::try_from(reply),
+            Err(Error::Failed { .. })
+        ));
+    }
+}
+
+#[test]
+fn a_reply_gathered_from_its_pieces_is_unzipped_as_one_would_be() {
+    let tasks = br#"{"id":"T-1"},"#.repeat(1000);
+    let headers =
+        HttpHeaders::new(vec![HttpHeader::new("content-encoding", "gzip").unwrap()]).unwrap();
+    let reply = RemoteReply::of(
+        HttpStatus::new(200).unwrap(),
+        headers,
+        atm_protocol::gzip(&tasks).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        (reply.status, reply.headers, reply.body),
+        (200, vec![], tasks)
+    );
 }
 
 #[test]

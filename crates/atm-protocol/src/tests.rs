@@ -395,6 +395,18 @@ fn errors_say_what_is_wrong() {
         ProtocolError::Gzip.to_string(),
         "the body isn't gzip, or unzips past 67108864 bytes"
     );
+    assert_eq!(
+        ProtocolError::Pieces(1).to_string(),
+        format!("1 isn't a number of pieces (2 to {MAX_PIECES})")
+    );
+    assert_eq!(
+        ProtocolError::PieceIndex(99).to_string(),
+        format!("99 isn't a piece's index (under {MAX_PIECES})")
+    );
+    assert_eq!(
+        ProtocolError::PiecedTooLarge(9).to_string(),
+        "the reply is 9 bytes, over 67108864 even in pieces"
+    );
 }
 
 fn headers(pairs: &[(&str, &str)]) -> HttpHeaders {
@@ -450,4 +462,99 @@ fn gunzip_refuses_what_isnt_gzip_and_what_unzips_past_its_limit() {
     assert_eq!(gunzip(&bomb), Err(ProtocolError::Gzip));
     let exactly = gzip(&vec![0; MAX_UNZIPPED]).unwrap();
     assert_eq!(gunzip(&exactly).unwrap().len(), MAX_UNZIPPED);
+}
+
+#[test]
+fn a_call_asks_for_pieces_by_its_header() {
+    for (asked, pieces) in [
+        (vec![], false),
+        (vec![("atm-accept-pieces", "yes")], true),
+        (vec![("ATM-Accept-Pieces", " YES ")], true),
+        (vec![("atm-accept-pieces", "no")], false),
+        (vec![("accept-pieces", "yes")], false),
+    ] {
+        assert_eq!(headers(&asked).asks_pieces(), pieces, "{asked:?}");
+    }
+}
+
+#[test]
+fn a_reply_is_cut_in_pieces_of_a_calls_body_in_order_up_to_its_limit() {
+    let bytes: Vec<u8> = (0..MAX_BODY * 2 + 5)
+        .map(|i| u8::try_from(i % 251).unwrap())
+        .collect();
+    let cut = pieces(&bytes).unwrap();
+    assert_eq!(
+        cut.iter().map(|p| p.as_bytes().len()).collect::<Vec<_>>(),
+        [MAX_BODY, MAX_BODY, 5]
+    );
+    assert_eq!(cut.concat_bytes(), bytes);
+    assert_eq!(
+        pieces(&[1, 2]).unwrap(),
+        [HttpBody::new(vec![1, 2]).unwrap()]
+    );
+    assert_eq!(pieces(b"").unwrap(), [HttpBody::default()]);
+    assert_eq!(pieces(&vec![0; MAX_UNZIPPED]).unwrap().len(), MAX_PIECES);
+    assert_eq!(
+        pieces(&vec![0; MAX_UNZIPPED + 1]),
+        Err(ProtocolError::PiecedTooLarge(MAX_UNZIPPED + 1))
+    );
+}
+
+trait ConcatBytes {
+    fn concat_bytes(&self) -> Vec<u8>;
+}
+
+impl ConcatBytes for Vec<HttpBody> {
+    fn concat_bytes(&self) -> Vec<u8> {
+        self.iter().flat_map(|p| p.as_bytes().to_vec()).collect()
+    }
+}
+
+#[test]
+fn a_count_is_2_to_the_most_pieces_and_an_index_under_it_on_the_wire_too() {
+    assert_eq!(PieceCount::new(2).unwrap().get(), 2);
+    assert_eq!(PieceCount::new(MAX_PIECES).unwrap().get(), MAX_PIECES);
+    for count in [0, 1, MAX_PIECES + 1] {
+        assert_eq!(PieceCount::new(count), Err(ProtocolError::Pieces(count)));
+        assert!(serde_json::from_value::<PieceCount>(json!(count)).is_err());
+    }
+    let later: Vec<usize> = PieceCount::new(4)
+        .unwrap()
+        .later()
+        .map(PieceIndex::get)
+        .collect();
+    assert_eq!(later, [1, 2, 3]);
+    assert_eq!(PieceIndex::new(0).unwrap().get(), 0);
+    assert_eq!(
+        PieceIndex::new(MAX_PIECES),
+        Err(ProtocolError::PieceIndex(MAX_PIECES))
+    );
+    assert!(serde_json::from_value::<PieceIndex>(json!(MAX_PIECES)).is_err());
+}
+
+#[test]
+fn a_reply_in_pieces_and_a_pieces_call_round_trip_and_fit_in_a_message() {
+    let reply = Reply::Pieces {
+        status: HttpStatus::new(200).unwrap(),
+        headers: headers(&[("content-encoding", "gzip")]),
+        reply: ReplyKey::new(7),
+        count: PieceCount::new(3).unwrap(),
+        first: HttpBody::new(vec![255; MAX_BODY]).unwrap(),
+    };
+    let text = serde_json::to_vec(&reply).unwrap();
+    assert!(text.len() < CORRIDOR_MESSAGE_LIMIT - 32 * 1024);
+    assert_eq!(serde_json::from_slice::<Reply>(&text).unwrap(), reply);
+    let call = Call::Piece {
+        reply: ReplyKey::new(7),
+        index: PieceIndex::new(2).unwrap(),
+    };
+    let text = serde_json::to_value(&call).unwrap();
+    assert_eq!(text, json!({"piece": {"reply": 7, "index": 2}}));
+    assert_eq!(serde_json::from_value::<Call>(text).unwrap(), call);
+    let piece = Reply::Piece {
+        body: HttpBody::new(vec![1]).unwrap(),
+    };
+    let text = serde_json::to_string(&piece).unwrap();
+    assert_eq!(serde_json::from_str::<Reply>(&text).unwrap(), piece);
+    assert_eq!(ReplyKey::new(7).get(), 7);
 }

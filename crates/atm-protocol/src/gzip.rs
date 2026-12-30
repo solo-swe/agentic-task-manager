@@ -4,7 +4,7 @@ use flate2::Compression;
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 
-use crate::{HttpHeader, HttpHeaders, MAX_BODY, ProtocolError};
+use crate::{HttpHeader, HttpHeaders, ProtocolError};
 
 /// The coding a reply's body is sent in when its call asks for it (`Accept-Encoding: gzip`), the reply saying so
 /// (`Content-Encoding: gzip`): a project's tasks, repetitive JSON, come over in a tenth of their size and fit in one
@@ -14,7 +14,8 @@ pub const GZIP: &str = "gzip";
 pub const ACCEPT_ENCODING: &str = "accept-encoding";
 /// The header a reply says its body's coding by.
 pub const CONTENT_ENCODING: &str = "content-encoding";
-/// The largest body a reply carries once unzipped: past it the reply is refused, whatever its gzip's size.
+/// The largest body a reply carries once unzipped, and in pieces: past it the reply is refused, whatever its gzip's
+/// size.
 pub const MAX_UNZIPPED: usize = 64 * 1024 * 1024;
 
 impl HttpHeaders {
@@ -44,7 +45,7 @@ impl HttpHeaders {
         self.named(CONTENT_ENCODING).next().is_some()
     }
 
-    fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+    pub(crate) fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
         self.as_slice()
             .iter()
             .filter(move |h| h.name().eq_ignore_ascii_case(name))
@@ -52,23 +53,16 @@ impl HttpHeaders {
     }
 }
 
-/// `bytes` in gzip.
+/// `bytes` in gzip, of any size: what carries it says how large it may be.
 ///
 /// # Errors
-/// `BodyTooLarge` when even its gzip is over `MAX_BODY`.
+/// `Gzip` when the encoder fails.
 pub fn gzip(bytes: &[u8]) -> Result<Vec<u8>, ProtocolError> {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
     encoder
         .write_all(bytes)
         .and_then(|()| encoder.finish())
         .map_err(|_| ProtocolError::Gzip)
-        .and_then(|zipped| {
-            if zipped.len() > MAX_BODY {
-                Err(ProtocolError::BodyTooLarge(zipped.len()))
-            } else {
-                Ok(zipped)
-            }
-        })
 }
 
 /// `zipped` unzipped, at most `MAX_UNZIPPED` bytes.

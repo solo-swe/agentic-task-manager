@@ -4,9 +4,12 @@ use std::sync::Arc;
 use atm_common::home::is_platform_state_dir;
 use atm_common::{Environment, PathText, ProjectId, WorkspaceId};
 use atm_lib::{AtmRuntime, OnChange};
+use std::time::Instant;
+
 use atm_protocol::{
-    ACCEPT_ENCODING, CONTENT_ENCODING, Call, GZIP, HttpBody, HttpHeader, HttpHeaders, HttpStatus,
-    MAX_BODY, MAX_UNZIPPED, RemoteId, Reply, SOCKET, Subscription,
+    ACCEPT_ENCODING, ACCEPT_PIECES, CONTENT_ENCODING, Call, GZIP, HttpBody, HttpHeader,
+    HttpHeaders, HttpStatus, MAX_BODY, MAX_UNZIPPED, PieceCount, RemoteId, Reply, SOCKET,
+    Subscription,
 };
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -16,7 +19,11 @@ use corridor::RemoteError;
 
 use crate::{SESSION_HEADER, ServerFacts, serve_request};
 
-const FILLED_IN: [&str; 7] = [
+mod shelf;
+
+use shelf::PieceShelf;
+
+const FILLED_IN: [&str; 8] = [
     "host",
     "origin",
     SESSION_HEADER,
@@ -24,6 +31,7 @@ const FILLED_IN: [&str; 7] = [
     "content-length",
     "transfer-encoding",
     ACCEPT_ENCODING,
+    ACCEPT_PIECES,
 ];
 
 pub(crate) fn socket_path(home: &Path) -> PathBuf {
@@ -89,22 +97,43 @@ impl SocketPlan {
 #[derive(Clone)]
 pub(crate) struct CorridorLink {
     served: Arc<ServerFacts>,
+    shelf: Arc<PieceShelf>,
+}
+
+/// How a call asked for its reply: in gzip, and in pieces when too large for one message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ReplyForm {
+    gzip: bool,
+    pieces: bool,
 }
 
 impl CorridorLink {
     pub(crate) fn new(served: Arc<ServerFacts>) -> Self {
-        Self { served }
+        Self {
+            served,
+            shelf: Arc::default(),
+        }
     }
 
     pub(crate) async fn answer(&self, call: Call) -> Result<Reply, RemoteError> {
-        let Call::Http { headers, .. } = &call;
-        let gzip = headers.asks_gzip();
+        let form = match &call {
+            Call::Http { headers, .. } => ReplyForm {
+                gzip: headers.asks_gzip(),
+                pieces: headers.asks_pieces(),
+            },
+            Call::Piece { reply, index } => {
+                return self
+                    .shelf
+                    .take(*reply, *index, Instant::now())
+                    .map(|body| Reply::Piece { body })
+                    .ok_or_else(|| {
+                        RemoteError::new("not_found", "that piece is no longer kept: ask again")
+                    });
+            }
+        };
         let request = self.request(call)?;
-        reply(
-            serve_request(State(Arc::clone(&self.served)), request).await,
-            gzip,
-        )
-        .await
+        let response = serve_request(State(Arc::clone(&self.served)), request).await;
+        reply(response, form, &self.shelf, Instant::now()).await
     }
 
     pub(crate) fn watch(
@@ -144,7 +173,10 @@ impl CorridorLink {
             path,
             headers,
             body,
-        } = call;
+        } = call
+        else {
+            return Err(RemoteError::new("bad_request", "a piece isn't a request"));
+        };
         let host = format!("localhost:{}", self.served.identity.port);
         let mut request = Request::builder()
             .method(method.as_str())
@@ -178,9 +210,15 @@ fn error_kind(error: &atm_common::Error) -> &'static str {
     }
 }
 
-/// The router's `response` as a reply: its body gzipped when the call asked (`gzip`) and the router left it uncoded,
-/// so a body up to `MAX_UNZIPPED` fits in a call; as it is otherwise, up to `MAX_BODY` (ATM-1411)
-async fn reply(response: Response, gzip: bool) -> Result<Reply, RemoteError> {
+/// The router's `response` as a reply, in the `form` its call asked for (ATM-1411): its body gzipped when asked and
+/// the router left it uncoded; one too large for one message cut in pieces when asked, its later pieces kept on
+/// `shelf`. Up to `MAX_UNZIPPED` read when either was asked, `MAX_BODY` otherwise.
+async fn reply(
+    response: Response,
+    form: ReplyForm,
+    shelf: &PieceShelf,
+    now: Instant,
+) -> Result<Reply, RemoteError> {
     let internal = |e: atm_protocol::ProtocolError| RemoteError::new("internal", e.to_string());
     let too_large = || RemoteError::new("too_large", "the response is larger than a call carries");
     let status = HttpStatus::new(response.status().as_u16()).map_err(internal)?;
@@ -189,8 +227,12 @@ async fn reply(response: Response, gzip: bool) -> Result<Reply, RemoteError> {
         .iter()
         .filter_map(|(name, value)| HttpHeader::new(name.as_str(), value.to_str().ok()?).ok())
         .collect();
-    let zip = gzip && !HttpHeaders::new(headers.clone()).is_ok_and(|h| h.says_coding());
-    let limit = if zip { MAX_UNZIPPED } else { MAX_BODY };
+    let zip = form.gzip && !HttpHeaders::new(headers.clone()).is_ok_and(|h| h.says_coding());
+    let limit = if zip || form.pieces {
+        MAX_UNZIPPED
+    } else {
+        MAX_BODY
+    };
     let bytes = axum::body::to_bytes(response.into_body(), limit)
         .await
         .map_err(|_| too_large())?;
@@ -200,16 +242,31 @@ async fn reply(response: Response, gzip: bool) -> Result<Reply, RemoteError> {
                 .eq_ignore_ascii_case(header::CONTENT_LENGTH.as_str())
         });
         headers.push(HttpHeader::new(CONTENT_ENCODING, GZIP).map_err(internal)?);
-        atm_protocol::gzip(&bytes).map_err(|_| too_large())?
+        atm_protocol::gzip(&bytes).map_err(internal)?
     } else {
         bytes.to_vec()
     };
     let headers = HttpHeaders::new(headers).map_err(internal)?;
-    let body = HttpBody::new(bytes).map_err(|_| too_large())?;
-    Ok(Reply::Http {
+    if bytes.len() <= MAX_BODY {
+        let body = HttpBody::new(bytes).map_err(internal)?;
+        return Ok(Reply::Http {
+            status,
+            headers,
+            body,
+        });
+    }
+    if !form.pieces {
+        return Err(too_large());
+    }
+    let mut cut = atm_protocol::pieces(&bytes).map_err(|_| too_large())?;
+    let count = PieceCount::new(cut.len()).map_err(|_| too_large())?;
+    let first = cut.remove(0);
+    Ok(Reply::Pieces {
         status,
         headers,
-        body,
+        reply: shelf.keep(cut, now),
+        count,
+        first,
     })
 }
 

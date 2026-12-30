@@ -21,7 +21,9 @@ fn reply(status: u16, body: &str) -> Reply {
 
 fn atm_there() -> Arc<FakeMachineLink> {
     Arc::new(FakeMachineLink::answering(|call| {
-        let Call::Http { path, .. } = call;
+        let Call::Http { path, .. } = call else {
+            panic!("not a request: {call:?}")
+        };
         Ok(match path.as_str() {
             "__atm/whoami" => reply(200, r#"{"atm": true, "version": "0.50.0"}"#),
             "api/v2/workspaces" => reply(
@@ -580,7 +582,9 @@ fn remove_project_machine_refuses_what_the_workspace_doesnt_list() {
 #[test]
 fn add_project_machine_refuses_a_name_two_of_its_projects_have() {
     let twins = Arc::new(FakeMachineLink::answering(|call| {
-        let Call::Http { path, .. } = call;
+        let Call::Http { path, .. } = call else {
+            panic!("not a request: {call:?}")
+        };
         Ok(match path.as_str() {
             "__atm/whoami" => reply(200, r#"{"atm": true, "version": "0.50.0"}"#),
             "api/v2/workspaces" => reply(200, r#"{"workspaces": [{"id": "default"}]}"#),
