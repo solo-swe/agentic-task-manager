@@ -512,6 +512,9 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
 
     await page.goto('/projects');
     await expect(page.locator('#workspace-level-all')).toBeFocused();
+    const clip = (await page.locator('#app-main').boundingBox())!;
+    const first = (await page.locator('#workspace-level-all').boundingBox())!;
+    expect(first.x - clip.x).toBeGreaterThanOrEqual(4);
     await page.keyboard.press('ArrowRight');
     const card = await page.locator('#workspace-level .workspace-level-card.project:focus').getAttribute('data-id');
     await page.keyboard.press('Enter');

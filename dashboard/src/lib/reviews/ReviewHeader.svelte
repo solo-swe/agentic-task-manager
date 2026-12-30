@@ -186,8 +186,8 @@
     <!-- Its reference and title; its tasks are on the row below. A review of no task names its project. An unsaved
          live view (ATM-628) has no reference yet: its first comment saves it -->
     <PageTitle class="review-title">
-      {#snippet reference()}{#if !review.tasks.length && project}<span class="review-project">{project}</span
-          >{' '}{/if}{#if review.number}<span class="review-ref">{review.reference}</span>{/if}{/snippet}
+      {#snippet reference()}{#if !review.tasks.length && project}<span class="review-project">{`${project} `}</span
+          >{/if}{#if review.number}<span class="review-ref">{review.reference}</span>{/if}{/snippet}
       <span class="review-name">{review.number ? review.title : `${review.title} (not saved)`}</span>
     </PageTitle>
     <!-- Where the review stands (ATM-1264): one icon, the most pressing state's; pointed at or focused, each state
