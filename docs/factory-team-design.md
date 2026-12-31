@@ -319,7 +319,8 @@ A synced definition is text that anyone who can push may have written, and it te
 - **A member at work goes on.** An attempt under way finishes with the brief it started with, and records that revision.
   Only the next start waits.
 - **A person who changes a member on atm's page accepts it with that,** when the definition they started from was accepted
-  here. Otherwise saving first shows what else changed, as for any change, and asks.
+  here and is still the current one. Otherwise their change is written, and the page shows what else changed, as for any
+  change, and asks. So nobody accepts another's change unseen by saving their own.
 - **What an agent wrote always needs a person** to accept it.
 - **Capabilities and levels need no accepting.** They are no instructions to an agent. A level's model is the machine's own.
 - **Accepting is done in the app or on atm's page only.** No command does it, as a shell is where an agent comes
