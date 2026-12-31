@@ -3342,14 +3342,14 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(mine.getByLabel('Edit your comment')).toHaveValue('Half written');
   });
 
-  test('comments arriving while the review is open are badged on the threads’ toggle, marked New, cleared once seen', async ({
+  test('comments arriving while the review is open are badged by the threads’ toggle, each click showing the next one, whatever the filter, cleared once seen', async ({
     page,
     tasksServer,
   }) => {
     await openReviews(page, tasksServer);
     const page_ = reviewPage();
     await page.goto(reviewPath(tasksServer, '/CR-2'));
-    const badge = page.locator('#review-threads-toggle [data-new="comments"]');
+    const badge = page.locator('#review-next-new');
     await expect(card(page, 'src/a.rs')).toBeVisible();
     await expect(page.locator('.review-new')).toHaveCount(0);
     await page.locator('#review-threads-toggle').click();
@@ -3385,11 +3385,17 @@ test.describe('the diff viewer on a review’s page', () => {
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await showUpdates(page);
     await expect(badge).toHaveText('2 new');
+    await expect(badge).toHaveAttribute('title', '2 comments came while you had the review open: show the next');
     await expect(diffOf(page, 'src/a.rs').locator('.thread-mark[data-chain="t1"] .thread-mark-count')).toHaveText('2');
     await expect(page.locator('#review-new-round')).toHaveCount(0);
-    await page.locator('#review-threads-toggle').click();
-    await expect(page.locator('.review-conversation [data-comment="c12"]')).toBeVisible();
-    await page.locator('#review-threads [data-comment="c11"]').scrollIntoViewIfNeeded();
+    await badge.click();
+    await expect(page.locator('#review-threads [data-comment="c11"]')).toBeInViewport();
+    await expect(badge).toHaveText('1 new');
+    await page.locator('#review-threads [data-filter="resolved"]').click();
+    await expect(page.locator('#review-threads [data-comment="c12"]')).toHaveCount(0);
+    await badge.click();
+    await expect(page.locator('#review-threads [data-filter="all"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#review-threads [data-comment="c12"]')).toBeInViewport();
     await expect(badge).toHaveCount(0);
     await expect(page.locator('.review-conversation [data-comment="c13"] .chain-new')).toHaveCount(0);
     await expect(page.locator('.review-new')).toHaveCount(0);

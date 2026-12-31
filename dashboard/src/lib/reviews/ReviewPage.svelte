@@ -37,6 +37,7 @@
     elsewhereOf,
     filesRoundTrees,
     fileTotals,
+    filterChains,
     hasOthers,
     isOpen,
     roundNote,
@@ -301,6 +302,17 @@
     if (!id || id === commentShown) return;
     untrack(() => void showComment(id));
   });
+  async function showNextNew() {
+    const next = unseen.comments.values().next().value;
+    const has = (list: Chain['comments']): boolean => list.some((c) => c.id === next || has(c.replies));
+    const thread = next ? allChains.find((c) => has(c.comments)) : undefined;
+    if (!next || !thread) return;
+    await openThread(thread, false);
+    document
+      .querySelector<HTMLElement>(`#review-threads [data-comment="${CSS.escape(next)}"]`)
+      ?.scrollIntoView({ block: 'center' });
+  }
+
   async function showComment(id: string) {
     const has = (list: Chain['comments']): boolean => list.some((c) => c.id === id || has(c.replies));
     const thread = allChains.find((c) => has(c.comments));
@@ -750,7 +762,7 @@
   async function openThread(chain: Chain, focus = true) {
     linked = chain.id;
     showSidebar('threads', true);
-    if (filter === 'open' && !isOpen(chain)) filter = 'all';
+    if (filterChains([chain], filter).length === 0) filter = 'all';
     threadFolds.open(chain);
     await tick();
     const box = document.querySelector<HTMLElement>(`#review-threads .chain[data-chain="${CSS.escape(chain.id)}"]`);
@@ -815,19 +827,26 @@
     >
   {/snippet}
   {#snippet threadsToggle()}
-    <button
-      class="review-toggle review-threads-toggle"
-      class:review-slide={threadsOpen}
-      id="review-threads-toggle"
-      aria-pressed={threadsOpen}
-      aria-label="Threads: {chainCounts.all}, {chainCounts.open} open"
-      title={threadsOpen ? 'Hide the threads' : 'Show the threads'}
-      onclick={() => showSidebar('threads')}
-      ><Icon name="panel-right" size={15} /> Threads<span class="review-count">{chainCounts.all}</span
-      >{#if freshComments}<span class="review-new" data-new="comments" title="Came while you had the review open"
-          >{freshComments} new</span
-        >{/if}</button
-    >
+    <span class="review-threads-anchor">
+      <button
+        class="review-toggle review-threads-toggle"
+        class:review-slide={threadsOpen}
+        id="review-threads-toggle"
+        aria-pressed={threadsOpen}
+        aria-label="Threads: {chainCounts.all}, {chainCounts.open} open"
+        title={threadsOpen ? 'Hide the threads' : 'Show the threads'}
+        onclick={() => showSidebar('threads')}
+        ><Icon name="panel-right" size={15} /> Threads<span class="review-count">{chainCounts.all}</span></button
+      >{#if freshComments}<button
+          class="review-new review-new-comments"
+          id="review-next-new"
+          data-new="comments"
+          title="{freshComments === 1
+            ? '1 comment'
+            : `${freshComments} comments`} came while you had the review open: show the next"
+          onclick={showNextNew}>{freshComments} new</button
+        >{/if}
+    </span>
   {/snippet}
   <!-- What is shown and its tasks, in the title row before the poke (CR-487 c24) -->
   {#snippet shownInfo()}
@@ -1287,17 +1306,21 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  /* On the threads' toggle, over its top corner, taking no room (ATM-866): appearing while the page is read (an agent's
-     reply), it never moves the bar */
-  .review-toggle .review-new {
+  /* Over the threads' toggle's top corner, taking no room (ATM-866): appearing while the page is read (an agent's
+     reply), it never moves the bar; a click shows the next new comment (ATM-1477) */
+  .review-threads-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+  .review-new-comments {
     position: absolute;
     top: 0;
     right: 0;
     margin: 0;
-    transform: translate(25%, -35%);
+    transform: translate(25%, -70%);
     line-height: 1.4;
     white-space: nowrap;
-    pointer-events: none;
+    cursor: pointer;
   }
   /* The diffs' tools, over them (the document bar's, ATM-1138) */
   .review-tools {

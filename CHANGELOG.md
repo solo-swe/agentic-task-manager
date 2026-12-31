@@ -112,6 +112,11 @@ what atm serves.
 
 ### Fixed
 
+- **A review's new comments can be found** (ATM-1477): "8 new" on the Threads toggle covered its count, did nothing
+  when clicked, and stayed when the new comments were replies in folded (resolved) threads or in threads the filter
+  hid, as they were never drawn to be seen. It is a button of its own now, over the toggle's corner as before, saying
+  what it counts; each click shows the next new comment in the threads, unfolding its thread and showing every thread
+  when the filter hides it.
 - **An inbox item opens** (ATM-1476): where a task opens as its own page, an item clicked in the Inbox went to a task
   page that asked the tasks for it and said "No task ATM-IN-85". It opens over the Inbox now, and its details offer no
   *Open as a page*.
