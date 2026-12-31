@@ -154,6 +154,27 @@ A clone that can't follow stays on its store and keeps working, its writes safe 
 
 atm never installs, fetches or runs anything for a store by itself (the security document's rule).
 
+**As built (ATM-1440).**
+- `StoreReadiness` and `UserStep` are atm-db's. `StoreRegistry::readiness(key)` says needs another atm for a key with
+  no factory, the user's step for one registered with `require_step`, ready otherwise.
+- atm-lib's `StoreSwitch` names the stores the project moved to, the one that isn't ready (`StorePart`, the task
+  store's need first unless the review store needs another atm), and what it needs. Its `line()` is what every place
+  says.
+- A clone learns of a switch it can't follow in two ways:
+  - Opening (`follow_checked_out`, which now returns it with the config) finds a checked-out config newer than the
+    record's commit, naming stores that aren't ready.
+  - `atm sync` (`follow_upstream`) finds an upstream switch since the merge base to such stores, and records it in the
+    local record (`upstream_switch`). It also records where the data is when the record didn't say yet, so the pull
+    that brings the switch leaves the clone on its stores instead of failing to open.
+- `Project::store_switch()` reads either, while the stores still aren't ready. An atm updated since stops saying it,
+  and the next sync follows.
+- It is shown in four places:
+  - `atm sync` prints the line, with `waiting` in its JSON.
+  - `atm project status` prints it first, with `store_switch` in its JSON.
+  - Agents get it on stderr after every command (`atm: this project moved to laterdb: update atm to follow it`).
+  - The dashboard shows it from the project summary's `store_switch`: first in what needs you (counted there) and above
+    the zoom shell's project level.
+
 ## 7. Limits
 
 - **One field edited in two clones at once** keeps the later clock's value: a text merged character by character

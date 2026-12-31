@@ -144,4 +144,7 @@ pub struct ProjectStatus {
     pub open_in_closed_sprints: Vec<StrandedTask>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suggest: Option<Suggestion>,
+    /// A store switch this clone can't follow yet (ADR-022 §9).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub store_switch: Option<crate::store_switch::StoreSwitch>,
 }

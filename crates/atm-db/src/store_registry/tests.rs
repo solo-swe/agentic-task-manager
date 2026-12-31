@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use atm_common::{Actor, ConfigValues, Error, ProjectConfig};
 
-use super::StoreRegistry;
+use super::{StoreReadiness, StoreRegistry, UserStep};
 use crate::{LocalRecord, MemoryLocalRecord, MemoryStore, SharedMemoryStore};
 
 fn config(pairs: &[(&str, &str)]) -> ProjectConfig {
@@ -100,6 +100,50 @@ fn the_local_record_is_opened_by_its_registered_factory() {
             .is_ok()
     );
     assert_eq!(given.lock().unwrap().as_deref(), Some("git"));
+}
+
+#[test]
+fn a_store_should_need_another_atm_when_unregistered_the_users_step_when_required_and_nothing_otherwise()
+ {
+    let mut registry = StoreRegistry::default();
+    for key in ["json-git", "cloud"] {
+        registry.register(
+            key,
+            Arc::new(|_: &ProjectConfig, _: Option<&Actor>| {
+                Ok(SharedMemoryStore::new(MemoryStore::without_data()).open())
+            }),
+        );
+    }
+    let sign_in = UserStep::new("sign in to the cloud store with `cloud login`");
+    registry.require_step("cloud", sign_in.clone());
+    let rows = [
+        ("json-git", StoreReadiness::Ready),
+        ("cloud", StoreReadiness::NeedsUser(sign_in)),
+        ("laterdb", StoreReadiness::NeedsAtm),
+    ];
+    for (key, needs) in rows {
+        assert_eq!(registry.readiness(key), needs, "{key}");
+    }
+    registry.require_step(
+        "laterdb",
+        UserStep::new("a step for a store this atm lacks"),
+    );
+    assert_eq!(registry.readiness("laterdb"), StoreReadiness::NeedsAtm);
+}
+
+#[test]
+fn readiness_should_serialize_as_its_kind_and_the_users_step() {
+    let rows = [
+        (StoreReadiness::Ready, r#"{"kind":"ready"}"#),
+        (StoreReadiness::NeedsAtm, r#"{"kind":"needs_atm"}"#),
+        (
+            StoreReadiness::NeedsUser(UserStep::new("sign in")),
+            r#"{"kind":"needs_user","step":"sign in"}"#,
+        ),
+    ];
+    for (needs, json) in rows {
+        assert_eq!(serde_json::to_string(&needs).unwrap(), json);
+    }
 }
 
 #[test]

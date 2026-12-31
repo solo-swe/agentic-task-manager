@@ -281,6 +281,7 @@ pub fn status_report(project: &Project, scope: &Filters) -> Result<StatusReport>
             .ok()
             .and_then(|()| archive_hint(settings, &held, vocab, file_bytes, project.now()))
             .map(|archive| Suggestion { archive }),
+        store_switch: project.store_switch(),
     };
     Ok(StatusReport {
         report,

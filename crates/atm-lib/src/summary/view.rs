@@ -271,4 +271,7 @@ pub struct ProjectSummary {
     /// The overview's Progress tab (ATM-722).
     pub progress: ProgressOverview,
     pub inbox: InboxBadge,
+    /// A store switch this clone can't follow yet (ADR-022 §9), which needs the user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub store_switch: Option<crate::store_switch::StoreSwitch>,
 }

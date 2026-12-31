@@ -43,6 +43,7 @@ test('a task added in one clone is in the other once both sync', () => {
       tasks: { outcome: 'synced' },
       reviews: { outcome: 'nothing_to_sync', why: 'the review store holds no reviews yet' },
       followed: null,
+      waiting: null,
     });
 
     const two = path.join(dir, 'two');

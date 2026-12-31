@@ -39,7 +39,7 @@ pub const FILE_KEYS: [&str; 8] = [
 macro_rules! store_key {
     ($key:ident, $what:literal) => {
         #[doc = concat!("The key of ", $what, " a project's configuration names (`json-git`, `sidedb`, …).")]
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, specta::Type)]
         #[serde(transparent)]
         pub struct $key(String);
 
@@ -75,7 +75,7 @@ store_key!(TaskStoreKey, "the task store");
 store_key!(ReviewStoreKey, "the review store");
 
 /// The two stores a project's data is kept in, by their keys: its task store's and its review store's.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
 pub struct ProjectStores {
     pub store: TaskStoreKey,
     pub reviews: ReviewStoreKey,

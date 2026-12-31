@@ -28,6 +28,7 @@
   const need = $derived(needsYou(project));
   const needItems = $derived(project.missing ? [] : withIds(s?.needs_you_tasks ?? []));
   const needReviews = $derived(project.missing ? [] : (s?.needs_you_reviews ?? []));
+  const storeSwitch = $derived(project.missing ? null : (s?.store_switch ?? null));
   const counted = $derived(s ? s.total - s.skipped : 0);
   const sprints = $derived(s?.recent_sprints ?? null);
   const active = $derived(s?.active_sprint ?? null);
@@ -84,14 +85,16 @@
   </div>
 
   <!-- What needs you: a badge on the card's top right corner, half outside it (T-335) -->
-  {#if needItems.length || needReviews.length || need}<div class="project-card-badge">
-      {#if needItems.length || needReviews.length}
-        <!-- The tasks and reviews, from the server's summary: one opens it, several are listed under the chip -->
+  {#if needItems.length || needReviews.length || storeSwitch || need}<div class="project-card-badge">
+      {#if needItems.length || needReviews.length || storeSwitch}
+        <!-- The tasks and reviews, from the server's summary: one opens it, several are listed under the chip; a store
+             switch this clone can't follow yet first -->
         <NeedsYouMenu
           items={needItems}
           onopen={(task) => dashboard.openProject(project.id, { task })}
           reviews={needReviews}
           onreview={(reference) => openReviewPage(project.id, reference)}
+          {storeSwitch}
           chipClass="project-card-need"
           align="right"
         />

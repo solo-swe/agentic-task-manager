@@ -2512,6 +2512,21 @@ store, removes the old store's files and commits. It takes no path or URL: only 
 - **Tests:** atm-lib `store_switch/tests.rs`, atm-vcs `paths_put_back_as_head_…` (git and the fake), atm-cli's
   scenarios `tests/cli/store_switch.rs`.
 
+**What a store needs before use (ATM-1440, ADR-022 §9).** A store says whether a clone can use it (atm-db's
+`StoreReadiness`): ready, needs another atm (no store of that key in this build), or needs the user (a step only they
+can take, its words registered with the store by atm's own code, never read from the project). A clone that can't
+follow a switch stays on its stores and says so; **atm never installs, fetches or runs anything for a store by itself**,
+and the step is only shown, never run.
+- **One new entry in the clone's local record:** `upstream_switch`, the stores the upstream switched to that the clone
+  couldn't follow at its last sync (store keys only; a value that can't be read is none). Recording it also records
+  where the clone's data is when the record didn't say yet, so a pull of the switch leaves the clone on its stores.
+- **What reads it:** `atm sync` and `atm project status` (a line, and `waiting` / `store_switch` in their JSON), every
+  command an agent runs (the line on stderr), and the dashboard (the project summary's `store_switch`, shown in what
+  needs you and on the project's level). Each shows the line as text; the dashboard renders it as text, not Markdown.
+- **Tests:** atm-db `store_registry/tests.rs`, atm-common's record round trip, atm-lib `store_switch/tests.rs`, the
+  scenario `a_clone_seeing_a_switch_to_a_store_this_atm_doesnt_have`, the dashboard's `store-switch.test.ts`,
+  `NeedsYouMenu` and `ProjectLevel` component tests.
+
 **Release 0.53.0 (the sprint atm on sidedb, released by ATM-1404).** The sprint's changes record their invariants in
 the tables and entries above as they landed. Together:
 

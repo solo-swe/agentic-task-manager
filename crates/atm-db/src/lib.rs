@@ -82,7 +82,7 @@ pub use server_record_store::{
     FileServerRecordStore, MemoryServerRecordStore, ServerRecordStore, ServerStartLock,
 };
 pub use stamp::{CopyStamp, StoreStamp};
-pub use store_registry::{StoreFactory, StoreRegistry};
+pub use store_registry::{StoreFactory, StoreReadiness, StoreRegistry, UserStep};
 pub use subscription::{OnChange, Subscription, poll_stamp};
 pub use task_store::TaskStore;
 pub use undo_store::{FileUndoStore, MemoryUndoStore, UndoStore};

@@ -355,6 +355,9 @@ fn remind_to_watch(folder: &mut commands::WorkingFolder) {
     if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
         esay!(project, "atm: {line}");
     }
+    if let Some(switch) = project.store_switch().filter(|_| me.is_agent()) {
+        esay!(project, "atm: {}", switch.line());
+    }
 }
 
 fn as_someone_else(args: &[OsString]) -> bool {

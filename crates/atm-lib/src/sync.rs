@@ -3,14 +3,16 @@ use atm_common::sync_status::{SyncOutcome, SyncUrgency};
 use atm_common::{Error, Result};
 
 use crate::project::Project;
+use crate::store_switch::StoreSwitch;
 
-/// What a sync did: each of the project's stores answers in its own words, and the stores the clone followed the
-/// upstream into first, if it did ([`sync_with_upstream`]).
+/// What a sync did: each of the project's stores answers in its own words, the stores the clone followed the upstream
+/// into first, if it did, and the switch it can't follow yet, if there is one ([`sync_with_upstream`]).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct SyncReport {
     pub tasks: SyncOutcome,
     pub reviews: SyncOutcome,
     pub followed: Option<ProjectStores>,
+    pub waiting: Option<StoreSwitch>,
 }
 
 /// `atm sync`: a store switch the upstream made followed first ([`crate::store_switch::follow_upstream`]), then the
@@ -28,8 +30,10 @@ pub fn sync_with_upstream(project: &Project) -> Result<SyncReport> {
         ),
         _ => None,
     };
-    let mut report = sync(reopened.as_ref().unwrap_or(project), SyncUrgency::Now)?;
+    let synced = reopened.as_ref().unwrap_or(project);
+    let mut report = sync(synced, SyncUrgency::Now)?;
     report.followed = followed;
+    report.waiting = synced.store_switch();
     Ok(report)
 }
 
@@ -57,6 +61,7 @@ fn report_of(tasks: Result<SyncOutcome>, reviews: Result<SyncOutcome>) -> Result
             tasks,
             reviews,
             followed: None,
+            waiting: None,
         }),
         (Ok(SyncOutcome::Synced), Err(failed)) => Err(Error::failed(format!(
             "the tasks synced with the remote, but the reviews didn't: {failed}"

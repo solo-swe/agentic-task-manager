@@ -3,13 +3,14 @@ use std::sync::Arc;
 use atm_common::project_config::{DataLocation, ProjectStores, ReviewStoreKey, TaskStoreKey};
 use atm_common::{CommitSha, CoordinationRecord, ObjectId, ProjectConfig, StatusId, Task};
 use atm_db::{
-    LocalRecord, MemoryLocalRecord, MemoryStore, Query, SharedMemoryStore, StoreRegistry, TaskStore,
+    LocalRecord, MemoryLocalRecord, MemoryStore, Query, SharedMemoryStore, StoreReadiness,
+    StoreRegistry, TaskStore, UserStep,
 };
 use serde_json::{Map, Value, json};
 
 use super::{
-    OpeningStep, follow_checked_out, follow_upstream, follows_upstream, named_stores, opening_step,
-    record_conversion, record_first_sync,
+    OpeningStep, StorePart, StoreSwitch, follow_checked_out, follow_upstream, follows_upstream,
+    named_stores, opening_step, record_conversion, record_first_sync,
 };
 use crate::AtmRuntime;
 use crate::runtime::MemoryRuntime;
@@ -74,6 +75,10 @@ impl Clone {
     }
 
     fn opened(&self, store: &str) -> ProjectConfig {
+        self.opening(store).0
+    }
+
+    fn opening(&self, store: &str) -> (ProjectConfig, Option<StoreSwitch>) {
         follow_checked_out(config(store), &self.runtime, &self.local, None).unwrap()
     }
 
@@ -293,6 +298,144 @@ fn a_config_this_atm_hasnt_the_stores_of_should_leave_the_clone_on_its_own() {
     assert_eq!(clone.opened("laterdb").get("store"), Some("files"));
     assert_eq!(clone.recorded().unwrap().stores, on("files"));
     assert_eq!(statuses(&clone.files.open()), ["done"]);
+}
+
+#[test]
+fn a_switch_should_wait_on_the_store_that_isnt_ready_the_task_stores_need_first_unless_reviews_need_another_atm()
+ {
+    let mut stores = StoreRegistry::default();
+    for key in ["files", "cloud"] {
+        stores.register(
+            key,
+            Arc::new(|_: &ProjectConfig, _: Option<&atm_common::Actor>| {
+                Ok(shared(Vec::new()).open())
+            }),
+        );
+    }
+    let sign_in = UserStep::new("sign in with `cloud login`");
+    stores.require_step("cloud", sign_in.clone());
+    let runtime = MemoryRuntime::default().runtime().with_stores(stores);
+    let both = |store: &str, reviews: &str| ProjectStores {
+        store: TaskStoreKey::new(store),
+        reviews: ReviewStoreKey::new(reviews),
+    };
+    let needs_user = StoreReadiness::NeedsUser(sign_in);
+    for (case, to, waits) in [
+        ("both ready", both("files", REVIEWS), None),
+        (
+            "a task store this atm lacks",
+            both("laterdb", REVIEWS),
+            Some((StorePart::Tasks, StoreReadiness::NeedsAtm)),
+        ),
+        (
+            "a task store needing the user's step",
+            both("cloud", REVIEWS),
+            Some((StorePart::Tasks, needs_user.clone())),
+        ),
+        (
+            "a review store this atm lacks",
+            both("files", "laterdb"),
+            Some((StorePart::Reviews, StoreReadiness::NeedsAtm)),
+        ),
+        (
+            "the user's step, and a review store this atm lacks",
+            both("cloud", "laterdb"),
+            Some((StorePart::Reviews, StoreReadiness::NeedsAtm)),
+        ),
+        (
+            "neither store known",
+            both("laterdb", "laterdb"),
+            Some((StorePart::Tasks, StoreReadiness::NeedsAtm)),
+        ),
+    ] {
+        let got = StoreSwitch::of(&runtime, &to).map(|switch| (switch.part, switch.needs));
+        assert_eq!(got, waits, "{case}");
+    }
+}
+
+#[test]
+fn a_switch_should_say_where_the_project_moved_and_what_to_do_to_follow_it() {
+    let switch = |part, needs| StoreSwitch {
+        to: ProjectStores {
+            store: TaskStoreKey::new("laterdb"),
+            reviews: ReviewStoreKey::new("vaults"),
+        },
+        part,
+        needs,
+    };
+    for (got, said) in [
+        (
+            switch(StorePart::Tasks, StoreReadiness::NeedsAtm),
+            "this project moved to laterdb: update atm to follow it",
+        ),
+        (
+            switch(StorePart::Reviews, StoreReadiness::NeedsAtm),
+            "this project moved to vaults: update atm to follow it",
+        ),
+        (
+            switch(
+                StorePart::Tasks,
+                StoreReadiness::NeedsUser(UserStep::new("sign in with `cloud login`")),
+            ),
+            "this project moved to laterdb: sign in with `cloud login` to follow it",
+        ),
+    ] {
+        assert_eq!(got.line(), said);
+    }
+    assert_eq!(
+        serde_json::to_value(switch(StorePart::Tasks, StoreReadiness::NeedsAtm)).unwrap(),
+        json!({
+            "to": {"store": "laterdb", "reviews": "vaults"},
+            "part": "tasks",
+            "needs": {"kind": "needs_atm"},
+        })
+    );
+}
+
+#[test]
+fn opening_should_name_a_newer_switch_this_atm_cant_follow_and_no_other() {
+    let recorded = Clone::with(Vec::new(), Vec::new()).recording("files");
+    let (config_opened, waiting) = recorded.opening("laterdb");
+    assert_eq!(config_opened.get("store"), Some("files"));
+    let waiting = waiting.unwrap();
+    assert_eq!(
+        (waiting.to, waiting.part, waiting.needs),
+        (on("laterdb"), StorePart::Tasks, StoreReadiness::NeedsAtm)
+    );
+    assert_eq!(recorded.opening("files").1, None, "the stores it is on");
+    let never_synced = Clone::with(Vec::new(), Vec::new());
+    assert_eq!(never_synced.opening("items").1, None, "no record");
+    let no_commit = Clone::with(Vec::new(), Vec::new());
+    let mut held = no_commit.local.hold().unwrap();
+    held.record.set_data(at("files", None));
+    no_commit.local.write(held).unwrap();
+    assert_eq!(
+        no_commit.opening("laterdb").1,
+        None,
+        "a record of no commit tells no switch"
+    );
+}
+
+#[test]
+fn a_project_should_wait_on_its_upstreams_switch_while_its_stores_arent_ready() {
+    let runtime = MemoryRuntime::of(MemoryStore::new(Vec::new(), Vec::new(), &meta()).unwrap());
+    let project = runtime.open("p1");
+    assert_eq!(project.store_switch(), None);
+    let set = |stores: Option<ProjectStores>| {
+        let mut held = project.local_record().hold().unwrap();
+        held.record.set_upstream_switch(stores);
+        project.local_record().write(held).unwrap();
+    };
+    set(Some(on("laterdb")));
+    assert_eq!(
+        project.store_switch().map(|switch| switch.to),
+        Some(on("laterdb"))
+    );
+    let known = project.runtime().stores().keys().next().unwrap().to_owned();
+    set(Some(on(&known)));
+    assert_eq!(project.store_switch(), None, "atm has them now");
+    set(None);
+    assert_eq!(project.store_switch(), None);
 }
 
 #[test]

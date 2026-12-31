@@ -6,6 +6,7 @@
   import { rememberedTab } from '../../project-tabs';
   import { rovingFocus } from '../../roving-focus';
   import { dashboard } from '../../state.svelte';
+  import { storeSwitchLine } from '../../store-switch';
   import { tabActions, wantsNewTab } from '../../tab-actions';
   import Icon from '../../ui/Icon.svelte';
   import { zoomTo } from './zoom';
@@ -25,6 +26,7 @@
   const onlyProject = $derived(
     scope.kind === 'project' && dashboard.workspaces.length === 1 && dashboard.projects.length === 1,
   );
+  const storeSwitch = $derived(scope.kind === 'project' ? (summaries[0]?.store_switch ?? null) : null);
 
   function open(e: MouseEvent, href: string) {
     e.preventDefault();
@@ -33,6 +35,12 @@
   }
 </script>
 
+<!-- A store switch this clone can't follow yet (ADR-022 §9): what to do, above the project's views -->
+{#if storeSwitch}
+  <p class="store-switch-notice" id="store-switch-notice" role="status">
+    <Icon name="triangle-alert" size={16} />{storeSwitchLine(storeSwitch)}
+  </p>
+{/if}
 <!-- A project's level in the zoom shell (ATM-1393, docs/zoom-shell-design.md §2): its views as tiles, the one last
      shown outlined. The only project's is the top of the shell, Add another project there too, to the workspace's
      page with Add project open (ATM-1411) -->
@@ -63,6 +71,21 @@
 </section>
 
 <style>
+  .store-switch-notice {
+    align-items: center;
+    background: var(--surface);
+    border: 1px solid var(--yellow);
+    border-radius: var(--radius-lg);
+    color: var(--text);
+    display: flex;
+    gap: var(--space-3);
+    margin: var(--space-6) 0 0;
+    padding: var(--space-4) var(--space-5);
+  }
+  .store-switch-notice :global(svg) {
+    color: var(--yellow);
+    flex: none;
+  }
   .project-level {
     display: grid;
     gap: var(--space-5);

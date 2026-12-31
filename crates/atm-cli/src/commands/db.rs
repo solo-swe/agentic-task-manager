@@ -695,7 +695,17 @@ pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     for (what, outcome) in [("Tasks", report.tasks), ("Reviews", report.reviews)] {
         say!(project, "{}", sync_line(what, outcome));
     }
+    if let Some(waiting) = &report.waiting {
+        say!(project, "{}", sentence(&waiting.line()));
+    }
     Ok(())
+}
+
+fn sentence(line: &str) -> String {
+    let mut chars = line.chars();
+    chars.next().map_or_else(String::new, |first| {
+        format!("{}{}.", first.to_uppercase(), chars.as_str())
+    })
 }
 
 fn sync_line(what: &str, outcome: SyncOutcome) -> String {

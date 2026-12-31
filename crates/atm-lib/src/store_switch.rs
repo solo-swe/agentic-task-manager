@@ -5,7 +5,7 @@ use atm_common::project_config::{
 };
 use atm_common::sync_status::SyncUrgency;
 use atm_common::{CommitSha, ConfigValues, ObjectId, ProjectConfig, ProjectPath, Result, TASK_DIR};
-use atm_db::LocalRecord;
+use atm_db::{LocalRecord, StoreReadiness};
 use atm_review::ReviewStore as _;
 use atm_review::open::DEFAULT_REVIEW_STORE;
 use atm_vcs::{Rev, Vcs, VersionControl};
@@ -22,9 +22,74 @@ pub fn named_stores(config: &ProjectConfig) -> ProjectStores {
     }
 }
 
+/// Which of a project's two stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum StorePart {
+    Tasks,
+    Reviews,
+}
+
+/// A store switch this clone can't follow yet (ADR-022 §9): the stores the project moved to, the one of them that
+/// isn't ready, and what it needs. The clone stays on its stores and keeps working meanwhile.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+pub struct StoreSwitch {
+    pub to: ProjectStores,
+    pub part: StorePart,
+    pub needs: StoreReadiness,
+}
+
+impl StoreSwitch {
+    /// The switch to `to`, when one of its stores isn't ready in `runtime`: the task store's need first, unless it is
+    /// only the user's step and the review store needs another atm. None when both are ready.
+    #[must_use]
+    pub fn of(runtime: &dyn ProjectRuntime, to: &ProjectStores) -> Option<Self> {
+        let tasks = runtime.stores().readiness(to.store.as_str());
+        let reviews = if atm_review::open::review_store_keys().contains(&to.reviews.as_str()) {
+            StoreReadiness::Ready
+        } else {
+            StoreReadiness::NeedsAtm
+        };
+        let (part, needs) = match (tasks, reviews) {
+            (StoreReadiness::Ready, StoreReadiness::Ready) => return None,
+            (tasks @ StoreReadiness::NeedsAtm, _) => (StorePart::Tasks, tasks),
+            (_, reviews @ StoreReadiness::NeedsAtm) | (StoreReadiness::Ready, reviews) => {
+                (StorePart::Reviews, reviews)
+            }
+            (tasks, StoreReadiness::Ready | StoreReadiness::NeedsUser(_)) => {
+                (StorePart::Tasks, tasks)
+            }
+        };
+        Some(Self {
+            to: to.clone(),
+            part,
+            needs,
+        })
+    }
+
+    /// What it says to people and agents: where the project moved, and what to do to follow it.
+    #[must_use]
+    pub fn line(&self) -> String {
+        let store = match self.part {
+            StorePart::Tasks => self.to.store.as_str(),
+            StorePart::Reviews => self.to.reviews.as_str(),
+        };
+        match &self.needs {
+            StoreReadiness::NeedsUser(step) => {
+                format!(
+                    "this project moved to {store}: {} to follow it",
+                    step.as_str()
+                )
+            }
+            StoreReadiness::Ready | StoreReadiness::NeedsAtm => {
+                format!("this project moved to {store}: update atm to follow it")
+            }
+        }
+    }
+}
+
 fn has_store(runtime: &dyn ProjectRuntime, stores: &ProjectStores) -> bool {
-    runtime.stores().keys().any(|key| stores.store == *key)
-        && atm_review::open::review_store_keys().contains(&stores.reviews.as_str())
+    StoreSwitch::of(runtime, stores).is_none()
 }
 
 /// What a project opens on (ADR-022 §8), from where the clone's record says its data is and the stores its
@@ -86,7 +151,8 @@ fn has_commit(vcs: Option<&dyn VersionControl>, since: &CommitSha) -> bool {
 }
 
 /// The configuration a project opens with (ADR-022 §8): `config`, as checked out, on the stores [`opening_step`]
-/// says. Following a newer configuration carries the clone's data into its stores by the merge rule, decided again
+/// says, and the switch it names that this clone can't follow yet (§9), when it is newer than the clone's move to its
+/// stores. Following a newer configuration carries the clone's data into its stores by the merge rule, decided again
 /// under the record's lock, the record changed last.
 ///
 /// # Errors
@@ -96,19 +162,31 @@ pub fn follow_checked_out(
     runtime: &dyn ProjectRuntime,
     local: &dyn LocalRecord,
     vcs: Option<&Vcs>,
-) -> Result<ProjectConfig> {
+) -> Result<(ProjectConfig, Option<StoreSwitch>)> {
     let history = vcs.map(|vcs| &**vcs);
     let named = named_stores(&config);
-    let available = has_store(runtime, &named);
+    let unready = StoreSwitch::of(runtime, &named);
     let checked_out = head_of(history);
     let newer = |since: &CommitSha| has_commit(history, since);
     let step = |recorded: Option<&DataLocation>| {
-        opening_step(recorded, &named, &newer, checked_out.as_ref(), available)
+        opening_step(
+            recorded,
+            &named,
+            &newer,
+            checked_out.as_ref(),
+            unready.is_none(),
+        )
     };
-    let unlocked = step(local.read().data());
+    let record = local.read();
+    let unlocked = step(record.data());
     if let OpeningStep::Named | OpeningStep::Recorded(_) = unlocked {
-        return Ok(opened_on(unlocked, config));
+        let moved_since = record
+            .data()
+            .is_some_and(|at| at.stores != named && at.since.as_ref().is_some_and(newer));
+        let waiting = unready.filter(|_| moved_since);
+        return Ok((opened_on(unlocked, config), waiting));
     }
+    drop(record);
     let mut held = local.hold()?;
     let moved_at = commit_of(held.record.data());
     match step(held.record.data()) {
@@ -118,7 +196,7 @@ pub fn follow_checked_out(
                 since: Some(since),
             });
             local.write(held)?;
-            Ok(config)
+            Ok((config, None))
         }
         OpeningStep::Follow(from) => {
             let base = vcs.zip(moved_at.as_ref());
@@ -128,9 +206,9 @@ pub fn follow_checked_out(
                 since: checked_out,
             });
             local.write(held)?;
-            Ok(config)
+            Ok((config, None))
         }
-        decided => Ok(opened_on(decided, config)),
+        decided => Ok((opened_on(decided, config), None)),
     }
 }
 
@@ -151,6 +229,25 @@ fn opened_on(step: OpeningStep, config: ProjectConfig) -> ProjectConfig {
         OpeningStep::Recorded(stores) => stores.applied_to(&config),
         OpeningStep::Named | OpeningStep::Restamp(_) | OpeningStep::Follow(_) => config,
     }
+}
+
+fn record_upstream_switch(project: &Project, stores: Option<ProjectStores>) -> Result<()> {
+    let local = project.local_record();
+    let record = local.read();
+    let unplaced = stores.is_some() && record.data().is_none();
+    if record.upstream_switch() == stores.as_ref() && !unplaced {
+        return Ok(());
+    }
+    drop(record);
+    let mut held = local.hold()?;
+    if stores.is_some() && held.record.data().is_none() {
+        held.record.set_data(DataLocation {
+            stores: named_stores(project.config()),
+            since: head_of(project.vcs().as_deref()),
+        });
+    }
+    held.record.set_upstream_switch(stores);
+    local.write(held)
 }
 
 fn record(local: &dyn LocalRecord, at: DataLocation) -> Result<()> {
@@ -286,6 +383,13 @@ pub fn follow_upstream(project: &Project) -> Result<Option<ProjectStores>> {
     let available = has_store(runtime, &upstream);
     let follows =
         |here: &ProjectStores| follows_upstream(here, &upstream, base.as_ref(), available);
+    let switched = follows_upstream(
+        &named_stores(project.config()),
+        &upstream,
+        base.as_ref(),
+        true,
+    );
+    record_upstream_switch(project, (switched && !available).then(|| upstream.clone()))?;
     if !follows(&named_stores(project.config())) {
         return Ok(None);
     }

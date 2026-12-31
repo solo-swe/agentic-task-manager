@@ -501,35 +501,49 @@ mod a_clone_seeing_a_switch_to_a_store_this_atm_doesnt_have {
     #[test]
     fn syncing_should_keep_the_clone_on_its_task_files_with_its_change_and_report_that_atm_needs_updating()
      {
-        known_failure("ATM-1440", || {
-            let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
-            let (a, b) = (&clones.a, &clones.b);
-            let config = ".agentic-task-manager/config";
-            let mut lines: Vec<String> = a
-                .read(config)
-                .unwrap_or_default()
-                .lines()
-                .filter(|line| !line.starts_with("store ="))
-                .map(str::to_owned)
-                .collect();
-            lines.push("store = laterdb\n".to_owned());
-            a.write(config, &lines.join("\n"));
-            a.commit_everything("the project moves to a store from a later atm");
-            a.push();
-            b.atm(&["task", "state", "SWI-2", "in_progress"]);
-            let synced = b.run_atm(Actor::Agent, &["sync"]);
-            assert!(synced.said().contains("laterdb"), "{}", synced.said());
-            assert!(
-                synced.said().to_lowercase().contains("update atm"),
-                "{}",
-                synced.said()
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
-            assert_eq!(
-                b.status_of_task_named("Beta").as_deref(),
-                Some("in_progress")
-            );
-            assert!(b.atm(&["project", "status"]).contains("laterdb"));
-        });
+        let (a, b) = (&clones.a, &clones.b);
+        let config = ".agentic-task-manager/config";
+        let mut lines: Vec<String> = a
+            .read(config)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| !line.starts_with("store ="))
+            .map(str::to_owned)
+            .collect();
+        lines.push("store = laterdb\n".to_owned());
+        a.write(config, &lines.join("\n"));
+        a.commit_everything("the project moves to a store from a later atm");
+        a.push();
+        b.atm(&["task", "state", "SWI-2", "in_progress"]);
+        let synced = b.run_atm(Actor::Agent, &["sync"]);
+        assert!(synced.said().contains("laterdb"), "{}", synced.said());
+        assert!(
+            synced.said().to_lowercase().contains("update atm"),
+            "{}",
+            synced.said()
+        );
+        assert_eq!(
+            b.status_of_task_named("Beta").as_deref(),
+            Some("in_progress")
+        );
+        assert!(b.atm(&["project", "status"]).contains("laterdb"));
+        b.pull();
+        let listed = b.run_atm(Actor::Agent, &["task", "list"]);
+        assert_eq!(listed.code, Some(0), "{}", listed.stderr);
+        assert!(listed.stdout.contains("Beta"), "{}", listed.stdout);
+        assert!(
+            listed.stderr.contains("moved to laterdb: update atm"),
+            "{}",
+            listed.stderr
+        );
+        assert_eq!(
+            b.status_of_task_named("Beta").as_deref(),
+            Some("in_progress"),
+            "after the pull, still on the task files"
+        );
     }
 }
 

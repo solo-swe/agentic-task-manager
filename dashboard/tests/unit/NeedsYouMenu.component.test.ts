@@ -1,6 +1,7 @@
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
+import type { StoreSwitch } from '$generated/api';
 import NeedsYouMenu from '../../src/lib/shell/NeedsYouMenu.svelte';
 import type { NeedsYouItem } from '../../src/lib/waiting';
 import { press, settled } from './components.helpers';
@@ -126,6 +127,35 @@ describe('NeedsYouMenu', () => {
       const { chip } = setup(ITEMS.slice(0, 1), { reviews: REVIEWS });
       expect(chip).toHaveTextContent('1 needs you');
       expect(setup([], { reviews: REVIEWS }).chip).toBeNull();
+    });
+  });
+
+  describe('with a store switch this clone cannot follow yet (ATM-1440)', () => {
+    const SWITCH: StoreSwitch = {
+      to: { store: 'laterdb', reviews: 'folder' },
+      part: 'tasks',
+      needs: { kind: 'needs_atm' },
+    };
+    const said = 'This project moved to laterdb: update atm to follow it.';
+
+    it('counted and listed first, saying what to do, before the tasks', async () => {
+      const { chip, menu, rows, container } = setup(ITEMS.slice(0, 1), { storeSwitch: SWITCH });
+      expect(chip).toHaveTextContent('2 need you');
+      expect(chip).toHaveAttribute('title', 'Show what needs you');
+      await fireEvent.click(chip!);
+      expect(menu()).toHaveAttribute('aria-label', 'What needs you');
+      expect(rows()[0]).toHaveTextContent(said);
+      expect(rows()[1].dataset.id).toBe('T-005');
+      expect(container.querySelector('#store-switch-need')).toBe(rows()[0]);
+    });
+
+    it('alone: the chip lists it, there being nothing to open', async () => {
+      const { chip, menu, rows, onopen } = setup([], { storeSwitch: SWITCH });
+      expect(chip).toHaveTextContent('1 needs you');
+      await fireEvent.click(chip!);
+      expect(menu()).not.toBeNull();
+      expect(rows().map((r) => r.textContent?.trim())).toEqual([said]);
+      expect(onopen).not.toHaveBeenCalled();
     });
   });
 

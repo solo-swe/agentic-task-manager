@@ -62,6 +62,7 @@
       onopen={(id) => dashboard.showDetail(id)}
       reviews={reviewsNeedingYou}
       onreview={(reference) => dashboard.projectId && openReviewPage(dashboard.projectId, reference)}
+      storeSwitch={summary?.store_switch}
       chipId="attention-count"
       menuId="needs-you-menu"
     />

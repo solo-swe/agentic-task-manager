@@ -340,6 +340,32 @@ fn where_the_clones_data_is_should_be_read_as_written_and_one_it_cant_read_as_no
 }
 
 #[test]
+fn the_upstreams_switch_should_be_read_written_and_cleared_and_read_as_none_when_malformed() {
+    let switch = json!({"store": "laterdb", "reviews": "folder"});
+    let s = store(&json!({"upstream_switch": switch}));
+    assert_eq!(
+        s.upstream_switch().map(|stores| stores.store.as_str()),
+        Some("laterdb")
+    );
+    assert_eq!(stored(&s)["upstream_switch"], switch);
+    assert_eq!(
+        store(&json!({"upstream_switch": "laterdb"})).upstream_switch(),
+        None
+    );
+    let mut s = store(&json!({"upstream_switch": switch}));
+    s.set_upstream_switch(None);
+    assert_eq!(stored(&s).get("upstream_switch"), None, "cleared");
+    s.set_upstream_switch(Some(crate::project_config::ProjectStores {
+        store: crate::project_config::TaskStoreKey::new("items"),
+        reviews: crate::project_config::ReviewStoreKey::new("folder"),
+    }));
+    assert_eq!(
+        stored(&s)["upstream_switch"],
+        json!({"store": "items", "reviews": "folder"})
+    );
+}
+
+#[test]
 fn an_entry_that_isnt_an_object_is_written_as_one_with_no_fields() {
     let s = store(&json!({"claims": {"d": "not a claim"}, "waiting": {"T-2": 3}}));
     assert_eq!(stored(&s)["claims"], json!({"d": {}}));

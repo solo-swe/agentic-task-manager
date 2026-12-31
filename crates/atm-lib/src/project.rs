@@ -21,6 +21,8 @@ use atm_db::{
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
+use crate::store_switch::StoreSwitch;
+
 pub use collection_data::CollectionData;
 use collection_data::VocabularyCache;
 pub use runtime::{ListedWorkspace, ProjectRuntime};
@@ -66,6 +68,7 @@ pub struct Project {
     config: ProjectConfig,
     root: Option<PathBuf>,
     vocabularies: VocabularyCache,
+    store_switch: Option<StoreSwitch>,
 }
 
 impl Project {
@@ -85,6 +88,7 @@ impl Project {
             root: config.root(),
             config,
             vocabularies: VocabularyCache::default(),
+            store_switch: None,
         }
     }
 
@@ -100,7 +104,7 @@ impl Project {
     ) -> Result<Self> {
         let local = runtime.stores().open_local_record(&config)?;
         let vcs = atm_vcs::open(&config, runtime.git().clone())?;
-        let config =
+        let (config, store_switch) =
             crate::store_switch::follow_checked_out(config, &*runtime, &*local, Some(&vcs))?;
         let parts = ProjectParts {
             store: open_store(&config, runtime.stores())?,
@@ -113,7 +117,9 @@ impl Project {
                 runtime.git().clone(),
             )?,
         };
-        Ok(Self::of_parts(parts, config, runtime, address))
+        let mut project = Self::of_parts(parts, config, runtime, address);
+        project.store_switch = store_switch;
+        Ok(project)
     }
 
     #[must_use]
@@ -127,6 +133,7 @@ impl Project {
         };
         let mut copy = Self::of_parts(parts, self.config.clone(), self.shared_runtime(), None);
         copy.collection = self.collection;
+        copy.store_switch.clone_from(&self.store_switch);
         copy
     }
 
@@ -159,6 +166,18 @@ impl Project {
     #[must_use]
     pub fn config(&self) -> &ProjectConfig {
         &self.config
+    }
+
+    /// The store switch this clone can't follow yet (ADR-022 §9): one its checked-out configuration names, else one
+    /// its branch's upstream made, as its last sync saw it, while its stores still aren't ready.
+    #[must_use]
+    pub fn store_switch(&self) -> Option<StoreSwitch> {
+        self.store_switch.clone().or_else(|| {
+            self.local_record()
+                .read()
+                .upstream_switch()
+                .and_then(|to| StoreSwitch::of(self.runtime(), to))
+        })
     }
 
     /// Its working copy's top folder, as its configuration says: none for a project nowhere on disk.

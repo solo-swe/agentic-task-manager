@@ -52,7 +52,8 @@ fn sync_says_what_each_store_did_and_its_dry_run_does_nothing() {
         json!({
             "tasks": {"outcome": "nothing_to_sync", "why": "this store keeps nothing to sync"},
             "reviews": {"outcome": "nothing_to_sync", "why": "this review store keeps nothing to sync"},
-            "followed": null
+            "followed": null,
+            "waiting": null
         })
     );
     assert_eq!(

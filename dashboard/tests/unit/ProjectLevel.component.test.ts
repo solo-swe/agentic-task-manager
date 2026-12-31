@@ -83,6 +83,23 @@ describe('ProjectLevel (ATM-1393)', () => {
     });
   });
 
+  it('a store switch the project’s clone cannot follow yet: what to do, above its views; not on another’s (ATM-1440)', () => {
+    dashboard.projects[0].summary = {
+      ...dashboard.projects[0].summary!,
+      store_switch: {
+        to: { store: 'laterdb', reviews: 'folder' },
+        part: 'tasks',
+        needs: { kind: 'needs_user', step: 'sign in with `cloud login`' },
+      },
+    };
+    const { container } = render(ProjectLevel, { workspace: 'default', scope: { kind: 'project', id: 'atm' } });
+    const notice = container.querySelector('#store-switch-notice');
+    expect(notice).toHaveTextContent('This project moved to laterdb: sign in with `cloud login` to follow it.');
+    expect(notice?.nextElementSibling?.id).toBe('project-level');
+    const other = render(ProjectLevel, { workspace: 'default', scope: { kind: 'project', id: 'sdb' } });
+    expect(other.container.querySelector('#store-switch-notice')).toBeNull();
+  });
+
   it('with several projects, no Add another project: the workspace’s page adds them', () => {
     const { container } = render(ProjectLevel, { workspace: 'default', scope: { kind: 'project', id: 'atm' } });
     expect(container.querySelector('#project-level-add')).toBeNull();

@@ -7,7 +7,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::json_record::{from_object, lenient_fields};
-use crate::project_config::DataLocation;
+use crate::project_config::{DataLocation, ProjectStores};
 use crate::{Instant, TaskId};
 
 /// The record, each section in this order whatever the file's, every one written; what else the file holds is dropped.
@@ -32,6 +32,12 @@ pub struct CoordinationRecord {
         skip_serializing_if = "Option::is_none"
     )]
     data: Option<DataLocation>,
+    #[serde(
+        default,
+        deserialize_with = "crate::json_record::lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    upstream_switch: Option<ProjectStores>,
 }
 
 impl<'de> Deserialize<'de> for CoordinationRecord {
@@ -257,6 +263,17 @@ impl CoordinationRecord {
     /// The clone's data is at `location` now.
     pub fn set_data(&mut self, location: DataLocation) {
         self.data = Some(location);
+    }
+
+    /// The stores the branch's upstream switched to that this clone couldn't follow when it last synced.
+    #[must_use]
+    pub fn upstream_switch(&self) -> Option<&ProjectStores> {
+        self.upstream_switch.as_ref()
+    }
+
+    /// The upstream's switch to `stores` waits for what they need; none: nothing waits.
+    pub fn set_upstream_switch(&mut self, stores: Option<ProjectStores>) {
+        self.upstream_switch = stores;
     }
 }
 

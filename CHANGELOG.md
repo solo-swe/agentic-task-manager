@@ -112,6 +112,12 @@ what atm serves.
   told to the one agent answering an open review (its worker, else its author), never in a live review, so two agents
   watching never answer each other without end; a person's comment keeps its rule. Each line's `author` says whose it
   is.
+- **A clone that can't follow a store switch says so** (ATM-1440, ADR-022 §9): when the project moves to a store this
+  atm doesn't have (or one that needs a step only the user can take), the clone stays on its stores and keeps working,
+  before and after the pull. `atm sync` and `atm project status` say "this project moved to laterdb: update atm to
+  follow it" (`waiting` and `store_switch` in their JSON). Agents get the same line on standard error after every
+  command. The dashboard lists it first in what needs you, and above the project's views. atm never installs
+  anything for a store by itself.
 - Switching workspaces keeps what was open (ATM-1258); `atm review round` no longer hangs on `git patch-id`
   (ATM-1259); the stale-approval refusal says what happened (ATM-1260); a review page's back link with Reviews off
   (ATM-1261); dark mode's Omniboard pills (ATM-1268); the Inbox page's archived count (ATM-1270); a review's content

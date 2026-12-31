@@ -855,6 +855,7 @@ pub fn project_summary_of(project: &Project, digest: &TaskDigest) -> Result<Proj
             open: crate::inbox::open_count(project).unwrap_or(0),
             questions: crate::inbox::questions_waiting(project).unwrap_or(0),
         },
+        store_switch: project.store_switch(),
     })
 }
 

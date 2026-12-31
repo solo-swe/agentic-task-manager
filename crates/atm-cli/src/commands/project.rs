@@ -579,6 +579,9 @@ pub fn status_lines(status: &StatusReport, with: &StatusText) -> Vec<String> {
     let r = &status.report;
     let label = |text: Option<&str>| with.labels.labeled(or_none(text));
     let mut lines = Vec::new();
+    if let Some(switch) = &r.store_switch {
+        lines.push(format!("{} {}", warning_prefix(), switch.line()));
+    }
     if let Some(sprint) = &r.sprint {
         let mut details = vec![
             or_none(sprint.id.as_ref().map(atm_common::SprintId::as_str)).to_string(),

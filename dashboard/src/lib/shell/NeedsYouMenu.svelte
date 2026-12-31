@@ -1,9 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { DropdownMenu } from 'bits-ui';
-  import type { ReviewForYou } from '$generated/api';
+  import type { ReviewForYou, StoreSwitch } from '$generated/api';
   import type { NeedsYouItem } from '../waiting';
   import { taskLabel } from '../keys';
+  import { storeSwitchLine } from '../store-switch';
   import HintScroll from '../ui/HintScroll.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
 
@@ -12,6 +13,7 @@
     onopen,
     reviews = [],
     onreview,
+    storeSwitch = null,
     chipId,
     chipClass = '',
     menuId,
@@ -21,6 +23,7 @@
     onopen: (id: string) => void;
     reviews?: ReviewForYou[];
     onreview?: (reference: string) => void;
+    storeSwitch?: StoreSwitch | null;
     chipId?: string;
     chipClass?: string;
     menuId?: string;
@@ -45,12 +48,12 @@
   const REASONS = { review: 'in review', blocked: 'blocked on a question', together: 'to do with you' } as const;
   const REVIEW_REASONS = { review: 'waits for your review', answered: 'answered since you wrote' } as const;
   const listed = $derived(onreview ? reviews : []);
-  const count = $derived(items.length + listed.length);
+  const count = $derived(items.length + listed.length + (storeSwitch ? 1 : 0));
   const label = $derived(`${count} need${count === 1 ? 's' : ''} you`);
-  const what = $derived(listed.length ? 'what needs you' : 'the tasks that need you');
+  const what = $derived(listed.length || storeSwitch ? 'what needs you' : 'the tasks that need you');
 
   $effect(() => {
-    if (open && count < 2) open = false;
+    if (open && count < 2 && !storeSwitch) open = false;
   });
 </script>
 
@@ -63,7 +66,7 @@
       onclick={() => onopen(items[0].id)}>{label}</button
     >
   </span>
-{:else if count === 1}
+{:else if count === 1 && listed.length === 1}
   <span class="menu-anchor needs-you">
     <button
       class="attention-chip {chipClass}"
@@ -84,7 +87,7 @@
       <DropdownMenu.ContentStatic
         bind:ref={list}
         preventScroll={false}
-        aria-label={listed.length ? 'What needs you' : 'Tasks that need you'}
+        aria-label={listed.length || storeSwitch ? 'What needs you' : 'Tasks that need you'}
       >
         {#snippet child({ props })}
           <span
@@ -103,6 +106,16 @@
               body="needs-you-list"
               tabbable={false}
             >
+              <!-- A store switch this clone can't follow yet (ADR-022 §9): what to do, first; there is nothing to open -->
+              {#if storeSwitch}
+                <DropdownMenu.Item>
+                  {#snippet child({ props })}
+                    <span {...props} class="needs-you-row needs-you-switch" id="store-switch-need"
+                      >{storeSwitchLine(storeSwitch)}</span
+                    >
+                  {/snippet}
+                </DropdownMenu.Item>
+              {/if}
               {#each items as task (task.id)}
                 <DropdownMenu.Item onSelect={() => onopen(task.id)}>
                   {#snippet child({ props })}
@@ -170,6 +183,11 @@
     font-size: var(--text-md);
     text-align: left;
     cursor: pointer;
+  }
+  .needs-you-switch {
+    color: var(--yellow);
+    cursor: default;
+    white-space: normal;
   }
   .needs-you-row:hover,
   .needs-you-row:focus-visible {
