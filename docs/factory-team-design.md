@@ -63,7 +63,7 @@ project keeps what fits it.
 - **Adding one** is a person's or an agent's, as adding a label is. It gives no one anything until a member has it.
 - **An unknown one is refused,** with the nearest in the list: "no capability `sveltejs`. Did you mean `svelte`?" So the
   list doesn't fill with two spellings of one thing.
-- **The ID never changes, and the label can.** Members, tasks and workflows hold the ID. So a new label changes no
+- **The ID doesn't change, and the label can.** Members, tasks and workflows hold the ID. So a new label changes no
   member's revision, and nobody has to accept anything again.
 - **Removing one** is refused while a member, an open task or a workflow has it, and they are named.
 - **One capability doesn't imply another.** A member who knows Svelte and web development lists both. A rule such as
@@ -83,13 +83,18 @@ in both. No public vocabulary covers the list alone:
 | [Linguist](https://github.com/github-linguist/linguist) (GitHub) | the languages GitHub recognizes. MIT | has Rust, TypeScript, Svelte and Python, and languages only |
 | [ESCO](https://esco.ec.europa.eu/en/use-esco) (European Commission) | people's skills and occupations, each with a URI. Free to reuse | uneven: it has TypeScript and Python, a search finds nothing for Svelte, and its first results for Rust are about corrosion |
 | [SFIA](https://sfia-online.org/en/licensing-sfia) | people's professional skills, with levels of responsibility | using it needs a license, and so does putting it into a product |
-| [Lightcast Open Skills](https://lightcast.io/open-skills/faqs) | skills taken from the job market | its terms allow use with attribution, but the license can't be passed on |
+| [Lightcast Open Skills](https://lightcast.io/open-skills/faqs) | skills taken from the job market | free with attribution, but its [open terms](https://legal.lightcast.io/lightcast-legal/open-terms-of-use) ask for a contract for commercial use |
 
 [A2A](https://a2a-protocol.org/latest/specification/), the protocol by which agents describe themselves to each other,
 gives a skill an ID and tags, and prescribes no words for them.
 
 **So atm's own list is the shared one.** An ID atm brings means the same in every project: a project can leave it out or
 change its label, and can't give it another meaning. A capability that a project adds is marked as the project's own.
+
+**When a new atm brings an ID that a project already uses for its own,** the project's stays its own, and its members keep
+what they had. The Team page asks whether the two are the same. If they are, the project's becomes atm's. If not, a person
+gives the project's a new ID, and atm changes it wherever it is used. This is the one case in which an ID changes, and the
+members that have it are accepted again.
 
 **Each capability names its entry in OASF or Linguist where there is one,** which ties the list to what others use:
 
