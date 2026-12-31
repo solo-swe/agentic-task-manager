@@ -16,9 +16,9 @@ What this design proposes, each explained below:
    forgetting it.
 2. **The executor is the user's own interactive session** (§5). The user keeps talking to one agent, in the harness
    they like, while members do the work in sessions of their own.
-3. **atm starts the members** (§6), only from a short list of harnesses it knows. This changes invariant I24 (atm runs
-   no command it is given) and needs an ADR.
-4. **Nothing in a team or a workflow runs until a person trusts it on their machine** (§8).
+3. **atm starts the members, from one process per run** (§6.1), and only from a short list of harnesses it knows. This
+   changes invariant I24 (atm runs no command it is given) and needs an ADR.
+4. **Nothing in a team or a workflow runs until it is trusted on the user's machine** (§8).
 5. **The first version works on one task at a time**, with several reviewers side by side (§10).
 
 ## 2. The parts
@@ -62,6 +62,7 @@ The detailed designs use these. `atm project workflow` already means how a proje
 | `Assignment` | one member doing one step once, in one agent session. A retry is a new assignment |
 | `MemberChoice` | the broker's answer: the member or members, and why |
 | `VerificationResult` | the outcome of a verification and its evidence |
+| `RunSupervisor` | the process that starts and follows a run's members and test commands |
 | `HarnessAdapter` | atm's code for one harness: how to start it, follow it and read its usage |
 
 ## 4. What atm decides, and what an agent decides
@@ -76,7 +77,7 @@ says about itself.**
 | Who may do a step | has the capabilities, is within budget, isn't the builder of what it verifies | |
 | Who does it | a ranking of those who may | the broker chooses from the ranking |
 | Who else reviews | the workflow's required reviewers | the executor adds related members |
-| Whether a test passed | the command's exit code, run by atm (§6.3) | |
+| Whether a test passed | the command's exit code, run by atm (§6.4) | |
 | Whether a review passed | the approval rule, over the recorded verdicts | each reviewer's own verdict |
 | What goes back to the builder | the failed results, always | the executor's summary of them |
 | Going on after repeated failures | stops at the loop's limit | the executor proposes: another member, or the user |
@@ -94,11 +95,18 @@ read per task late in a long loop. This design aims for both.
 
 - **One agent to talk to.** The executor is an interactive session the user starts, as they start `/atm-loop-tasks`
   today, with a skill in any harness. It stays small, as members read the code and it reads results.
-- **It can be replaced at any time.** The run is atm's, so a new session picks it up where it was.
+- **It can be replaced at any time.** The run is atm's and its members don't end with the executor's session (§6.1), so
+  a new session picks it up where it was.
 - **Speaking to a member.** The user comments on the task, on the review or to the executor. A member gets it at its
   next turn, as its session is resumed with it.
-- **Stepping into a member's session.** The user opens it in its own harness, for harnesses that allow it (§7). A
-  terminal inside the app (ATM-1154) would make this one click, but the factory doesn't wait for it.
+- **Stepping into a member's session.** The user opens it in its own harness, for harnesses that allow it. **This is
+  the least certain part of the design.** The executor doesn't know the code, so talking about the work itself means
+  reaching the member, and Claude Code's documentation doesn't say whether a person can open a session started without
+  a terminal (§7). It is the spike's first check. If the answer is no, Hakan chooses between:
+  - comments at the member's next turn as the only way to reach it;
+  - members started as interactive sessions the user can see, in tmux, herdr or the app's terminal (ATM-1154), which
+    the factory would then wait for;
+  - stopping here, as ATM-740 did.
 - **Approvals only where asked for.** Not every task needs the user. A workflow, a condition in it or the user on one
   task asks for approval, and then only a person can give it.
 - **Always the user's:** answering a member's question, a loop at its limit, a budget reached, and anything the skills
@@ -106,7 +114,26 @@ read per task late in a long loop. This design aims for both.
 
 ## 6. How a task runs
 
-### 6.1 One task, start to done
+### 6.1 The process that runs it
+
+A member works for minutes to hours. Something has to wait for it, notice that it stopped or went silent, run the
+tests, resume it with the failures and apply the limits. That is a **supervisor**: one background process of atm's own
+binary per run, started by the executor's command and ending with the run, as `atm claim hold` has its watcher.
+
+| Who could do it | Members outlive the executor's session | What it opens |
+|---|---|---|
+| A command the executor waits for | no | nothing new |
+| `atm service` | yes | the server that answers web pages would start agents |
+| **A supervisor per run** (proposed) | yes | one process, with no HTTP near it |
+
+The supervisor does what atm's rules decide (§4). It stops and waits where a choice is the executor's, the broker's or
+the user's. If it dies, or the machine restarts, the run is still recorded, and the executor's next command starts a
+new one from the last finished step.
+
+In the layers, the run's rules are atm-lib's, and starting a process stays in atm-fs, where atm's one process start
+is. `HarnessAdapter` only makes command lines and reads output, so it needs no access to the system.
+
+### 6.2 One task, start to done
 
 ```mermaid
 sequenceDiagram
@@ -139,16 +166,23 @@ sequenceDiagram
   A-->>E: the run is done
 ```
 
-### 6.2 The build-verify loop
+### 6.3 The build-verify loop
 
 - **Defined** by the workflow, **run** by atm, **staffed** by the broker and **measured** by the metrics.
 - Quick verifications come first. A failure goes back to the builder with its evidence, and the verifications after it
   wait.
-- After a fix, the verifications that passed before run again when the change could affect them. The simple rule to
-  start from is that all of them do.
-- The loop ends when every verification passed on **the same commit**, or at its limit of rounds, time or cost.
+- After a fix, what runs again depends on the verification:
+  - **Commands** always do. The loop ends only when every command passed on the final commit.
+  - **Reviews** stand, unless the fix touches what that reviewer looked at or the workflow says otherwise. A reviewer
+    asked again gets only what changed.
+  - **A manual VM test** stands or repeats as a review does.
+  - **User approval** comes last, once, on the final commit. Only a refusal sends work back.
+- The loop also ends at its limit of rounds, time or tokens (§7).
 
-### 6.3 Who carries out each verification
+Today an approval stops counting at any new commit. Inside a run, the rule for reviews above replaces that. ATM-1471
+and ATM-1473 work it out.
+
+### 6.4 Who carries out each verification
 
 | Kind | Carried out by | Evidence |
 |---|---|---|
@@ -158,23 +192,45 @@ sequenceDiagram
 | Review | one or more members, the user, or both | comments and verdicts, in a code review |
 | User approval | the user | their decision |
 
-atm runs the test commands because the result is then a fact: a builder can't report a pass it didn't get, and no
-tokens are spent on it. It is also the second change to I24 (question 2).
+atm runs the test commands so that a builder can't report a pass it didn't get, and no tokens are spent on it. It is
+also the second change to I24 (question 2).
 
-### 6.4 A run beside the task's status
+**The exit code is a fact. What it proves is not.** The builder writes the code the command runs, so it can skip a
+test, weaken it or change the script behind the command. atm can see that a change touches the tests or those files. It
+marks such a pass, and a reviewer other than the builder has to look at that part. The metrics count these passes
+apart.
+
+### 6.5 A run beside the task's status
 
 A run adds no statuses. The task keeps the ones it has, so the board, the sprint and dependencies work as today:
 
-| The run is | The task is |
-|---|---|
-| building, or running tests | in progress |
-| in review, or waiting for the user's approval | in review |
-| waiting for an answer, or stopped at a limit | blocked, on the user |
-| complete | done |
+| The run is | The task is | It waits on |
+|---|---|---|
+| building, or running tests | in progress | the member, or the command |
+| in review, or waiting for the user's approval | in review | the reviewers, or the user |
+| waiting for an answer, or stopped at a limit | blocked, on the user | the user |
+| complete | done | |
+
+**The run holds the task in every one of these states,** or another session looping in the project could take it away:
+
+- `atm loop next` skips a task with an open run.
+- The supervisor keeps the task's heartbeat, not the member, whose session is idle while tests or reviewers run.
+- An answer to a blocked task returns it to its run, and changes asked for in a review go to the run.
+- Taking the task by hand is still allowed, as with any claim. It pauses the run and says so.
+- A run whose supervisor and executor are both gone is shown as having no one on it, and any executor may take it up.
 
 The member building is the task's `worker`. The run names its executor.
 
-### 6.5 What is reused, and what changes
+### 6.6 Where a run is kept
+
+| Kept in | What | Why |
+|---|---|---|
+| The project's store, synced | steps, choices and reasons, results, rounds, time, tokens, cost | every clone shows the run, and the metrics need all of them |
+| This machine only | session IDs, processes, the full output of commands and members | they mean nothing elsewhere, and output may hold secrets |
+
+Another clone shows a run it can't resume, and says which machine it is on.
+
+### 6.7 What is reused, and what changes
 
 - **Code reviews** hold a review step. Today one reviewer's approval decides a review. A review with several reviewers
   needs a verdict from each, and the approval rule over them. The approved [agent reviewers design](agent-reviewers-design.md),
@@ -183,8 +239,8 @@ The member building is the task's `worker`. The run names its executor.
 - **The review mode** (`blocker`, `async`, `batch`, `none`) stays for tasks outside the factory. For a task in a run,
   the workflow says how it is reviewed.
 - **Claims, sprints, dependencies and commits** work as they do.
-- **`/atm-loop-tasks` and `/atm-do-task`** stay as they are. The factory is an addition, and a project without a team
-  sees none of it.
+- **The skills `/atm-loop-tasks` and `/atm-do-task`** stay as they are. Only the rule of what `atm loop next` offers
+  changes (§6.5). The factory is an addition, and a project without a team sees none of it.
 
 ## 7. Any harness
 
@@ -211,12 +267,15 @@ What follows from the differences:
 - **A member's definition says what it needs, not flags.** The adapter turns it into the harness's own options.
 - **What a harness can't do is said, never dropped silently.** If a member may only read files and its harness can't
   hold it to that, atm refuses to start it. A missing cost is shown as unknown, never as zero.
-- **Limits are atm's.** A harness's own limit is an extra, as not every harness has one.
+- **Limits are atm's: rounds, time and tokens.** Every harness in the first version reports tokens. Cost is shown where
+  it is known. It can be a limit only where the user states a price for the model, and atm then works it out from the
+  tokens. A harness's own limit is an extra.
 - **A harness atm can't start can still take part.** atm offers the step, and the user starts that agent by hand to
   pick it up.
 
-**To prove first, with a spike on Claude Code and Codex:** starting, resuming and stopping a member; the user opening
-its session; reading its usage; and whether each harness's terms allow this use with the user's own subscription.
+**To prove first, with a spike on Claude Code and Codex:** the user opening a member's session (§5); then starting,
+resuming and stopping a member; reading its usage; and whether each harness's terms allow this use with the user's own
+subscription.
 
 ## 8. Where definitions live, and trust
 
@@ -227,18 +286,28 @@ the first version (question 5).
 **A definition is data until a person trusts it.** Anyone who can push to the repository can change what the store
 holds, and a definition says which agents and commands run on the user's machine. So:
 
-- atm starts no member and runs no workflow command until a person has trusted that definition **on this machine**.
+- atm starts no member and runs no workflow command until that definition is trusted **on this machine**.
 - Any change to it, by anyone, needs trusting again. atm shows what changed.
-- Agents may write and change definitions, which is how they help define them. They can never trust one.
+- Agents may write and change definitions, which is how they help define them. Trusting one is the user's.
+- Trusting is done in the app or on atm's page, behind the checks its other changes have (I11). No CLI command does it.
 
-This one gate covers a hostile repository, a teammate's change and an agent widening its own permissions.
+**What this covers, and what it doesn't.** It stops a hostile repository and a teammate's change, as neither runs
+anything on this machine. It doesn't fully stop an agent already running here. atm can't tell a person from an agent:
+both are processes of the same user. A member with an unrestricted shell could fetch atm's page and act through it, or
+write where trust is kept. The same is true of the user's approval of a task. So:
+
+- **The member's own tool limits are the real boundary.** A harness's sandbox that keeps a member out of atm's state
+  folder and away from its server closes this hole.
+- **A member with an unrestricted shell is said to be one** when the user is asked to trust it, in plain words.
+- What is left is an accepted risk (§9).
 
 ## 9. Security
 
 What `docs/security-architecture.md` needs when this is built:
 
-- **I24 changes,** through an ADR. atm would start two more things: a harness from its own fixed list, and a test
-  command from a trusted workflow. Always as a program with arguments, never through a shell, and never built from the
+- **I24 changes,** through an ADR. atm would start three more things: a run's supervisor, which is its own binary; a
+  harness from its own fixed list; and a test command from a trusted workflow. The supervisor alone starts the other
+  two. No web request does. Always as a program with arguments, never through a shell, and never built from the
   text of a task, a comment or a result.
 - **I23 stays.** No agent decides on work it built, and none gives the user's approval. atm sets each member's identity
   when it starts it. This has to be explicit: atm recognizes an agent by its environment variables, so a Codex member
@@ -248,12 +317,15 @@ What `docs/security-architecture.md` needs when this is built:
   agent. This matters more here, as agents run unattended and one's output is another's input. A task that must not go
   through on agents' word alone needs user approval in its workflow.
 - **The agent sandbox** gets a factory run with red-team tasks before release.
-- **Accepted risk:** a trusted test command runs the repository's own code, as an agent running the tests does today.
+- **Accepted risks:**
+  - A trusted test command runs the repository's own code, as an agent running the tests does today.
+  - A member with an unrestricted shell could trust a definition or approve a task as the user (§8).
 
 ## 10. Scope and order
 
-**The first version:** a team, factory workflows, one task at a time in one worktree, build-verify loops, several
-reviewers side by side, Claude Code and Codex, and a report by member, model and task type.
+**The first version** is all seven steps below: a team, factory workflows, one task at a time in one worktree,
+build-verify loops, several reviewers side by side, the broker, Claude Code and Codex, and a report by member, model,
+task type and cost.
 
 **Left for later:** several tasks at once, which needs a branch per task (ATM-1149); members on other machines; teams
 shared between projects; the terminal in the app (ATM-1154).
@@ -266,18 +338,20 @@ shared between projects; the terminal in the app (ATM-1154).
 4. **The factory workflow and the run,** with build-verify loops, each step's member named by the workflow.
 5. **The executor's skill,** which takes a whole sprint through, one task after another.
 6. **Metrics,** recorded from step 3 on and reported here.
-7. **The broker.** Last, as it needs the metrics to choose well. Until then the ranking uses capabilities and cost.
+7. **The broker.** Last, as it needs the metrics to choose well. Until then the workflow names each step's member.
 
 ## 11. Questions for Hakan
 
-1. **May atm start agents?** *Recommended: yes, only the harnesses it knows, and only trusted definitions.* The other
+1. **May atm start agents, from a supervisor process per run?** *Recommended: yes, only the harnesses it knows, and
+   only trusted definitions, with the accepted risk in §9.* The other
    way is for the executor to start members from its own shell. That keeps I24 as it is, but it depends on each
    harness's permissions and sandbox, and members may end with the executor's session.
 2. **May atm run a workflow's test commands?** *Recommended: yes, under the same trust.* Otherwise a member runs them,
    and a pass is an agent's word and costs tokens.
 3. **Is the broker an agent every time?** *Recommended: no, only when the ranking leaves a real choice.*
-4. **Is the executor your interactive session?** *Recommended: yes, for the first version.* An executor running in the
-   background could come later, as the run doesn't depend on who drives it.
+4. **Is the executor your interactive session?** *Recommended: yes, for the first version,* knowing that how you reach
+   a member's own session depends on the spike (§5). An executor running in the background could come later, as the run
+   doesn't depend on who drives it.
 5. **Are teams per project only at first?** *Recommended: yes, with copying between projects.*
 6. **One task at a time at first?** *Recommended: yes.* Several at once wait for a branch per task.
 7. **Does the approval rule replace the agent reviewers design's `person` setting?** *Recommended: yes, so there is one
