@@ -154,10 +154,10 @@ rule name either in the same way: "the API bar raiser and Hakan".
 - **A person may be on another machine.** They see the step after `atm sync`, and their review or report reaches the
   run the same way.
 - **A build's commits come by git instead.** The person builds in the run's own worktree, or pushes to its branch and
-  names the commit. No agent builds in the run meanwhile, so the branch moves on one side only. The executor pulls, and
-  the run goes on once that commit is there. If the branches have diverged all the same, it stops and tells the user.
+  names the commit. No agent builds in the run meanwhile, so the branch moves on one side only. The run goes on once that commit is there. If the branches have diverged all the same, it stops and tells the user.
 - **Waiting for a person doesn't count** toward the loop's time limit (§6.3), or a weekend would stop the run. The
-  executor waits with them, which costs no tokens, and goes on by itself when the answer comes.
+  executor waits with them, which costs no tokens. While it does, it syncs the project's data regularly, and fetches the
+  run's branch when a build is awaited, so it goes on by itself when the answer comes.
 - **The rule that no one verifies what they built** holds for a person's review too. A person may still give the user
   approval of their own work.
 
@@ -170,6 +170,8 @@ read per task late in a long loop. This design aims for both.
 - **One agent to talk to.** The user starts an interactive session, as they do for `/atm-loop-tasks` today, with a skill
   in any harness. It starts runs, listens to them, tells the user what needs them, and passes on answers. It stays
   small, as members read the code and it reads results.
+- **It never passes on an approval or a trust.** Told "yes, approved", it says where the user gives it: on atm's page or
+  in the app. No agent gives the user's approval (§9), and its skill says so.
 - **It drives nothing.** If it ends or forgets something, the run goes on and a new session can listen to it. The user
   can also do without one, with atm's commands and the dashboard.
 - **Speaking to a member.** The user comments on the task or on the review, or tells their session. A member gets it at
