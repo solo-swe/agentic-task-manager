@@ -488,7 +488,8 @@ fn merge_older_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
 /// Two copies of one review merged from their common ancestor `base`, by the review folders' own merge
 /// ([`merge_review`], [`merge_comments`]; ADR-022 §4, one merge rule): each field as the side that changed it has it,
 /// each side's comments kept, an ID both gave renumbered. Without a base, the later copy's header and resolutions win,
-/// `theirs` when both were updated at the same time, and both copies' comments are kept. The rounds are `ours`'s, then `theirs`'s past them.
+/// `theirs` when both were updated at the same time, and both copies' comments are kept. The rounds are `ours`'s,
+/// then `theirs`'s past them.
 ///
 /// # Errors
 /// A copy that can't be written as a review folder's text, or the merged text that can't be read back.
