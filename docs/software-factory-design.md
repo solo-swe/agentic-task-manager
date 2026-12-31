@@ -128,7 +128,8 @@ binary per run, started by the executor's command and ending with the run, as `a
 
 The supervisor does what atm's rules decide (§4). It stops and waits where a choice is the executor's, the broker's or
 the user's. If it dies, or the machine restarts, the run is still recorded, and the executor's next command starts a
-new one from the last finished step.
+new one. That one first looks for the run's members still working, and follows or stops each, so two never write in
+one worktree. Only then does it go on from the last finished step.
 
 In the layers, the run's rules are atm-lib's, and starting a process stays in atm-fs, where atm's one process start
 is. `HarnessAdapter` only makes command lines and reads output, so it needs no access to the system.
@@ -217,7 +218,9 @@ A run adds no statuses. The task keeps the ones it has, so the board, the sprint
 - The supervisor keeps the task's heartbeat, not the member, whose session is idle while tests or reviewers run.
 - An answer to a blocked task returns it to its run, and changes asked for in a review go to the run.
 - Taking the task by hand is still allowed, as with any claim. It pauses the run and says so.
-- A run whose supervisor and executor are both gone is shown as having no one on it, and any executor may take it up.
+- A run whose supervisor and executor are both gone is shown as having no one on it, and any executor on the run's
+  machine may take it up. If that machine is lost, the run is shown with the way out: take the task by hand, which
+  frees it from the run.
 
 The member building is the task's `worker`. The run names its executor.
 
@@ -334,8 +337,10 @@ shared between projects; the terminal in the app (ATM-1154).
 
 1. **The spike** of §7, then the ADR changing I24. Everything else rests on these.
 2. **Reviews with several verdicts and an approval rule.** Useful without a factory.
-3. **The team,** its trust, and starting one member by hand on one task.
-4. **The factory workflow and the run,** with build-verify loops, each step's member named by the workflow.
+3. **The team,** its trust, and a run of one step: the user names a member for a task, and the supervisor starts it,
+   follows it and records it.
+4. **The factory workflow,** which gives the run its steps and build-verify loops, each step's member named by the
+   workflow.
 5. **The executor's skill,** which takes a whole sprint through, one task after another.
 6. **Metrics,** recorded from step 3 on and reported here.
 7. **The broker.** Last, as it needs the metrics to choose well. Until then the workflow names each step's member.
