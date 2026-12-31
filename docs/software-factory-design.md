@@ -30,35 +30,36 @@ it out again each time a step ends. §4.3 shows the loop, with an example.
 ## 2. The parts
 
 ```mermaid
-flowchart TB
+flowchart LR
   subgraph peopleSide[People]
-    direction LR
     user(["🧍<br/>User"])
-    people(["🧍🧍<br/>People on the team"])
+    people(["🧍🧍<br/>Teammates"])
   end
-  subgraph harness["Harness: Claude Code, Codex, … (runs everything)"]
-    direction LR
-    session[The user's session<br/>the executor]
-    agents[Agent members<br/>its subagents]
+  subgraph harness[Harness]
+    session[User's session]
+    agents[Agent members]
     commands[Test commands]
-    session -- "starts, with a brief" --> agents
-    agents -- "work and results" --> session
+    session <-- "brief, results" --> agents
     session -- runs --> commands
   end
-  subgraph atm["atm (runs nothing: plans, suggests, records, refuses)"]
-    direction LR
-    workflow[Factory workflow] --> steps[(The tasks' steps)]
-    steps -- "ready steps" --> broker[Broker]
+  subgraph atm[atm]
+    steps[(Tasks' steps)]
+    broker[Broker]
+    workflow[Workflow] --> steps
+    steps --> broker
     team[Team] --> broker
-    steps --> metrics[Metrics] --> broker
-    steps --> budget[Token budget] --> broker
+    metrics[Metrics] --> broker
+    budget[Token budget] --> broker
   end
-  user -- talks to --> session
-  user -- "approves, accepts definitions, sets limits" --> atm
-  people -- "work, reviews, approvals" --> steps
-  session -- "records results" --> steps
-  broker -- "steps to start, suggested members" --> session
+  user -- talks --> session
+  user -- "approves, sets limits" --> steps
+  people -- "work, reviews" --> steps
+  session -- results --> steps
+  broker -- "next steps" --> session
 ```
+
+**The harness runs everything:** the user's session, which is the executor, the members as its subagents, and the test
+commands. **atm runs nothing:** it plans, suggests, records and refuses.
 
 What crosses each boundary:
 
@@ -209,8 +210,8 @@ and a member names the one it works with. `atm agents install` writes them for t
 writes the skills. A harness without such limits gets them in words (§7).
 
 **Members themselves aren't made up for each task.** They keep their names and definitions, or there would be nothing
-to accept (§8), to measure, or to improve in the retro. When the team lacks a capability, the session or the Process
-Improver may propose a new member, and the user accepts it.
+to accept (§8), to measure, or to improve in the retro. When the team lacks a capability, a change to it is recommended
+(§3.3).
 
 ### 3.3 What is decided from them
 
@@ -256,6 +257,22 @@ security. The workflow can also ask for the user's approval of the design, befor
 Rust and Svelte, and the UI reviewer UX. When no one member has a step's whole part, refinement proposes to split the
 task. If it isn't split, atm suggests the member with most of it and says what is missing.
 
+**When the team lacks a capability,** the user is told, with a recommendation. atm sees a gap when:
+
+- a task needs a capability that no member has, or none at the level the task calls for;
+- only one member has it, so no one else can review the work;
+- a member's note says something was missing, or steps that need a capability keep failing (§6.8).
+
+| The gap | What is recommended |
+|---|---|
+| Close to what a member already does, at their level | update that member: the capability, and the context that goes with it |
+| A different kind of work, or another level | a new member, with a drafted definition |
+| Needed once | go on with the best partial match, and more in the brief |
+
+Gaps show in refinement, before the work starts, on the sprint's page, and in the retro, each with the tasks it
+affects. The session or the Process Improver drafts the change, and the user accepts it (§8). Work goes on meanwhile
+with the best partial match, and its attempts are marked.
+
 **The level that suits a task:** Simple L1, Standard L2, Complex L3, Highly complex L4. It holds for whoever designs,
 codes or reviews it, so no L1 member reviews a highly complex task. Of the members with the capabilities, atm suggests
 the one whose level is nearest, a higher one before a lower one, and says so when no one reaches the level. A
@@ -265,6 +282,108 @@ a member of a higher level, such as the Problem Solver.
 **User approval starts wide and narrows.** A new team's workflow asks for it on every task. As trust grows, the user
 limits it to complex or high-impact ones. The metrics help: they show how often the user's approval changed anything,
 by complexity and impact. atm never narrows it by itself.
+
+### 3.4 How a workflow is written
+
+A workflow is text in **TOML**, which atm already reads elsewhere. A person can read it, an agent can write it, and atm
+checks it. This one has most of the steps in the table above:
+
+```toml
+name = "Standard"
+applies_to = { types = ["feature", "bugfix", "refactor"] }
+limits = { rounds = 5, hours = 8, tokens = 2_000_000 }
+
+[groups]
+coding = ["Rust", "Svelte", "web"]
+
+[paths]
+"docs/security-architecture.md" = ["security"]
+"dashboard/src/**" = ["UX"]
+
+[steps.design]
+kind = "design"
+when = [{ complexity = "Complex+" }, { impact = "Layer+" }]
+needs = ["architecture"]
+
+[steps.design-review]
+kind = "review"
+verifies = "design"
+needs = ["design review"]
+
+[steps.build]
+kind = "build"
+after = ["design-review"]
+needs = ["coding"]
+
+[steps.unit-tests]
+kind = "test"
+verifies = "build"
+command = "cargo make unit"
+
+[steps.e2e-tests]
+kind = "test"
+verifies = "build"
+after = ["unit-tests"]
+when = [{ capabilities = ["e2e testing"] }]
+command = "cargo make e2e"
+heavy = true
+uses = ["test port"]
+
+[steps.code-review]
+kind = "review"
+verifies = "build"
+after = ["unit-tests"]
+needs = ["coding"]
+approvals = 1
+
+[steps.security-audit]
+kind = "review"
+verifies = "build"
+after = ["unit-tests"]
+when = [{ capabilities = ["security"] }]
+needs = ["security"]
+
+[steps.user-approval]
+kind = "user approval"
+after = ["e2e-tests", "code-review", "security-audit"]
+
+[steps.merge]
+kind = "merge"
+after = ["user-approval"]
+run_again = ["unit-tests"]
+```
+
+**What it means:**
+
+| Key | Meaning |
+|---|---|
+| `applies_to` | the tasks that use this workflow, by type, label or component. One workflow is the project's default |
+| `limits` | when a task stops for the user (§6.2) |
+| `groups` | names for several capabilities, so a step can ask for "the task's coding capabilities" |
+| `paths` | files that add a capability to a task's profile when it changes them (§3.1) |
+| `kind` | one of the kinds in §3, which says what shows the step passed |
+| `after` | the steps that must have passed first. Steps that don't wait for each other can run side by side |
+| `verifies` | the step whose work this one checks. It comes after that step, and sends the work back to it on a failure |
+| `when` | the step applies if **any** entry in the list holds, and an entry holds if **all** its parts do. `Complex+` is Complex or above. Without `when`, it always applies |
+| `needs` | what the member must be able to do. From a group, only those of its capabilities the task's profile has |
+| `approvals`, `required` | the approval rule: how many, and which members, people or capabilities must be among them |
+| `command` | what the session runs. atm only passes it on |
+| `heavy`, `uses` | what the step takes of the machine, and the things there is one of (§6.6) |
+| `run_again` | the steps to run again on the merged result, if the shared branch moved |
+
+- **A step that doesn't apply is left out,** and what came after it waits for what it waited for instead. Without a
+  design, the build is ready at once. A verification is left out with the step it verifies.
+- **The order in the text means nothing.** `after` and `verifies` make a graph, and §4.3 says which of its steps are next.
+- **There are no expressions, variables or scripts.** The conditions above cover the cases in §3.3, anyone can read
+  them, and atm can check them all before a task starts. If a project needs more, CEL, which sidedb uses, is the
+  candidate.
+
+**atm refuses a workflow** with an unknown key, a step that doesn't exist, a circle, a build no verification follows,
+or an approval rule its team can't meet, and says which line. It also shows which steps a given task would get.
+
+**Where it is kept:** in the project's store, not as a file in the repository (§8). atm prints it as TOML and takes it
+back the same way, and the app draws it as a graph. Usually the user describes what they want, an agent writes the TOML,
+and the user accepts it after seeing the graph. ATM-1471 has the full format.
 
 ## 4. atm plans, the session does
 
@@ -765,7 +884,7 @@ can change them, and they say what agents are told and which test commands a ses
 - **Accepted risks:**
   - An agent can report a result it didn't get (§6.3).
   - The session names who did a step, and atm can't check that it started that member. So one session could build and
-    pass its own review.
+    pass its own review. The same holds for the tool profile it says it started a member with, which the attempt records.
   - An agent with an unrestricted shell could act as the user on atm's page, as it could today.
   - A person's synced review, and a synced approval where a workflow allows one, is as good as the right to push.
 
@@ -830,6 +949,7 @@ projects.
 12. **Is user approval asked on every task at first, and narrowed by the user later?** *Recommended: yes (§3.3).*
 13. **Are members kept in atm, and their subagents made when a step starts?** *Recommended: yes, with a few installed
     tool profiles (§3.2).*
+14. **Is a workflow written in TOML, with simple conditions and no expression language?** *Recommended: yes (§3.4).*
 
 ## Sources
 
