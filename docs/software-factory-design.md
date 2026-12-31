@@ -175,6 +175,7 @@ a **factory workflow**.
 | `Capability` | something a member can do that a task or a step can need |
 | `TaskProfile` | a task's complexity, impact, size and needed capabilities (§3.1) |
 | `ModelLevel`, `ModelMap` | how strong a model a member needs, and each harness's models for each level (§3.2) |
+| `HarnessDefinition` | what atm knows of a harness: its features, its model map and its tool sets (§3.2, §7) |
 | `ToolSet` | what a member's subagent may use, as the harness enforces it (§3.2) |
 | `CapabilityGap` | something the team can't do or review, the tasks it affects, and what is recommended (§3.3) |
 | `FactoryWorkflow`, `WorkflowStep` | the workflow, and one step as it defines it |
@@ -238,7 +239,8 @@ A team works best with at least two members for each kind of coding, one to writ
 at a low level. Otherwise small tasks go to the most expensive models. An agent member can't have the name of a person
 on the project, so that an approval by that name is always the person's.
 
-Each harness has a **model map**, from a level to its models, the preferred one first:
+atm keeps a **harness definition** for each harness: which of §7's features it has, how it writes the tool sets below,
+and its **model map**, from a level to its models, the preferred one first:
 
 | Level | Claude Code | Codex, OpenCode |
 |---|---|---|
@@ -251,8 +253,8 @@ Each harness has a **model map**, from a level to its models, the preferred one 
 - **The next model in the list is used** when the first isn't available to the user, or when the plan advises against
   it, such as close to a token limit. The attempt records the model that did the work, so the metrics compare models and
   not only levels.
-- **The same team works in any harness.** Only the map differs. atm brings a map for each harness it knows, the user
-  can change it, and new models need a new map and no change to the team.
+- **The same team works in any harness.** Only the harness definition differs. atm brings one for each harness it knows.
+  The user can change it or add one for another harness, and new models need a new map and no change to the team.
 
 **The member is kept in atm, and its subagent is made when it is first needed in a loop.** No subagent file is written
 for a member or committed to the repository:
@@ -593,9 +595,9 @@ use of atm-common, and atm-cli's of atm-api, whose server it starts.
 
 | Crate | What the factory adds | Why there |
 |---|---|---|
-| **atm-common** | the records: `TaskProfile`, `Team`, `TeamMember`, `FactoryWorkflow`, `TaskStep`, `StepAttempt`, `ModelMap`, `TokenUsage` and the rest of §3's names | every record's type is there, and the dashboard's TypeScript is made from them |
+| **atm-common** | the records: `TaskProfile`, `Team`, `TeamMember`, `FactoryWorkflow`, `TaskStep`, `StepAttempt`, `HarnessDefinition`, `TokenUsage` and the rest of §3's names | every record's type is there, and the dashboard's TypeScript is made from them |
 | **atm-factory** (new) | reading and checking a workflow; which steps a task gets; the loop (§4.3); the broker's ranking; capability gaps; the token budget and its estimates | rules only, tested without a store, git or a clock |
-| **atm-db** | a `Dao` for each new record in the project's store; stores for what stays on the machine: limits, the steps running, allowances, accepted definitions, model maps | data access is its job. A store that can't keep the records says so, and the factory isn't offered there |
+| **atm-db** | a `Dao` for each new record in the project's store; stores for what stays on the machine: limits, the steps running, allowances, accepted definitions, harness definitions | data access is its job. A store that can't keep the records says so, and the factory isn't offered there |
 | **atm-review** | several verdicts on a review, and the approval rule over them | useful without a factory, and a review's rules are already there |
 | **atm-vcs** | nothing new at first. A task's changed files, its branch and its merge are there (ATM-1132) | |
 | **atm-lib** | a `factory` module: reads the records, asks git and the reviews for the facts, calls atm-factory, writes the result. Its `agents` module installs the tool sets and the hook | it is the one place where stores, git and rules meet |
@@ -661,6 +663,45 @@ rule can name either: "Ava and Hakan".
   the workflow allows it from elsewhere: a synced approval is a record anyone who can push could write.
 - **The broker suggests agents.** A person gets a step when the workflow or the user names them, or when no agent has
   the capability. The metrics give people no score.
+
+### 5.3 Adding a member to a review
+
+The user can add a member of the team to any code review, on atm's page, in the app or with a command. The review needs
+no workflow and no task profile. The member then takes part in it as a person would:
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant A as atm
+  participant S as User's session
+  participant R as Ava, Architect
+  U->>A: add Ava to CR-7, on its page
+  A-->>S: CR-7 asks for Ava, with brief and model
+  S->>R: start as a subagent
+  R->>A: comments on lines, and a verdict
+  Note over U,A: the user sees them in the review
+  U->>A: replies to one of the comments
+  A-->>S: CR-7 has a reply for Ava
+  S->>R: resume, with the reply
+  R->>A: answers in the same thread
+```
+
+- **The executor handles it.** The session listens for reviews that ask for a member, in the background, as it listens
+  for comments on its own work today. It starts the member with atm's brief, on the model of the member's level.
+- **The member follows up.** A reply in a thread it started, a question to it, or a new round of the change brings it
+  back. Its subagent is kept until the review is decided, or a new one gets the review so far in its brief (§6.2).
+- **It reads the whole change again before its verdict** when the review had several rounds. Reading only what changed
+  since the last round misses parts that no longer fit together.
+- **What it writes carries its name,** such as "Ava (agent)", and not the session's. So the session that wrote the
+  change can also start its reviewer, and atm still tells the two apart. A member can't review its own work.
+- **The review shows where each member stands:** waiting for a session, reviewing, or done with a verdict.
+- **A session has to be running,** as atm starts nothing. Without one, the review says that Ava waits for a session, and
+  the next one that listens takes it. When several listen, one of them takes it.
+- **The decision stays the user's,** as today. A member's verdict is advice, unless the review has an approval rule that
+  counts it.
+
+A workflow's review steps use the same parts. There atm adds the members (§3.3), and the approval rule says when the
+review has passed.
 
 ## 6. How a task goes through
 
@@ -777,7 +818,8 @@ session takes it over with its steps as they are. `atm loop next` gives such a t
   may hold secrets.
 - **Code reviews** hold the review steps. Several reviewers need a verdict each, and an approval rule over them. The
   approved [agent reviewers design](agent-reviewers-design.md), not built yet, lets an agent's verdict count. The
-  approval rule should replace its `person` setting.
+  approval rule replaces its `person` setting, so there is one way to say who must approve. Adding a member to a review
+  allows it to comment and give a verdict there, whatever the project's `agent_review` setting is.
 - **An agent's name.** A subagent may share its parent's session, and atm would take a reviewer for the builder. The
   agent reviewers design left this open. Here atm gives each attempt a name of its own when the step starts.
 - **The review mode** (`blocker`, `async`, `batch`, `none`) stays for tasks without a factory workflow.
@@ -1006,8 +1048,9 @@ through with no subagents at all.
 
 ## 8. Where definitions live, and trust
 
-Teams and workflows are kept **in the project's store,** so they reach every clone with `atm sync`. Anyone who can push
-can change them, and they say what agents are told and which test commands a session is given. So:
+Teams and workflows are kept **in the project's store,** so they reach every clone with `atm sync`. Each project has
+its own, and they can be copied from one to another. Anyone who can push can change them, and they say what agents are
+told and which test commands a session is given. So:
 
 - **A definition is used only once a person accepted it on this machine,** in the app or on atm's page, which shows what
   changed since. Until then atm suggests no member and gives no step from it.
@@ -1042,7 +1085,8 @@ can change them, and they say what agents are told and which test commands a ses
 
 **The first version:**
 
-- a team of agents and people, with model maps and capability gaps;
+- a team of agents and people, with harness definitions and capability gaps;
+- members the user adds to any review, who comment and follow up;
 - task profiles with parameters, factory workflows, and a build-verify loop for each build step;
 - several reviewers and approval rules;
 - the loop and the broker's suggestions, with steps of several tasks at once within the user's limits;
@@ -1057,8 +1101,8 @@ Each phase ends with something that works and can be used, and the next starts o
 | Phase | What it brings | What it builds on | Done when |
 |---|---|---|---|
 | **0. Prove it** | the spike of §7 on Claude Code and Codex, thrown away after | | each unproven row of §7 has an answer, and the design is changed where the answer is no |
-| **1. Reviews and the team** | several verdicts and an approval rule on a review (WF-11, WF-12); the team with levels, model maps and tool sets; accepting a definition; the `atm-factory` crate, with its ADR | the agent reviewers design | a review needs two approvals, one of them a named member's; a member of the team, started by hand with atm's brief, does a review |
-| **2. One task, start to done** | the workflow and its grammar (WF-1 to WF-10, WF-13 to WF-19); profiles and parameters, settled by the user on the task; build-verify loops; the loop of §4.3 for one task; suggestions by capability and level; the skill; a task's steps on the board | phase 1, the workflow's design | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents |
+| **1. Members in reviews** | the team, with levels and capabilities; harness definitions, with model maps and tool sets; accepting a definition; adding a member to a review (§5.3); the executor's first part, which listens for reviews, starts the member and brings it back to follow up; a name for each attempt; several verdicts and an approval rule on a review (WF-11, WF-12); the `atm-factory` crate, with its ADR | the agent reviewers design, the team's and the executor's designs | the user adds Ava to a review on atm's page, sees Ava's comments, replies to one and gets an answer, in Claude Code and in Codex; a review needs two approvals, one of them a named member's |
+| **2. One task, start to done** | the workflow and its grammar (WF-1 to WF-10, WF-13 to WF-19); profiles and parameters, settled by the user on the task; build-verify loops; the loop of §4.3 for one task; suggestions by capability and level; the rest of the executor's skill; a task's steps on the board | phase 1, the workflow's design | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents |
 | **3. A sprint** | refinement, which settles profiles and workflows with the team; which priorities go first (WF-20); the hook; capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2, the metrics' and the sprint workflow's designs | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |
 | **4. Several tasks at once** | a branch and a worktree for each task (ATM-1149); the merge step, and what runs again after it (WF-6); limits set by the user; the record of steps running | phase 3 | one task is built while another is verified, with no limit exceeded when two steps end together |
 | **5. Better plans** | atm works out how much to run at once; early starts; ranking members by their results | phase 4 and its numbers, a design of its own | the same sprint's work takes less time for the same tokens, by the metrics |
@@ -1092,10 +1136,6 @@ projects.
 2. **Is the first version phases 0 to 4 (§10.1), with steps of several tasks at once as its last?** *Recommended: yes.*
    Most of the time saved comes from building one task while another is verified, and that needs no weighing of
    resources or tokens.
-3. **Does the broker suggest agents only, and people when named or when no agent can (§5.2)?** *Recommended: yes.*
-4. **Does the approval rule replace the agent reviewers design's `person` setting (§6.5)?** *Recommended: yes, so there
-   is one way to say who must approve.*
-5. **Are teams per project only at first (§8)?** *Recommended: yes, with copying between projects.*
 
 ## Sources
 
