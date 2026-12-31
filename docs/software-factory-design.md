@@ -130,14 +130,14 @@ A member has a name, a role, capabilities, context, tools and a **model level**,
 | Lena | Senior Web Developer | L2 | web, Svelte, unit testing, e2e testing |
 | Omar | Rust Developer | L2 | Rust, CI, unit testing |
 | Annya | UX Specialist | L2 | UX, manual testing |
-| Ebru | Architect | L3 | architecture, Rust |
-| Mehmet | Philosopher: questions the reasoning and what is taken for granted | L3 | design review |
-| Deniz | Problem Solver: takes what others got stuck on | L4 | Rust, Svelte, architecture |
+| Ava | Architect | L3 | architecture, Rust |
+| Oz | Philosopher: questions the reasoning and what is taken for granted | L3 | design review |
+| Julia | Problem Solver: takes what others got stuck on | L4 | Rust, Svelte, architecture |
 | Sean | Security Auditor | S1 | security |
 | Tim | Process Improver | L3 | retros, workflows |
 
-A team needs at least two members for each kind of coding, one to write and one to review, with one of them at a low
-level. Otherwise small tasks go to the most expensive models. An agent member can't have the name of a person on the
+A team works best with at least two members for each kind of coding, one to write and one to review, with one of them at
+a low level. Otherwise small tasks go to the most expensive models. An agent member can't have the name of a person on the
 project, so that an approval by that name is always the person's.
 
 Each harness has a **model map**, from a level to its models, the preferred one first:
@@ -661,7 +661,8 @@ projects.
 
 ## 11. Open questions
 
-1. **Does atm run nothing, and the user's session start the members?** *Recommended: yes.* The price is in §4.2's table: an agent drives, test results are reported, and that a reviewer isn't the builder is the session's
+1. **Does atm run nothing, and the user's session start the members?** *Recommended: yes.* The price is in
+   §4.2's table: an agent drives, test results are reported, and that a reviewer isn't the builder is the session's
    word. A program can replace the driver later.
 2. **Are steps their own thing, inside a task?** *Recommended: yes.* Making each one a task would fill the board and the
    sprint with work the user didn't ask for.
