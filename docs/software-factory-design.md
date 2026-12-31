@@ -293,7 +293,7 @@ defined in `docs/factory-workflow-design.md` (task ATM-1471).
 | | A workflow can say |
 |---|---|
 | WF-1 | which steps there are, each of a kind in §3, with a name of its own. Two steps may be of the same kind |
-| WF-2 | what each step needs: the member's capabilities, whether a specialist does it at their own level, a command to run, a VM or another thing there is one of |
+| WF-2 | what each step needs: the member's capabilities, whether a specialist does it at their own level, a command to run, a VM or another thing there is one of, and whether it is heavy or needs the machine to itself |
 
 **Order**
 
@@ -301,15 +301,15 @@ defined in `docs/factory-workflow-design.md` (task ATM-1471).
 |---|---|
 | WF-3 | **what comes after what:** a step waits for one or several others |
 | WF-4 | **what may run side by side:** steps that don't wait for each other, and where they come together again |
-| WF-5 | what each verification verifies, and so where the work goes back to when it fails |
-| WF-6 | **loops:** what runs again after a fix and what still stands, and the limits of rounds, time and tokens at which it stops for the user |
+| WF-5 | what each verification verifies, and so where the work goes back to when it fails. A build or a review can also send it further back, to the design |
+| WF-6 | **loops:** what runs again after a fix, or on the merged result when the shared branch moved, what still stands, and the limits of rounds, time and tokens at which it stops for the user |
 
 **Conditions**
 
 | | A workflow can say |
 |---|---|
 | WF-7 | **what always applies, and what only under a condition:** on the task's complexity, impact, size, capabilities, type, label or component, or on the files changed. Conditions combine with *and* and *or* |
-| WF-8 | **what is optional:** a step the workflow doesn't require, which the team or the user may add to a task |
+| WF-8 | **what is optional:** a step the workflow doesn't require, which the team or the user may add to a task. Only a person may leave out one it does require |
 | WF-9 | what follows when a step is left out: the steps after it wait for what it waited for, and its verifications are left out with it |
 | WF-10 | steps that a result brings in, such as a security audit when the change touches certain files |
 
@@ -344,6 +344,8 @@ defined in `docs/factory-workflow-design.md` (task ATM-1471).
 5. **A question to answer:** prototype → prototype review → user approval, with nothing merged.
 6. **A failure on the way:** build → unit tests → ( e2e tests | code review ), where the review asks for changes → build
    again → unit tests and e2e tests again → the review again only if the fix touched what it looked at.
+7. **A design found wrong:** design → design review → build → unit tests → code review, which finds the design wrong →
+   design again → design review → build → unit tests → code review → merge.
 
 ## 4. atm plans, the session does
 
@@ -473,6 +475,65 @@ person or the session may still take any other ready step.
 
 Right after the first version, weighing the machine and the tokens (§10) replaces the sorting and the fixed limits. The
 loop stays the same. ATM-1473 has the detail.
+
+### 4.4 Where it lives in atm
+
+**One new crate, `atm-factory`, holds the factory's rules.** It is pure: it takes records and facts, and returns what to
+do. It reads no file, runs no git and knows no store. The rest goes into the [layers](layered-architecture.md) atm has.
+
+```mermaid
+flowchart TB
+  dashboard[Dashboard] -- HTTP --> api[atm-api]
+  api --> lib
+  cli[atm-cli] --> lib
+  app[The app] --> lib
+  lib[atm-lib<br/>new: factory module] --> factory[atm-factory<br/>new crate]
+  lib --> review[atm-review<br/>new: verdicts, approval rule]
+  lib --> db[atm-db<br/>new: factory records]
+  lib --> vcs[atm-vcs]
+  factory --> common[atm-common<br/>new: factory record types]
+  review --> common
+  review --> vcs
+  db --> common
+  vcs --> common
+```
+
+The arrows are "depends on". Left out are atm-fs, atm-docs and atm-protocol, which don't change, and the front ends' own
+use of atm-common.
+
+| Crate | What the factory adds | Why there |
+|---|---|---|
+| **atm-common** | the records: `TaskProfile`, `Team`, `TeamMember`, `FactoryWorkflow`, `TaskStep`, `StepAttempt`, `ModelMap`, `TokenUsage` and the rest of §3's names | every record's type is there, and the dashboard's TypeScript is made from them |
+| **atm-factory** (new) | reading and checking a workflow; which steps a task gets; the loop (§4.3); the broker's ranking; capability gaps; the token budget and its estimates | rules only, tested without a store, git or a clock |
+| **atm-db** | a `Dao` for each new record in the project's store; stores for what stays on the machine: limits, allowances, accepted definitions, model maps | data access is its job. A store that can't keep the records says so, and the factory isn't offered there |
+| **atm-review** | several verdicts on a review, and the approval rule over them | useful without a factory, and a review's rules are already there |
+| **atm-vcs** | nothing new at first. A task's changed files, its branch and its merge are there (ATM-1132) | |
+| **atm-lib** | a `factory` module: reads the records, asks git and the reviews for the facts, calls atm-factory, writes the result. Its `agents` module installs the tool profiles and the hook | it is the one place where stores, git and rules meet |
+| **atm-cli, atm-api, the app** | `atm factory …` commands; routes for the board, for accepting a definition and for limits | they map calls to atm-lib and hold no rule |
+| **Dashboard** | a task's steps, the team, the workflow as a graph, the budget, the sprint's page | |
+| **`skills/`, `docs/agent/`** | the executor's skill, and its reference | any harness reads them |
+
+**Dependencies:**
+
+- **atm-factory depends on atm-common only,** and on a parser for the format ATM-1471 chooses.
+- **Only atm-lib depends on atm-factory.** The front ends reach it through atm-lib, as they do everything else.
+- **atm-factory and atm-review don't know each other.** atm-lib asks atm-review whether a review passed, and gives
+  atm-factory the answer.
+
+**Why a crate and not a module of atm-lib:** the compiler then keeps the rules free of stores, git and the clock, as
+the layers' own rule is kept. atm-review is the precedent, a domain with a crate of its own. It differs in one way:
+atm-review has its own store, while the factory's records are kept with the tasks and sprints they belong to.
+
+**What one call does,** when the session records a result with a factory command:
+
+1. atm-cli reads the arguments and calls atm-lib;
+2. atm-lib reads the sprint's tasks, steps, team and workflow through atm-db, the changed files from atm-vcs, and the
+   verdicts from atm-review;
+3. atm-factory takes these and the time, and returns the updated steps and what to start next, with members and briefs;
+4. atm-lib writes the steps through atm-db;
+5. atm-cli prints the answer, for the session to act on.
+
+An ADR records the new crate when it is built.
 
 ## 5. People
 
@@ -910,6 +971,8 @@ projects.
 12. **Is user approval asked on every task at first, and narrowed by the user later?** *Recommended: yes (§3.3).*
 13. **Are members kept in atm, and their subagents made when a step starts?** *Recommended: yes, with a few installed
     tool profiles (§3.2).*
+14. **Are the factory's rules a new crate, `atm-factory`, that only atm-lib uses?** *Recommended: yes (§4.4).*
+
 ## Sources
 
 - Claude Code: [subagents](https://code.claude.com/docs/en/sub-agents), [hooks](https://code.claude.com/docs/en/hooks),
