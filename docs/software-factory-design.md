@@ -8,15 +8,15 @@ ATM-1468, 2026-12-31. Draft. The detailed designs follow it, each with a task of
 - [the metrics and the token budget](factory-metrics-design.md) (ATM-1472)
 - [the executor](factory-executor-design.md) (ATM-1473)
 
-Two more are proposed: the sprint's workflow (§6.8) and how much to run at once (§10).
+Two more are proposed: the sprint's workflow (§6.8) and how much to run at once (§10.2).
 
 ## 1. In short
 
-The user defines a **team** of agents and people, and a **factory workflow**. For each task, atm makes the workflow into
-**steps**: prototype, design, build, review, test, approval, merge. It says which steps are ready and suggests a team
-member for each. The user's own agent session starts those members as its subagents and records what came of each step.
-atm updates the steps, and sends work back until every verification passes. **Metrics** record how the agents did, and
-improve the suggestions.
+The user defines a **team** of agents and people, and a **factory workflow**. For each task, atm makes the workflow
+into **steps**: build steps such as a design, code or tests, each in a loop with verifications of its own. It says
+which steps are ready and suggests a team member for each. The user's own agent session starts those members as its
+subagents and records what came of each step. atm updates the steps, and sends work back until every verification
+passes. **Metrics** record how the agents did, and improve the suggestions.
 
 What to do next works like a priority queue of ready steps, from all the sprint's tasks. atm doesn't store it: it works
 it out again each time a step ends. §4.3 shows the loop, with an example.
@@ -32,8 +32,9 @@ it out again each time a step ends. §4.3 shows the loop, with an example.
    the limits itself.
 6. **What a task is like decides who works on it** (§3.1 to §3.3): its complexity, impact, size and the capabilities it
    needs. They also decide who reviews it, and whether a person has to approve it.
-7. **Members are defined once, in atm** (§3.2), with a model level that each harness maps to its models. Their subagents
-   are made when a step starts. When the team lacks a capability, the user is told what to change (§3.3).
+7. **Members are defined once, in atm** (§3.2), with a model level that each harness maps to its models. Their
+   subagents are made for a build-verify loop and stay until it is done. When the team lacks a capability, the user is
+   told what to change (§3.3).
 8. **The sprint has a workflow too** (§6.8): refinement, the work, a demo and a retro.
 9. **Tokens have a budget** (§6.9), which the suggestions and the loop keep to.
 10. **The rules are a new crate,** `atm-factory`, in atm's layers (§4.4).
@@ -95,40 +96,68 @@ today. **A step is a piece of the work on one task:** build it, review it, test 
 writes tasks. atm makes the steps from the workflow, and they show inside their task, never as cards of their own: a
 task for each step would fill the board and the sprint with work the user didn't ask for.
 
+**A workflow is made of build steps, and each has verifications of its own.** A build step makes something, and its
+verifications check it. When one fails, the work goes back to that build step, until all have passed. That is a
+**build-verify loop**, and a task goes through one loop after another:
+
 ```mermaid
 flowchart TB
-  task["Task: export a report as PDF"] --> proto["Step: prototype<br/>(when the task needs one)"]
-  proto --> protoReview[Step: prototype review]
-  protoReview -- approved --> design["Step: design<br/>(when the task needs one)"]
-  protoReview -. "changes asked for" .-> proto
-  design --> designReview[Step: design review]
-  designReview -- approved --> build[Step: build]
-  designReview -. "changes asked for" .-> design
-  build --> unit[Step: unit tests]
-  unit --> e2e[Step: e2e tests]
-  unit --> review[Step: code review]
-  unit --> ui[Step: UI review]
-  e2e --> approval[Step: user approval]
-  review --> approval
-  ui --> approval
-  approval --> merge[Step: merge]
+  task["Task: export a report as PDF"] --> proto
+  subgraph loop1[" "]
+    proto["Build: prototype<br/>(when needed)"] --> protoReview[Prototype review]
+    protoReview -. fails .-> proto
+  end
+  protoReview --> design
+  subgraph loop2[" "]
+    design["Build: design<br/>(when needed)"] --> designReview[Design review]
+    designReview -. fails .-> design
+  end
+  designReview --> code
+  subgraph loop3[" "]
+    code[Build: code and unit tests] --> unit[Unit tests]
+    unit --> review[Code review, UI review]
+    review -. fails .-> code
+  end
+  review --> tests
+  subgraph loop4[" "]
+    tests["Build: e2e tests<br/>(when needed)"] --> testReview[Test review]
+    testReview --> e2e[Run the e2e tests]
+    e2e -. fails .-> tests
+  end
+  e2e --> approval[User approval]
+  approval --> merge[Merge]
 ```
 
-What a step can be. A workflow names its steps as it likes, and each is of one of these kinds:
-
-| Kind | Examples | What shows it passed |
+| Build step | What it makes | Its verifications, for example |
 |---|---|---|
-| **Prototype** | try a library, compare two approaches, a screen to click through | what was learned, and a commit with the prototype |
-| **Design** | the approach, an API, a screen | a commit with the design |
-| **Build** | write the code and its unit tests, write a document | a commit |
-| **Review** | prototype review, design review, code review, UI review, security audit, API review | a verdict and comments, in a code review |
+| **Prototype** (a spike) | an answer to a question, by trying | prototype review |
+| **Design** | the approach, an API, a screen | design review, UX review, the user's approval of the design |
+| **Code** | the code and its unit tests, or a document | unit tests, code review, UI review, security audit |
+| **Tests** | what a verification needs and isn't there yet: e2e tests, UI automation, a manual test plan | test review, a run of the new tests |
+
+The tests step is best done by a member who didn't write the code, so the tests check what the task asks for and not
+what the code does. When a run fails because the code is wrong, the work goes back to the code loop.
+
+A verification is one of four kinds, by what shows that it passed:
+
+| Verification | Examples | What shows it passed |
+|---|---|---|
+| **Review** | design review, code review, UI review, security audit | a verdict and comments, in a code review |
 | **Test** | unit, integration, e2e, UI automation | the command, its result and the commit it ran on |
 | **Manual test** | on a VM, in the browser | a report with screenshots |
-| **User approval** | | a person's decision |
-| **Merge** | the task's branch into the shared one (§6.6) | the merge commit |
+| **User approval** | of a design, or of the finished work | a person's decision |
 
-All but prototype, design, build and merge are **verifications**. A security audit or a UI review needs no kind of its
-own: it is a review by a member who has that capability.
+**Merge** is neither: it brings the task's branch into the shared one (§6.6), and its merge commit shows it is done.
+
+Each colored box in the diagram is one loop.
+
+**All of these are examples.** A project defines its own build steps, verifications, roles, capabilities, levels and
+parameters, new ones that nobody thought of here included. What atm fixes is the model they have to fit:
+
+- a workflow is a graph of build steps, each with verifications of its own, and a merge;
+- a verification passes by one of the four kinds of evidence above;
+- a member has capabilities and, when it is an agent, a level, context and tools;
+- a step needs capabilities, and atm matches the two.
 
 The names the detailed designs use. `atm project workflow` already means how a project pushes, so the new one is always
 a **factory workflow**.
@@ -142,6 +171,8 @@ a **factory workflow**.
 | `ToolSet` | what a member's subagent may use, as the harness enforces it (§3.2) |
 | `CapabilityGap` | something the team can't do or review, the tasks it affects, and what is recommended (§3.3) |
 | `FactoryWorkflow`, `WorkflowStep` | the workflow, and one step as it defines it |
+| `BuildLoop` | a build step with its verifications, repeated until they all pass |
+| `WorkflowParameter` | a choice a workflow leaves to each task, such as whether it needs a design (§3.1) |
 | `TaskStep`, `StepKind` | one step of one task, with its state, and its kind |
 | `StepAttempt` | one member doing one step once: who, the model, the result, time, tokens. A retry is a new attempt |
 | `MemberSuggestion` | the broker's answer: a ranking of members, and why |
@@ -159,16 +190,24 @@ Each task gets a **profile**, proposed by an agent and settled with the user whe
 | **Size** | S, M, L | planning. Anything larger is broken into tasks before it starts |
 | **Capabilities** | a list the project can extend: Rust, Svelte, web, UX, CI, unit testing, e2e testing, Docker and VM, manual testing, security, architecture, … | which members can do it, and which reviews it needs |
 
-**The profile decides which checks a task gets, so not everyone may change it:**
+**A profile also has the workflow's parameters:** the choices a workflow leaves to each task, such as *needs a
+prototype*, *needs a design* or *needs e2e tests*. The workflow names them, and proposes a value from the rest of the
+profile.
+
+**Nobody adds or removes a step.** atm makes every step, from the workflow and the task's profile. An agent, the team or
+the user decides only the values in the profile, and atm works out again which steps the task gets.
+
+**The profile decides which loops and checks a task gets, so not everyone may change it:**
 
 - **An agent may raise a settled profile, and only a person may lower it.** Removing a capability that brings in a
-  review is lowering it. A profile lowered on another clone counts here once a person accepts it (§8).
+  review, or turning a parameter off, is lowering it. A profile lowered on another clone counts here once a person
+  accepts it (§8).
 - **A task whose profile nobody settled** gets every verification the workflow has, user approval included, until a
-  person settles it. A prototype or a design isn't added for this alone. Tasks added in the middle of a sprint start
+  person settles it. It gets no prototype or design loop for this alone. Tasks added in the middle of a sprint start
   this way.
 - **atm raises it from the files changed.** When they show a wider impact than stated, or touch paths the workflow names
-  for a capability (`docs/security-architecture.md` always needs security), atm says so and adds the steps that follow.
-  It never removes one that way.
+  for a capability (`docs/security-architecture.md` always needs security), atm says so and raises the profile, which
+  brings in the steps that follow. It never lowers one that way.
 
 ### 3.2 The team, and models by level
 
@@ -206,16 +245,19 @@ Each harness has a **model map**, from a level to its models, the preferred one 
 - **The same team works in any harness.** Only the map differs. atm brings a map for each harness it knows, the user
   can change it, and new models need a new map and no change to the team.
 
-**The member is kept in atm, and its subagent is made when a step starts.** No subagent file is written for a member or
-committed to the repository. For each step:
+**The member is kept in atm, and its subagent is made when it is first needed in a loop.** No subagent file is written
+for a member or committed to the repository:
 
 1. atm puts the brief together: who the member is, its context, the task and the step (§6.1);
 2. atm names the model from the member's level, the harness's map and the token budget;
-3. the session starts a general subagent of its harness with that brief and that model.
+3. the session starts a general subagent of its harness with that brief and that model;
+4. **the subagent stays until its build-verify loop is done** (§6.2). The builder gets the failures, and a reviewer the
+   fix, in the session where they already know the work. Starting each round anew would pay for that knowledge again
+   every time.
 
-| | A committed file for each member | **Made for each step** (this design) |
+| | A committed file for each member | **Made for each loop** (this design) |
 |---|---|---|
-| What it knows | the same text every time | what this step needs: the parts of its context that fit the task |
+| What it knows | the same text every time | what this loop needs: the parts of its context that fit the task |
 | Model | fixed in the file | chosen each time, so a short budget can change it |
 | Changing a member | edit a file for each harness, and keep them the same | edit it once, in atm |
 | A harness's own tool limits | in the file | through a tool set, below |
@@ -234,41 +276,44 @@ to accept (§8), to measure, or to improve in the retro. When the team lacks a c
 The workflow says when each step applies, by the task's profile. atm works out the steps and suggests the members. A
 workflow could say:
 
-| Step | Applies when | Suggested member |
-|---|---|---|
-| Prototype | Highly complex, or the team has a question only trying can answer | has the capabilities the question needs |
-| Prototype review | there is a prototype | those who review the design, and the user when it is something to look at or try |
-| Design | Complex or above, or impact Layer or above | has architecture |
-| Design review | there is a design | has design review, such as the Philosopher |
-| Code, with its unit tests | always | has the task's coding capabilities, such as Rust and Svelte |
-| e2e tests | the task needs e2e testing | the session, when it is a command |
-| Manual test | the task needs manual testing | has manual testing |
-| UI review | the task needs UX | has UX |
-| Code review | always | has the task's coding capabilities, and didn't write the code |
-| Architecture review | impact Layer or above | has architecture |
-| Security audit | the task needs security | has security |
-| User approval | every task at first, later only Highly complex or impact Architecture (below) | the person the workflow names |
-| Merge | the task has a branch of its own (§6.6) | the session |
+| Loop | Applies when | Step | Suggested member |
+|---|---|---|---|
+| Prototype | *needs a prototype*: proposed when Highly complex | build | has the capabilities the question needs |
+| | | prototype review | has design review, and the user when it is something to look at or try |
+| Design | *needs a design*: proposed for Complex or above, or impact Layer or above | build | has architecture |
+| | | design review | has design review, such as the Philosopher |
+| | the task needs UX | UX review | has UX |
+| Code | always | build, with unit tests | has the task's coding capabilities, such as Rust and Svelte |
+| | | unit tests | the session, as it is a command |
+| | | code review | has the task's coding capabilities, and didn't write the code |
+| | the task needs UX | UI review | has UX |
+| | impact Layer or above | architecture review | has architecture |
+| | the task needs security | security audit | has security |
+| Tests | *needs e2e tests*: proposed when the task needs e2e testing | build | has e2e testing, and didn't write the code |
+| | | test review | has e2e testing or the coding capabilities, and didn't write the tests |
+| | | run of the tests | the session, as it is a command |
+| The task | the task needs manual testing | manual test | has manual testing |
+| | every task at first, later only Highly complex or impact Architecture (below) | user approval | the person the workflow names |
+| | the task has a branch of its own (§6.6) | merge | the session |
 
 So a task without UX gets no UX Specialist, and a small isolated fix gets a coder, tests and one reviewer.
 
-**Whether a task gets a prototype or a design first** is decided for each task, and for each of the two:
+**Whether a task gets a prototype, a design or new tests** is a parameter of its profile (§3.1):
 
-1. the workflow's rule proposes it from the profile, as above;
-2. the team may ask for one that the rule doesn't, in refinement or later. A builder who finds the task less clear than
-   it looked can ask for one too;
-3. the user has the last word, and only a person may leave out one the rule asks for.
+1. the workflow proposes the value from the rest of the profile, as above;
+2. the team may turn it on, in refinement or later. A builder who finds the task less clear than it looked can ask for a
+   design;
+3. the user has the last word, and only a person turns one off.
 
 **A prototype answers a question,** such as "can this library do it?" or "does this screen feel right?". The question
 is written down before it starts, with a limit on time or tokens. Its review asks whether the question is answered, not
 whether the code is good. What was learned goes into the brief of the design and the build. The code is never merged:
 it stays on a branch of its own, and the build starts afresh. A prototype usually comes before the design, which needs
-its answer. The workflow, or whoever asks for it, can put it after the design instead, to try a designed screen.
+its answer. A workflow can put it after the design instead, to try a designed screen.
 
-A design is made as a build is: a member makes it, others review it, and it goes back until the review passes (§6.2).
-The build starts only then, with the design in its brief. The design's reviewers are chosen like any others: the
-Philosopher for its reasoning, the UX Specialist when it has a screen, the Security Auditor when the task needs
-security. The workflow can also ask for the user's approval of the design, before any code is written.
+The design's reviewers are chosen like any others: the Philosopher for its reasoning, the UX Specialist when it has a
+screen, the Security Auditor when the task needs security. The workflow can also ask for the user's approval of the
+design, before any code is written.
 
 **Each step asks for its own part of the task's capabilities.** For a task that needs Rust, Svelte and UX, the coder
 needs Rust and Svelte, and the UI reviewer UX. When no one member has a step's whole part, refinement proposes to
@@ -309,7 +354,7 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 
 | | A workflow can say |
 |---|---|
-| WF-1 | which steps there are, each of a kind in §3, with a name of its own. Two steps may be of the same kind |
+| WF-1 | its build steps and the verifications of each, named as the project likes. None of the names or examples in this document is a fixed list |
 | WF-2 | what each step needs: the member's capabilities, whether a specialist does it at their own level, a command to run, a VM or another thing there is one of, and whether it is heavy or needs the machine to itself |
 
 **Order**
@@ -318,23 +363,23 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 |---|---|
 | WF-3 | **what comes after what:** each step names the steps it depends on, one or several. The steps and their dependencies are a graph without circles (a DAG) |
 | WF-4 | **what may run side by side** needs nothing of its own: it follows from the graph. Steps with no path between them may run at once, and a step that depends on several is where they come together |
-| WF-5 | what each verification verifies, and so where the work goes back to when it fails. A build or a review can also send it further back, to the design. Going back isn't a dependency, which would make a circle: it opens an earlier step again, and the graph stays as it is |
-| WF-6 | **loops:** what runs again after a fix, or on the merged result when the shared branch moved, what still stands, and the limits of rounds, time and tokens at which it stops for the user |
+| WF-5 | **loops:** each build step has its own verifications, and the work goes back to it until they all pass. A verification can also send it further back, such as from the code to the design, or from a test run to the code. Going back isn't a dependency, which would make a circle: it opens an earlier step again, and the graph stays as it is |
+| WF-6 | for each loop: what runs again after a fix, or on the merged result when the shared branch moved, what still stands, and the limits of rounds, time and tokens at which it stops for the user |
 
 **Conditions**
 
 | | A workflow can say |
 |---|---|
 | WF-7 | **what always applies, and what only under a condition:** on the task's complexity, impact, size, capabilities, type, label or component, or on the files changed. Conditions combine with *and* and *or* |
-| WF-8 | **what is optional:** a step the workflow doesn't require, which the team or the user may add to a task. Only a person may leave out one it does require |
-| WF-9 | what follows when a step is left out: the steps after it wait for what it waited for, and its verifications are left out with it |
+| WF-8 | **what is optional:** a loop or a step that depends on a parameter of the task. The workflow names its parameters, how each is proposed, and who may set it. Nobody adds or removes a step in any other way |
+| WF-9 | what follows when a loop or a step is left out: what comes after it waits for what it waited for. A build step takes its verifications with it |
 | WF-10 | steps that a result brings in, such as a security audit when the change touches certain files |
 
 **Reviews and approval**
 
 | | A workflow can say |
 |---|---|
-| WF-11 | who reviews: how many, which members, people or capabilities, and whether related members may be added |
+| WF-11 | who reviews: how many, which members, people or capabilities, and which related members atm adds, from the profile and the files changed |
 | WF-12 | the approval rule: how many approvals, which ones, or both |
 | WF-13 | whether a person approves, who, under which condition and at which points: the prototype, the design or the finished work |
 
@@ -349,20 +394,24 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 | WF-18 | atm can show, before a task starts, which steps it would get and why |
 | WF-19 | A changed workflow says what happens to tasks part way through the old one |
 
-**Flows it has to support.** `→` is "then", `( … | … )` is side by side, and `[ … ]` is only under a condition:
+**Flows it has to support.** `{ build ⇄ verifications }` is a loop, repeated until all its verifications pass. `→` is
+"then", `|` separates what runs side by side, and `[ … ]` is only under a condition:
 
-1. **A small fix:** build → unit tests → code review → merge.
-2. **A feature:** [prototype → prototype review] → [design → design review] → build → unit tests → ( e2e tests | code
-   review | [UI review] | [security audit] ) → user approval → merge.
-3. **A change with high impact:** design → ( design review by two | the user's approval of the design ) → build →
-   unit tests → ( integration tests | code review with two approvals, one of them the Architect's ) → manual test on a
-   VM → user approval → merge.
-4. **A document or a design as the whole task:** design → ( design review | [UX review] ) → user approval → merge.
-5. **A question to answer:** prototype → prototype review → user approval, with nothing merged.
-6. **A failure on the way:** build → unit tests → ( e2e tests | code review ), where the review asks for changes → build
-   again → unit tests and e2e tests again → the review again only if the fix touched what it looked at.
-7. **A design found wrong:** design → design review → build → unit tests → code review, which finds the design wrong →
-   design again → design review → build → unit tests → code review → merge.
+1. **A small fix:** { code ⇄ unit tests → code review } → merge.
+2. **A feature:** [{ prototype ⇄ prototype review }] → [{ design ⇄ design review | [UX review] }] → { code ⇄ unit
+   tests → ( code review | [UI review] | [security audit] ) } → [{ e2e tests ⇄ test review → run them }] → user
+   approval → merge.
+3. **A change with high impact:** { design ⇄ review by two → user approval } → { code ⇄ unit tests → ( integration
+   tests | code review with two approvals, one of them the Architect's ) } → manual test on a VM → user approval →
+   merge.
+4. **A document or a design as the whole task:** { design ⇄ design review | [UX review] } → user approval → merge.
+5. **A question to answer:** { prototype ⇄ prototype review } → user approval, with nothing merged.
+6. **Tests first:** { design ⇄ design review } → { e2e tests ⇄ test review } → { code ⇄ unit tests → ( e2e tests | code
+   review ) } → merge.
+7. **A design found wrong:** the code review in { code ⇄ … } finds the design wrong → { design ⇄ design review } again →
+   { code ⇄ … } again, with what still stands kept (§6.2).
+8. **Something of the project's own:** { translation ⇄ review by a native speaker } → { recording ⇄ sound check } →
+   user approval.
 
 ## 4. atm plans, the session does
 
@@ -371,9 +420,10 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 | Decision | atm | The session |
 |---|---|---|
 | Which workflow a task uses | by its label, component or type, else the default, until it is settled in refinement | |
+| Which steps a task has | always, from the workflow and the task's profile | may raise a value in the profile |
 | Which steps are ready | always | |
 | Who does a step | suggests, from the task's profile, the members' capabilities and levels, metrics and budget | follows, or takes another and says why |
-| Who else reviews | the workflow's required reviewers | may add related members, never remove one |
+| Who reviews | the workflow's required reviewers, and related members from the profile and the files changed | |
 | Starting a member, running a command | never | always, under its harness's permissions |
 | Whether a review passed | the approval rule, over the verdicts | |
 | What happens after a failure | opens the step it verified again, with the failures | |
@@ -391,8 +441,8 @@ The session is an agent, so it can forget, stop early or take a shortcut. Three 
 1. **The steps are in atm, not in its context.** After each result atm answers with the next steps. A session that lost
    its context, or a new one, asks and goes on from there.
 2. **atm refuses shortcuts.** A step can't start before the steps of its task it depends on. The task can't be done
-   with a step open. An agent may add a step, and never skip or remove one the workflow requires. These are rules on
-   facts atm holds, as in [agent enforcement](agent-enforcement-design.md).
+   with a step open. An agent can't add, skip or remove a step. It can only raise a value in the task's profile. These
+   are rules on facts atm holds, as in [agent enforcement](agent-enforcement-design.md).
 3. **The harness keeps it going.** Claude Code and Codex let a hook refuse the end of a turn and say why. atm's hook,
    installed only when the user asks, would answer "ATM-5 has two steps ready" until none is. It lets the session stop
    when what is left waits on a person or a limit. Claude Code gives in after eight refusals in a row without a tool
@@ -448,16 +498,15 @@ A budget with no reset, such as a sprint's, waits for the user.
 **1. A step is ready** when all of these hold:
 
 - its task is in the active sprint, or the user asked for it by name, and it isn't blocked or stopped at a limit;
-- the workflow asks for the step at this task's profile, or the team or the user added it (§3.3);
+- the workflow asks for the step at this task's profile, its parameters included (§3.1);
 - it isn't running, and has no pass that still stands. After a fix, a test's pass no longer does, and a review's does
   unless the fix touches what it looked at (§6.2);
 - every step it depends on, in its own task, has passed;
 - every task its task depends on is done, or an early start is the better plan (§6.7);
-- its worktree is free: a prototype, a design or a build doesn't start while a verification runs there, nor the other
-  way round.
+- its worktree is free: a build step doesn't start while a verification runs there, nor the other way round.
 
-A failed verification makes the step it verified (the prototype, the design or the build) ready again, and the steps
-after it wait for the new result. That is the build-verify loop (§6.2), seen from here.
+A failed verification makes its loop's build step ready again, and the steps after it wait for the new result. The next
+loop starts only when every verification of this one has passed.
 
 **2. Sorted,** each rule deciding only between steps the ones before it leave equal:
 
@@ -493,7 +542,7 @@ limits are two open tasks, one build and one heavy test at a time.
 stored queue would have to be corrected at every result, edit and sync, and two clones could disagree about it. A
 person or the session may still take any other ready step.
 
-Right after the first version, weighing the machine and the tokens (§10) replaces the sorting and the fixed limits. The
+Right after the first version, weighing the machine and the tokens (§10.2) replaces the sorting and the fixed limits. The
 loop stays the same. [The executor's design](factory-executor-design.md) has the detail.
 
 ### 4.4 Where it lives in atm
@@ -642,28 +691,39 @@ This task needs no prototype or design. atm writes each member's **brief**: who 
 step, what earlier steps left, and the failures to fix. The session passes it on, so what a member is told doesn't
 depend on what the session remembers.
 
-After a failure, the member's own subagent is resumed where the harness can do that, as it still knows the work. Where
-it can't, or the subagent is gone, a new one is made with the failures in its brief.
+Omar's subagent and Ava's both stay until the code loop is done. Only where the harness can't resume one, or it is gone,
+is a new one made, with the failures and what was done so far in its brief.
 
 ### 6.2 The build-verify loop
 
-- Quick verifications come first. Verifications that don't depend on each other are ready together, so several
-  reviewers work side by side.
-- A failed one opens the build step again. After the fix:
-  - **tests** always run again, and the task ends only when they passed on its last commit;
-  - **reviews and manual tests** stand, unless the fix touches what they looked at or the workflow says otherwise. atm
-    judges that from the files changed. A reviewer asked again gets only what changed;
-  - **user approval** of the work comes last, once, on the last commit. Only a refusal sends work back. The approval of
-    a design, where the workflow asks for one, is a step of its own before the build.
-- The loop stops for the user at the workflow's limit of rounds, time or tokens. Tokens are those the harness
-  reports, else an estimate (§6.9).
+Each build step, whether a prototype, a design, code or tests, has a loop of its own:
+
+1. **Build:** a member makes it, or fixes it.
+2. **Verify:** the loop's verifications run, the quick ones first. Those that don't depend on each other are ready
+   together, so several reviewers work side by side.
+3. **All passed?** Then the loop is done, and the next one starts. Else back to 1, with every failure and comment.
+
+**Its members stay for the whole loop.** The builder and the reviewers keep their subagents until the loop is done, so
+they fix and look again with what they already know. A waiting subagent takes no tokens. A new one is made, with what
+was done so far in its brief, only when the old one is gone, or when it has read so much in a long loop that a fresh
+one is cheaper by the token budget's estimate (§6.9). When the loop is done, atm says they can end. The next loop has
+members of its own, and gets what this one made in its brief.
+
+**After a fix,** what runs again depends on the verification:
+
+- **tests** always run again, and a loop is done only when they passed on its last commit;
+- **reviews and manual tests** stand, unless the fix touches what they looked at or the workflow says otherwise. atm
+  judges that from the files changed. A reviewer asked again gets only what changed;
+- **a user's approval** is asked last in its loop, once everything else passed. Only a refusal sends work back.
+
+**Going further back.** A verification can find that an earlier loop's work is wrong: the code review a wrong design, or
+a test run wrong code. That loop opens again with the reason. The loops after it go through their verifications again,
+by the same rules, so what still stands is kept.
+
+**The loop stops for the user** at the workflow's limit of rounds, time or tokens. Tokens are those the harness reports,
+else an estimate (§6.9).
 
 Today an approval stops counting at any new commit. For a task with steps, the rule for reviews above replaces that.
-
-**A prototype and a design go through the same loop first,** each on its own. For a design: design, design review, and
-the user's approval where the workflow asks for it. The build waits for all of them. When the build or a later review
-shows that the design is wrong, the design step opens again with the reason, its review runs again, and the build goes
-on from the new design. The code review checks the code against the design.
 
 ### 6.3 What a reported result is worth
 
@@ -686,8 +746,8 @@ Steps add no task statuses, so the board, the sprint and dependencies work as to
 
 | The task's steps | The task is |
 |---|---|
-| a prototype, a design, a build, a test or the merge is ready or going on | in progress |
-| only a review or a user approval is ready or going on, of the prototype, the design or the work | in review, on the reviewers or the user |
+| a build step of any loop, a test or the merge is ready or going on | in progress |
+| only a review or a user approval is ready or going on, of any loop | in review, on the reviewers or the user |
 | waiting for an answer, or stopped at a limit | blocked, on the user |
 | all passed | done |
 
@@ -886,12 +946,12 @@ A harness drives the factory with atm's commands and a skill. What the public do
 | A model chosen when it is started | yes | yes | not stated |
 | Its own tool limits | yes | no: the parent's sandbox holds | yes |
 | Several at once | yes | yes | not stated |
-| Resume one with its context | yes | not stated | not stated |
+| Keep one and go on with it, with its context | yes | not stated | not stated |
 | The user opens a running one | yes | yes | not stated |
 | A hook that keeps the session going | yes | yes | not checked |
 | The session sees a subagent's tokens | in part | not stated | not stated |
 
-- **A member is defined once, in atm,** and becomes a subagent when a step starts (§3.2). Where a harness takes a model
+- **A member is defined once, in atm,** and becomes a subagent for a loop (§3.2). Where a harness takes a model
   only from a file, atm's installed tool sets come one for each level too.
 - **Models are the harness's,** through its model map (§3.2). Claude Code's documentation names only Claude models for
   subagents, so a team with other models needs a harness that has them, or a second session. The broker suggests members
@@ -903,6 +963,7 @@ briefs and the record are atm's, so they are the same everywhere. What a harness
 | The harness has no | What happens instead | What it costs |
 |---|---|---|
 | Subagents | the session does each step itself, from the member's brief. A fresh session can go on at any step | a growing context, and no independent reviewer |
+| Keeping a subagent through a loop | a new one for each round, with what was done so far in its brief | the setup is paid again each round |
 | Model for each member | the step runs on the session's model, and the attempt records that one | the member isn't the one chosen |
 | Tool limits for each member | the brief states them | nothing holds the member to them |
 | Work in the background | one step at a time | time |
@@ -919,11 +980,12 @@ Tests that such a session runs on its own build do count, and are marked as run 
 atm says once, when the session starts a task, what the harness lacks and what that means. An attempt done the simpler
 way is marked, so the metrics don't compare it with the others.
 
-**To prove first, with a small spike on Claude Code and Codex:** a member made when its step starts, with its context, a
-model chosen then and a tool set, and whether it keeps to its role as well as one defined in a file; whether the hook
-keeps a session going through a whole workflow; a build and a long test running at once in two worktrees, the session
-told as each ends; reading a subagent's tokens; whether atm can tell two subagents of one session apart; which models a
-subagent can be given in each harness, for the model maps; and one task taken through with no subagents at all.
+**To prove first, with a small spike on Claude Code and Codex:** a member made for a loop and kept through several
+rounds of it, with its context, a model chosen then and a tool set, and whether it keeps to its role as well as one
+defined in a file; whether the hook keeps a session going through a whole workflow; a build and a long test running at
+once in two worktrees, the session told as each ends; reading a subagent's tokens; whether atm can tell two subagents
+of one session apart; which models a subagent can be given in each harness, for the model maps; and one task taken
+through with no subagents at all.
 
 ## 8. Where definitions live, and trust
 
@@ -964,29 +1026,33 @@ can change them, and they say what agents are told and which test commands a ses
 **The first version:**
 
 - a team of agents and people, with model maps and capability gaps;
-- task profiles, factory workflows and their steps, with prototypes, designs and build-verify loops;
+- task profiles with parameters, factory workflows, and a build-verify loop for each build step;
 - several reviewers and approval rules;
 - the loop and the broker's suggestions, with steps of several tasks at once within the user's limits;
 - the token budget, and a report by member, model, task type and cost;
 - the sprint's refinement, demo and retro;
 - the skill for any harness, and the hook for Claude Code and Codex.
 
-**The order to build in,** each step useful without the next:
+### 10.1 The plan, in phases
 
-1. **The spike** of §7.
-2. **Reviews with several verdicts and an approval rule.** Useful without a factory.
-3. **The team,** its model maps, its acceptance, and the tool sets.
-4. **Task profiles, workflows and steps,** with the skill, the hook and the sprint's refinement. Members are matched by
-   capability and level, and capability gaps are shown.
-5. **Metrics and the token budget** (§6.9), recorded from step 4 on, reported and applied here.
-6. **Steps of several tasks at once** (§6.6), within the user's limits. It needs a branch per task (ATM-1149, in the
-   backlog, its rules and git operations already built) and the merge step. Until then a task's own verifications run
-   side by side, one task at a time.
-7. **The demo and the retro** (§6.8), which need the metrics and the attempts' notes.
-8. **The broker's ranking by results,** which needs the metrics to suggest well.
+Each phase ends with something that works and can be used, and the next starts once it has been.
 
-**Right after it: atm works out how much to run at once.** The limits the user set by hand become a choice atm makes
-each time a step ends. It weighs:
+| Phase | What it brings | What it builds on | Done when |
+|---|---|---|---|
+| **0. Prove it** | the spike of §7 on Claude Code and Codex, thrown away after | | each unproven row of §7 has an answer, and the design is changed where the answer is no |
+| **1. Reviews and the team** | several verdicts and an approval rule on a review (WF-11, WF-12); the team with levels, model maps and tool sets; accepting a definition; the `atm-factory` crate, with its ADR | the agent reviewers design | a review needs two approvals, one of them a named member's; a member of the team, started by hand with atm's brief, does a review |
+| **2. One task, start to done** | the workflow and its grammar (WF-1 to WF-10, WF-13, WF-14, WF-16 to WF-18); profiles and parameters; build-verify loops; the loop of §4.3 for one task; suggestions by capability and level; the skill; a task's steps on the board | phase 1, the workflow's design | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents |
+| **3. A sprint** | refinement, which settles profiles and workflows (WF-15, WF-19); the hook; capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2, the metrics' and the sprint workflow's designs | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |
+| **4. Several tasks at once** | a branch and a worktree for each task (ATM-1149); the merge step, and what runs again after it (WF-6); limits set by the user; the record of steps running | phase 3 | one task is built while another is verified, with no limit exceeded when two steps end together |
+| **5. Better plans** | atm works out how much to run at once; early starts; ranking members by their results | phase 4 and its numbers, a design of its own | the same sprint's work takes less time for the same tokens, by the metrics |
+
+**The first version is phases 0 to 4.** Each phase's build tasks come from the detailed designs it builds on, and go into
+sprints of their own: phase 2 is the largest, and is likely to be split when the workflow's design is done.
+
+### 10.2 Phase 5: how much to run at once
+
+atm works out how much to run at once. The limits the user set by hand become a choice atm makes each time a step
+ends. It weighs:
 
 - **the graph:** which steps hold up the most work, and how long each is likely to take, from the metrics;
 - **the machine:** the processors and memory the user allots to the project, against what each step says it needs;
@@ -1006,16 +1072,15 @@ projects.
 
 1. **May atm's hook keep a session going while steps are ready (§4.2)?** *Recommended: yes, installed only when the user
    asks for it.*
-2. **Are the factory's rules a new crate, `atm-factory`, that only atm-lib uses (§4.4)?** *Recommended: yes.*
-3. **Does a new P0 task go before the steps of tasks already open?** *Recommended: yes.* Nothing running is stopped for
+2. **Does a new P0 task go before the steps of tasks already open?** *Recommended: yes.* Nothing running is stopped for
    it: it takes the next free place. §4.3 has the other order until this is decided.
-4. **Do steps of several tasks overlap in the first version, within limits the user sets (§6.6)?** *Recommended: yes, as
-   its sixth part (§10).* Most of the time saved comes from building one task while another is verified, and that needs
-   no weighing of resources or tokens.
-5. **Does the broker suggest agents only, and people when named or when no agent can (§5.2)?** *Recommended: yes.*
-6. **Does the approval rule replace the agent reviewers design's `person` setting (§6.5)?** *Recommended: yes, so there
+3. **Is the first version phases 0 to 4 (§10.1), with steps of several tasks at once as its last?** *Recommended: yes.*
+   Most of the time saved comes from building one task while another is verified, and that needs no weighing of
+   resources or tokens.
+4. **Does the broker suggest agents only, and people when named or when no agent can (§5.2)?** *Recommended: yes.*
+5. **Does the approval rule replace the agent reviewers design's `person` setting (§6.5)?** *Recommended: yes, so there
    is one way to say who must approve.*
-7. **Are teams per project only at first (§8)?** *Recommended: yes, with copying between projects.*
+6. **Are teams per project only at first (§8)?** *Recommended: yes, with copying between projects.*
 
 ## Sources
 
