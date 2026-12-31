@@ -47,9 +47,9 @@ pub(super) fn inbox_start(
     Ok((seen, statuses, since))
 }
 
-/// What `me` hasn't read about its work (ATM-708): every person's comment and decision since it last read its inbox,
-/// as a watch prints them, oldest first; with `read`, they are read from now on (`atm review inbox`, the hook);
-/// without, only looked at (the line every command prints).
+/// What `me` hasn't read about its work (ATM-708): the comments and decisions a watch would print since it last read
+/// its inbox (a person's, or another agent's on a review `me` answers), oldest first; with `read`, they are read from
+/// now on (`atm review inbox`, the hook); without, only looked at (the line every command prints).
 ///
 /// # Errors
 /// The reviews can't be read.

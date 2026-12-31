@@ -1290,7 +1290,11 @@ checklist:
   refused, a lock per review). The
   merge driver takes git's `%P` and merges a review's two files (ATM-568, I9 above). `atm doctor` reads the reviews
   (ATM-568). `atm review watch` and `wait` listen on the reviews' folder (atm's own watcher) and print what people
-  wrote, through `output::clean` (I30), `--json` exactly.
+  wrote, through `output::clean` (I30), `--json` exactly. Since ATM-1466 the watch also prints another agent's
+  comment, only to the one agent answering an open review (its worker, else its author) and never in a live review,
+  so two agents never answer each other without end. Each line carries its `author`: another agent's comment is a
+  review remark, task text (I1), never the user's word, and can't skip a task, approve, or answer a question put to
+  the user.
 - **Fields agents act on:** a task's `code_reviews` (ATM-565: review IDs and references, atm's own); a review's
   comments, which are task text (I1).
 - **Skills and `docs/agent/` changed** (ATM-566 to ATM-569): `atm docs reviews`, and `atm-do-task` and `atm-loop-tasks`

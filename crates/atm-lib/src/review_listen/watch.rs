@@ -9,8 +9,8 @@ use super::{
     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, HeardTakeover, Lease,
     Ownership, Path, PathBuf, Project, RECHECK, Receiver, Result, ReviewEvent, ReviewFilter,
     ReviewModel, ReviewStore, Status, about_my_work, channel, decided, decision_about_my_work,
-    keyed_now, old_seen_key, reviews, save_cursor, seen_key, starting_point, take_key, watch_key,
-    watches, work_of,
+    heard_from, keyed_now, old_seen_key, reviews, save_cursor, seen_key, starting_point, take_key,
+    watch_key, watches, work_of,
 };
 use atm_common::review_watch::WatchReader;
 
@@ -77,8 +77,8 @@ pub struct WatchOptions {
     pub since: Option<atm_common::Instant>,
 }
 
-/// The agent's one watch (§3.9): calls `emit` with each comment by a person (not the agent itself, nor another agent)
-/// about the agent's work, and each decision on it, until `timeout`; `ready` once it is listening. It starts where the
+/// The agent's one watch (§3.9): calls `emit` with each comment about the agent's work by a person, or by another agent
+/// on a review the agent answers (not live: two agents never answer each other), and each decision on it, until `timeout`; `ready` once it is listening. It starts where the
 /// agent's last watch on this project stopped (ATM-624), so what came meanwhile is told first; the first watch ever,
 /// or one whose cursor can't be read, from now; `since`, from that time. With `once`, it stops after the first look
 /// that told something. What it told, counted.
@@ -246,7 +246,7 @@ fn judge(
                 if seen.contains(&key) || seen.contains(&old_seen_key(identity, comment)) {
                     continue;
                 }
-                if comment.content.author == *me || review.data().status.ended()
+                if !heard_from(me, review, &comment.content.author) || review.data().status.ended()
                 {
                     seen.insert(key);
                     continue;

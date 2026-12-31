@@ -108,8 +108,10 @@ what atm serves.
 ### Fixed
 
 - **`atm review watch` hears another agent's comments on your work** (ATM-1466): a reviewer agent's comments, and the
-  unread-events reminder of them, reached the agent whose work they were about only if a person wrote them; now every
-  comment about your work but your own is told.
+  unread-events reminder of them, never reached the agent whose work they were about. Another agent's comment is now
+  told to the one agent answering an open review (its worker, else its author), never in a live review, so two agents
+  watching never answer each other without end; a person's comment keeps its rule. Each line's `author` says whose it
+  is.
 - Switching workspaces keeps what was open (ATM-1258); `atm review round` no longer hangs on `git patch-id`
   (ATM-1259); the stale-approval refusal says what happened (ATM-1260); a review page's back link with Reviews off
   (ATM-1261); dark mode's Omniboard pills (ATM-1268); the Inbox page's archived count (ATM-1270); a review's content

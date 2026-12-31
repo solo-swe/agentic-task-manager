@@ -77,6 +77,17 @@ pub(super) fn touches(files: &[String], path: &str) -> bool {
         .any(|f| f == path || (f.ends_with('/') && path.starts_with(f.as_str())))
 }
 
+pub(super) fn heard_from(me: &Actor, review: &ReviewModel, author: &Actor) -> bool {
+    if author == me {
+        return false;
+    }
+    if !author.is_agent() {
+        return true;
+    }
+    let data = review.data();
+    data.answerable() && data.answered_by() == Some(me)
+}
+
 pub(super) enum Ownership {
     No,
     About(Option<TaskHandle>),

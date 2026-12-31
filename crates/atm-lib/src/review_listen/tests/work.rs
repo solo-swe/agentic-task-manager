@@ -179,3 +179,80 @@ fn in_a_batch_review_a_comment_is_the_agents_by_file_by_task_named_or_by_its_own
     own.replies[0].content.state = CommentState::Draft;
     assert_eq!(about(&batch, &own), NOT_MINE);
 }
+
+#[test]
+fn another_agents_comment_is_heard_only_by_the_one_agent_answering_an_open_review() {
+    let me = Actor::from("claude:me");
+    let by = |author: &str, worker: Option<&str>, status: Status| {
+        let mut header = review_header(status, &["ATM-1", "ATM-3"]);
+        header.author = Some(Actor::from(author));
+        let mut r = model_of(&header);
+        if let Some(worker) = worker {
+            let take = r.data().taken_by(&Actor::from(worker), r.data().updated);
+            r.data_mut().worker = Some(take);
+        }
+        r
+    };
+    for (case, review, author, heard) in [
+        (
+            "a person, on my review",
+            by("claude:me", None, Status::Waiting),
+            "Hakan",
+            true,
+        ),
+        (
+            "a person, on another's review",
+            by("claude:other", None, Status::Waiting),
+            "Hakan",
+            true,
+        ),
+        (
+            "a person, on a live review",
+            by("claude:me", None, Status::Live),
+            "Hakan",
+            true,
+        ),
+        (
+            "myself",
+            by("claude:me", None, Status::Waiting),
+            "claude:me",
+            false,
+        ),
+        (
+            "an agent, on my review",
+            by("claude:me", None, Status::Waiting),
+            "claude:rev",
+            true,
+        ),
+        (
+            "an agent, on one I work",
+            by("claude:other", Some("claude:me"), Status::Waiting),
+            "claude:rev",
+            true,
+        ),
+        (
+            "an agent, on one another works",
+            by("claude:me", Some("claude:other"), Status::Waiting),
+            "claude:rev",
+            false,
+        ),
+        (
+            "an agent, on another's review",
+            by("claude:other", None, Status::Waiting),
+            "claude:other",
+            false,
+        ),
+        (
+            "an agent, on a live review",
+            by("claude:me", None, Status::Live),
+            "claude:other",
+            false,
+        ),
+    ] {
+        assert_eq!(
+            heard_from(&me, &review, &Actor::from(author)),
+            heard,
+            "{case}"
+        );
+    }
+}

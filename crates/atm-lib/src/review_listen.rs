@@ -34,7 +34,7 @@ pub use lease::*;
 pub use listener::*;
 pub use wait::*;
 pub use watch::*;
-use work::{Ownership, about_my_work, decision_about_my_work, keyed_now, work_of};
+use work::{Ownership, about_my_work, decision_about_my_work, heard_from, keyed_now, work_of};
 #[cfg(test)]
 use work::{Work, touches};
 

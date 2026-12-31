@@ -119,6 +119,81 @@ describe('agents listening (ATM-567)', () => {
     }
   });
 
+  test('two agents watching never answer each other without end: another agent’s comment only for the one answering an open review (ATM-1466)', async () => {
+    const root = makeProject({
+      commit: true,
+      files: {
+        '.agentic-task-manager/tasks.json': {
+          meta: { project: 'No loop' },
+          tasks: [
+            {
+              id: 'T-1',
+              name: 'One',
+              type: 'feature',
+              status: 'in_progress',
+              started_by: 'claude:A',
+              files: ['a.txt'],
+            },
+            {
+              id: 'T-2',
+              name: 'Two',
+              type: 'feature',
+              status: 'in_progress',
+              started_by: 'claude:B',
+              files: ['b.txt'],
+            },
+          ],
+        },
+        'a.txt': 'a\n',
+        'b.txt': 'b\n',
+      },
+    });
+    const A = { ATM_AGENT: 'claude:A' };
+    const B = { ATM_AGENT: 'claude:B' };
+    let heardByA;
+    let heardByB;
+    try {
+      fs.writeFileSync(path.join(root, 'a.txt'), 'a, changed\n');
+      fs.writeFileSync(path.join(root, 'b.txt'), 'b, changed\n');
+      ok(['review', 'create', '--title', 'Both', '--task', 'T-1', '--task', 'T-2', '--uncommitted'], root, A);
+      heardByA = background(['review', 'watch', '--json', '--timeout', '60s'], root, A);
+      heardByB = background(['review', 'watch', '--json', '--timeout', '60s'], root, B);
+      await until(() => /Watching the reviews for claude:A/.test(heardByA.stderr()), 'A to watch');
+      await until(() => /Watching the reviews for claude:B/.test(heardByB.stderr()), 'B to watch');
+
+      ok(['review', 'comment', 'CR-1', '--body', 'T-1 and T-2: both.'], root, HAKAN);
+      ok(['review', 'reply', 'CR-1', 'c1', '--body', 'A answers.'], root, A);
+      ok(['review', 'reply', 'CR-1', 'c1', '--body', 'B answers.'], root, B);
+      ok(['review', 'reply', 'CR-1', 'c1', '--body', 'A again.'], root, A);
+      fs.writeFileSync(path.join(root, 'c.txt'), 'new\n');
+      ok(['review', 'live'], root, B);
+      ok(['review', 'comment', 'CR-2', '--file', 'c.txt', '--lines', '1', '--body', 'Live.'], root, HAKAN);
+      ok(['review', 'reply', 'CR-2', 'c1', '--body', 'A on live.'], root, A);
+      ok(['review', 'reply', 'CR-2', 'c1', '--body', 'B on live.'], root, B);
+
+      await until(() => heardByA.lines.length >= 3 && heardByB.lines.length >= 2, 'what each hears');
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const bodies = (w) =>
+        w.lines
+          .map((l) => JSON.parse(l))
+          .map((h) => [h.review, h.author, h.body])
+          .sort();
+      assert.deepEqual(bodies(heardByA), [
+        ['CR-1', 'Hakan Serce', 'T-1 and T-2: both.'],
+        ['CR-1', 'claude:B', 'B answers.'],
+        ['CR-2', 'Hakan Serce', 'Live.'],
+      ]);
+      assert.deepEqual(bodies(heardByB), [
+        ['CR-1', 'Hakan Serce', 'T-1 and T-2: both.'],
+        ['CR-2', 'Hakan Serce', 'Live.'],
+      ]);
+    } finally {
+      heardByA?.stop();
+      heardByB?.stop();
+      removeDir(root);
+    }
+  });
+
   // ATM-624 (Hakan): approvals waited unseen because the agent's watch had lapsed (a harness ends it); a new watch
   // tells what came meanwhile, once
   test('a watch catches up on what came while none was watching, once; --once stops after it; --since', () => {
