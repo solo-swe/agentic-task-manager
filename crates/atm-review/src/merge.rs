@@ -487,8 +487,8 @@ fn merge_older_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
 
 /// Two copies of one review merged from their common ancestor `base`, by the review folders' own merge
 /// ([`merge_review`], [`merge_comments`]; ADR-022 §4, one merge rule): each field as the side that changed it has it,
-/// each side's comments kept, an ID both gave renumbered. Without a base, `ours`'s header and resolutions stay and
-/// `theirs`'s comments are added. The rounds are `ours`'s, then `theirs`'s past them.
+/// each side's comments kept, an ID both gave renumbered. Without a base, the later copy's header and resolutions win,
+/// `theirs` when both were updated at the same time, and both copies' comments are kept. The rounds are `ours`'s, then `theirs`'s past them.
 ///
 /// # Errors
 /// A copy that can't be written as a review folder's text, or the merged text that can't be read back.
@@ -505,16 +505,14 @@ pub fn merge_copies(
     };
     let (ours_text, theirs_text) = (text(ours)?, text(theirs)?);
     let base_text = base.map(text).transpose()?;
-    let (review_md, base_comments) = match &base_text {
-        Some(base) => (
-            merge_review(
-                &base.review_md,
-                &ours_text.review_md,
-                &theirs_text.review_md,
-            )?,
-            base.comments_md.as_str(),
-        ),
-        None => (ours_text.review_md.clone(), ""),
+    let (base_review, base_comments) = base_text
+        .as_ref()
+        .map_or(("", ""), |b| (b.review_md.as_str(), b.comments_md.as_str()));
+    let ours_later = ours.data().updated > theirs.data().updated;
+    let review_md = if base.is_none() && !ours_later {
+        merge_review("", &theirs_text.review_md, &ours_text.review_md)?
+    } else {
+        merge_review(base_review, &ours_text.review_md, &theirs_text.review_md)?
     };
     let (comments_md, _) = merge_comments(
         base_comments,
@@ -524,12 +522,35 @@ pub fn merge_copies(
     let mut rounds = ours_text.rounds;
     let past = rounds.len();
     rounds.extend(theirs_text.rounds.into_iter().skip(past));
-    Ok(format::read(&format::FolderText {
+    let mut merged = format::read(&format::FolderText {
         review_md,
         comments_md,
         rounds,
     })?
-    .review)
+    .review;
+    if base.is_none() {
+        resolve_as(&mut merged, if ours_later { ours } else { theirs });
+    }
+    Ok(merged)
+}
+
+fn resolve_as(merged: &mut ReviewModel, later: &ReviewModel) {
+    let (ReviewModel::Code(merged), ReviewModel::Code(later)) = (merged, later) else {
+        return;
+    };
+    let resolutions: Vec<_> = merged
+        .chains()
+        .iter()
+        .filter_map(|chain| {
+            let theirs = later.chains().iter().find(|l| same_model_chain(l, chain))?;
+            Some((chain.id.clone(), theirs.resolution.clone()))
+        })
+        .collect();
+    for (id, resolution) in resolutions {
+        if let Ok(chain) = merged.chain_mut(&id) {
+            chain.resolution = resolution;
+        }
+    }
 }
 
 #[cfg(test)]

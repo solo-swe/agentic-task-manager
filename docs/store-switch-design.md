@@ -125,8 +125,10 @@ from a mere difference by history:
   review it holds too is merged with the carried copy from their common ancestor by the review folders' own merge
   (`atm_review::merge::merge_copies`, the merge driver's `merge_review` and `merge_comments`): what each side changed
   kept, each side's comments, IDs both gave renumbered. The ancestor is the review as git has it at the merge base of
-  `HEAD` and the upstream (`atm sync`), or at the record's commit (opening) (`ReviewStore::at_commit`); with none,
-  the target's header and resolutions stay and only comments are added.
+  `HEAD` and the upstream (`atm sync`), or at the record's commit (opening, and `atm db convert`, which takes `HEAD`
+  when the clone has no record yet) (`ReviewStore::at_commit`). With none (the review not in git there), the later
+  copy's header and resolutions win, the carried copy's when both were updated in the same second, and both copies'
+  comments are kept.
 - Each decision is made again under the record's lock before anything is carried.
 - While the project is open on other stores than its checked-out config names, another store's leftover files
   (`Problems::left_over`) are no problem; the store's other problems still are.

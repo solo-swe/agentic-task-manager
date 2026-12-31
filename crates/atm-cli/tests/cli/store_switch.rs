@@ -409,6 +409,54 @@ mod a_switch_told_from_a_mere_difference {
     }
 
     #[test]
+    fn a_review_closed_on_the_task_files_should_stay_closed_and_resolved_when_converted_to_sidedb_again()
+     {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let a = &clones.a;
+        a.atm_as(
+            Actor::Person,
+            &["review", "comment", "CR-1", "--body", "Why?"],
+        );
+        a.commit_everything("c1");
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["sync"]);
+        a.atm(&["db", "convert", "--to", "json-git"]);
+        a.atm_as(Actor::Person, &["review", "resolve", "CR-1", "c1"]);
+        a.atm_as(
+            Actor::Person,
+            &["review", "close", "CR-1", "--reason", "Not needed"],
+        );
+        a.commit_everything("CR-1 closed");
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        assert_eq!(a.status_of_review("CR-1"), Some(Status::Closed));
+        let open = a.atm(&["review", "comments", "CR-1", "--open"]);
+        assert!(!open.contains("Why?"), "{open}");
+    }
+
+    #[test]
+    fn a_review_closed_on_sidedb_and_not_synced_should_stay_closed_when_the_clone_follows_a_switch_back()
+     {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        b.pull();
+        b.atm(&["sync"]);
+        b.atm_as(
+            Actor::Person,
+            &["review", "close", "CR-1", "--reason", "Not needed"],
+        );
+        a.atm(&["db", "convert", "--to", "json-git"]);
+        a.push();
+        b.pull();
+        assert_eq!(b.status_of_review("CR-1"), Some(Status::Closed));
+    }
+
+    #[test]
     fn a_review_this_atm_cant_read_should_not_stop_the_commands_after_a_pulled_switch() {
         let clones =
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(

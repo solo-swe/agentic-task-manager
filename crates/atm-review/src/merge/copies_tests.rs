@@ -140,11 +140,35 @@ fn a_comment_edited_on_one_side_should_be_one_comment_with_the_new_words() {
 }
 
 #[test]
-fn with_no_base_ours_should_keep_its_status_and_gain_only_their_comments() {
-    let mut ours = base();
-    ours.data.status = Status::Closed;
-    let theirs = commented(base(), "c2", "t2", "Theirs.", 9);
+fn with_no_base_the_later_copys_status_and_resolutions_should_win_and_both_copies_comments_stay() {
+    let older = commented(base(), "c2", "t2", "Older.", 4);
+    let mut later = base();
+    later.data.status = Status::Closed;
+    later.chain_mut(&ChainId("t1".into())).unwrap().resolution = Some(Resolution {
+        by: Actor::from("Hakan"),
+        at: at(8),
+    });
+    later.data.updated = at(9);
+    for (ours, theirs) in [(&older, &later), (&later, &older)] {
+        let review = merged(None, ours, theirs);
+        assert_eq!(review.data.status, Status::Closed);
+        assert!(review.chains()[0].resolution.is_some(), "t1 resolved");
+        let mut said = bodies(&review);
+        said.sort();
+        assert_eq!(said, ["Older.", "Why?"]);
+    }
+}
+
+#[test]
+fn with_no_base_and_both_copies_updated_at_once_theirs_should_win() {
+    let ours = base();
+    let mut theirs = base();
+    theirs.data.status = Status::Closed;
+    theirs.chain_mut(&ChainId("t1".into())).unwrap().resolution = Some(Resolution {
+        by: Actor::from("Hakan"),
+        at: at(1),
+    });
     let review = merged(None, &ours, &theirs);
     assert_eq!(review.data.status, Status::Closed);
-    assert_eq!(bodies(&review), ["Why?", "Theirs."]);
+    assert!(review.chains()[0].resolution.is_some(), "t1 resolved");
 }

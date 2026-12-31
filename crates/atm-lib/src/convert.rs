@@ -415,7 +415,11 @@ pub fn convert(
     drop(carrying);
     let carrying = phase("convert: the reviews carried");
     let mut target_reviews = open_reviews(&target_config)?;
-    let (reviews, rewrites) = carry_reviews(&source_reviews, &mut target_reviews, &|_| None, told)?;
+    let moved_at =
+        crate::store_switch::recorded_commit(project.local_record()).or_else(|| vcs.head());
+    let ancestor =
+        |review: &ReviewModel| source_reviews.at_commit(&vcs, review, moved_at.as_ref()?);
+    let (reviews, rewrites) = carry_reviews(&source_reviews, &mut target_reviews, &ancestor, told)?;
     drop(carrying);
     let config_changed = atm_db::open::write_config_values(
         &root,

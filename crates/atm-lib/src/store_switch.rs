@@ -110,11 +110,7 @@ pub fn follow_checked_out(
         return Ok(opened_on(unlocked, config));
     }
     let mut held = local.hold()?;
-    let moved_at = held
-        .record
-        .data()
-        .and_then(|at| at.since.as_ref())
-        .and_then(|since| ObjectId::parse(since.as_str()).ok());
+    let moved_at = commit_of(held.record.data());
     match step(held.record.data()) {
         OpeningStep::Restamp(since) => {
             held.record.set_data(DataLocation {
@@ -136,6 +132,18 @@ pub fn follow_checked_out(
         }
         decided => Ok(opened_on(decided, config)),
     }
+}
+
+fn commit_of(recorded: Option<&DataLocation>) -> Option<ObjectId> {
+    recorded
+        .and_then(|at| at.since.as_ref())
+        .and_then(|since| ObjectId::parse(since.as_str()).ok())
+}
+
+/// The commit the clone's record says its data was last moved at, the ancestor of both copies a conversion merges.
+#[must_use]
+pub fn recorded_commit(local: &dyn LocalRecord) -> Option<ObjectId> {
+    commit_of(local.read().data())
 }
 
 fn opened_on(step: OpeningStep, config: ProjectConfig) -> ProjectConfig {
