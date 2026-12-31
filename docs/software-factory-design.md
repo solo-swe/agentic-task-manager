@@ -113,7 +113,7 @@ The session is an agent, so it can forget, stop early or take a shortcut. Three 
 
 1. **The steps are in atm, not in its context.** After each result atm answers with the next steps. A session that lost
    its context, or a new one, asks and goes on from there.
-2. **atm refuses shortcuts.** A step can't start before those it depends on. The task can't be done with a step open,
+2. **atm refuses shortcuts.** A step can't start before the steps of its task it depends on. The task can't be done with a step open,
    and an agent can't add, skip or remove one the workflow requires. These are rules on facts atm holds, as in
    [agent enforcement](agent-enforcement-design.md).
 3. **The harness keeps it going.** Claude Code and Codex let a hook refuse the end of a turn and say why. atm's hook,
@@ -281,9 +281,8 @@ gantt
 **What may overlap:**
 
 - **Inside a task,** verifications that don't depend on each other. They read one commit and change nothing.
-- **Across tasks,** any steps, when neither task depends on the other. A task still waits until those it depends on are
-  done, as today. Building on work that isn't verified yet would save more time, but a failure would undo both tasks, so
-  it is left for later.
+- **Across tasks,** any steps, when neither task depends on the other.
+- **A task that depends on another, started early,** when that is the better plan (§6.7).
 
 **What keeps them apart:**
 
@@ -312,6 +311,35 @@ to twenty branches to approve and merge.
 
 The session holds the claims of all the tasks it has open. It learns that a subagent or a test ended from its harness,
 which has to run them in the background. The spike checks that, and without it the steps go one at a time (§7).
+
+### 6.7 Starting a dependent task early
+
+Say ATM-7 depends on ATM-5, which is built but still being verified. ATM-7 can start on what ATM-5 has now, ready to be
+reworked if ATM-5 changes.
+
+**When it is the better plan.** atm compares the time saved with the rework it risks:
+
+- how likely ATM-5 is to change, from the verifications it still has to pass and how often such steps failed before;
+- what the rework would cost in tokens, time and use of the machine;
+- whether there is anything else to do. A step that risks no rework comes first.
+
+**How it works:**
+
+- ATM-7's branch starts from ATM-5's, at a commit that passed its quick tests. atm records that commit, and shows ATM-7
+  as started early.
+- When ATM-5 changes, ATM-7 takes the change in as soon as its running step ends. Its tests run again. Its reviews stand
+  unless the change touches what they looked at. On a conflict or a failed test, its build step opens again, with what
+  changed in ATM-5 in the brief.
+- Costly verifications of ATM-7, such as e2e tests or a manual test, wait for ATM-5 unless the plan says they are worth
+  the risk too.
+- **ATM-7 is never approved by the user, merged or done before ATM-5 is done.** So nothing unverified reaches the shared
+  branch.
+- If ATM-5 is rejected or skipped, ATM-7 stops, and the user decides what to keep of it.
+- The metrics record rework caused by an early start apart from the member's own. The member isn't blamed for it, and
+  atm learns whether starting early pays.
+
+At first a task starts early on one unfinished task only, not on a chain of them. The user can turn early starts off for
+a project or a task. The rule that a task waits for its dependencies stays as it is outside the factory.
 
 ## 7. Any harness
 
@@ -417,10 +445,13 @@ each time a step ends. It weighs:
   repeated verifications. Two tasks changing the same files may cost more tokens than the time saved is worth, and the
   user says what an hour is worth.
 
-It gets a detailed design of its own. The first version records the time and tokens of each attempt, so it starts with
-real numbers. As atm runs nothing, what a step needs of the machine is stated, not measured.
+**Early starts (§6.7) come with it,** as the same weighing decides them.
 
-**Left for later:** building on work not verified yet, a program as the driver (§4.2), teams shared between projects.
+It gets a detailed design of its own. The first version records the time, tokens and failures of each attempt, so it
+starts with real numbers. As atm runs nothing, what a step needs of the machine is stated, not measured.
+
+**Left for later:** early starts on a chain of unfinished tasks, a program as the driver (§4.2), teams shared between
+projects.
 
 ## 11. Questions for Hakan
 
@@ -443,8 +474,9 @@ real numbers. As atm runs nothing, what a step needs of the machine is stated, n
    part (§10).* Most of the time saved comes from building one task while another is verified, and that needs no
    weighing of resources or tokens. That part comes right after.
 
-Agreed: atm later weighs the machine and the tokens to decide how much to run at once (c34), and what runs in parallel is
-steps (c54). People and agents are on one team (c25).
+Settled by Hakan's comments: atm later weighs the machine and the tokens to decide how much to run at once (c34). What
+runs in parallel is steps (c54), and a dependent task may start early when that is the better plan (c63). People and
+agents are on one team (c25). Any harness can drive the factory, and a missing feature never stops it (c58).
 
 ## Sources
 
