@@ -514,6 +514,8 @@ a newer atm brings:
 }
 ```
 
+- **When the ID or the name is taken,** copied or shared, the user gives the arriving member another one. It never replaces
+  the member that is there.
 - **The file has a format number,** as it leaves the store and a later atm must still read it.
 - **Its capabilities keep their meaning** (§2.5), copied or shared.
 - **What belongs to the project stays there:** the documents and the image are named and not carried, and the reader
