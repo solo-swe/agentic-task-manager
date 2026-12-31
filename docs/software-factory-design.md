@@ -188,7 +188,29 @@ Each harness has a **model map**, from a level to its models, the preferred one 
   not only levels.
 - **The same team works in any harness.** Only the map differs. atm brings a map for each harness it knows, the user
   can change it, and new models need a new map and no change to the team.
-- **Each member becomes a subagent** of the harness, with its context, tools and the model its level gives.
+
+**The member is kept in atm, and its subagent is made when a step starts.** No subagent file is written for a member or
+committed to the repository. For each step:
+
+1. atm puts the brief together: who the member is, its context, the task and the step (§6.1);
+2. atm names the model from the member's level, the harness's map and the token budget;
+3. the session starts a general subagent of its harness with that brief and that model.
+
+| | A committed file for each member | **Made for each step** (this design) |
+|---|---|---|
+| What it knows | the same text every time | what this step needs: the parts of its context that fit the task |
+| Model | fixed in the file | chosen each time, so a short budget can change it |
+| Changing a member | edit a file for each harness, and keep them the same | edit it once, in atm |
+| A harness's own tool limits | in the file | through a tool profile, below |
+
+**Tool profiles** cover the one thing a brief can't enforce. In Claude Code, what a subagent may use is set in a file and
+not when it is started. So atm brings a few general ones, such as *reads only*, *changes code* and *uses a browser*,
+and a member names the one it works with. `atm agents install` writes them for the user, outside the repository, as it
+writes the skills. A harness without such limits gets them in words (§7).
+
+**Members themselves aren't made up for each task.** They keep their names and definitions, or there would be nothing
+to accept (§8), to measure, or to improve in the retro. When the team lacks a capability, the session or the Process
+Improver may propose a new member, and the user accepts it.
 
 ### 3.3 What is decided from them
 
@@ -436,7 +458,8 @@ sequenceDiagram
   A-->>S: every step passed
 ```
 
-atm writes each member's **brief**: the task, the step, what earlier steps left, and the failures to fix. The session
+atm writes each member's **brief**: who it is and its context, the task, the step, what earlier steps left, and the
+failures to fix. The session
 passes it on, so what a member is told doesn't depend on what the session remembers.
 
 ### 6.2 The build-verify loop
@@ -672,7 +695,8 @@ A harness drives the factory with atm's commands and a skill. What the public do
 | Need | Claude Code | Codex | OpenCode |
 |---|---|---|---|
 | Subagents defined in files | `.claude/agents/` | `.codex/agents/` | `.opencode/agents/` |
-| A model of its own | yes | yes | yes |
+| A model of its own, in a file | yes | yes | yes |
+| A model chosen when it is started | yes | yes | not stated |
 | Its own tool limits | yes | no: the parent's sandbox holds | yes |
 | Several at once | yes | yes | not stated |
 | Resume one with its context | yes | not stated | not stated |
@@ -680,8 +704,8 @@ A harness drives the factory with atm's commands and a skill. What the public do
 | A hook that keeps the session going | yes | yes | not checked |
 | The session sees a subagent's tokens | in part | not stated | not stated |
 
-- **A member is defined once, in atm.** On the user's command, atm writes it as the harness's own subagent file, as
-  `atm agents install` writes the skills today.
+- **A member is defined once, in atm,** and becomes a subagent when a step starts (§3.2). Where a harness takes a model
+  only from a file, atm's installed profiles come one for each level too.
 - **Models are the harness's,** through its model map (§3.2). Claude Code's documentation names only Claude models for
   subagents, so a team with other models needs a harness that has them, or a second session. The broker suggests members the session can start
   first, and says when a better one is out of reach.
@@ -708,7 +732,8 @@ Tests that such a session runs on its own build do count, and are marked as run 
 atm says once, when the session starts a task, what the harness lacks and what that means. An attempt done the simpler way is marked,
 so the metrics don't compare it with the others.
 
-**To prove first, with a small spike on Claude Code and Codex:** a member with its own model and tools; whether the hook
+**To prove first, with a small spike on Claude Code and Codex:** a member made when its step starts, with its context, a
+model chosen then and a tool profile, and whether it keeps to its role as well as one defined in a file; whether the hook
 keeps a session going through a whole workflow; a build and a long test running at once in two worktrees, the session
 told as each ends; reading a subagent's tokens; whether atm can tell two subagents of one session apart; which models a
 subagent can be given in each harness, for the model maps; and one task taken through with no subagents at all.
@@ -753,7 +778,7 @@ broker's suggestions, the skill and hook for Claude Code and Codex, and a report
 
 1. **The spike** of §7.
 2. **Reviews with several verdicts and an approval rule.** Useful without a factory.
-3. **The team,** its model maps, its acceptance, and writing it as the harness's subagents.
+3. **The team,** its model maps, its acceptance, and the tool profiles.
 4. **Task profiles, workflows and steps,** with the skill, the hook and the sprint's refinement. Members are matched by
    capability and level.
 5. **Metrics and the token budget** (§6.9), recorded from step 4 on, reported and applied here.
@@ -803,6 +828,8 @@ projects.
     it: it takes the next free place. §4.3 has the other order until this is decided.
 11. **Is an agent member kept from having the name of a person on the project?** *Recommended: yes (§3.2).*
 12. **Is user approval asked on every task at first, and narrowed by the user later?** *Recommended: yes (§3.3).*
+13. **Are members kept in atm, and their subagents made when a step starts?** *Recommended: yes, with a few installed
+    tool profiles (§3.2).*
 
 ## Sources
 
