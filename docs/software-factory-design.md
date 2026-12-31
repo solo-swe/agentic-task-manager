@@ -16,7 +16,9 @@ sends work back until every verification passes. **Metrics** record how the agen
    session is told what is next until none is left.
 3. **A task and a step are two things** (§3). A task is what the user wants. A step is a piece of the work on it.
 4. **Any harness that has subagents can drive it** (§7).
-5. **The first version works on one task at a time** (§10). Working on several in parallel comes right after it.
+5. **What runs in parallel is steps, not tasks** (§6.6). While one task's long verification runs, another task is built in
+   its own worktree. The first version does this within limits the user sets. Right after it, atm works out the limits
+   itself.
 
 ## 2. The parts
 
@@ -70,8 +72,9 @@ What a step can be. A workflow names its steps as it likes, and each is of one o
 | **Test** | unit, integration, e2e, UI automation | the command, its result and the commit it ran on |
 | **Manual test** | on a VM, in the browser | a report with screenshots |
 | **User approval** | | a person's decision |
+| **Merge** | the task's branch into the shared one (§6.6) | the merge commit |
 
-All but the first are **verifications**. A security audit or a UI review needs no kind of its own: it is a review by a
+All but build and merge are **verifications**. A security audit or a UI review needs no kind of its own: it is a review by a
 member who has that capability.
 
 The names the detailed designs use. `atm project workflow` already means how a project pushes, so the new one is always
@@ -233,7 +236,7 @@ Steps add no task statuses, so the board, the sprint and dependencies work as to
 
 | The task's steps | The task is |
 |---|---|
-| a build or a test is ready or going on | in progress |
+| a build, a test or the merge is ready or going on | in progress |
 | only reviews or the user's approval are left | in review |
 | waiting for an answer, or stopped at a limit | blocked, on the user |
 | all passed | done |
@@ -252,6 +255,59 @@ session takes it over with its steps as they are. `atm loop next` gives such a t
   agent reviewers design left this open. Here atm gives each attempt a name of its own when the step starts.
 - **The review mode** (`blocker`, `async`, `batch`, `none`) stays for tasks without a factory workflow.
 - **`/atm-do-task` and `/atm-loop-tasks`** stay as they are for a project without a team.
+
+### 6.6 Several steps at once
+
+A task spends much of its time waiting: for e2e tests, a manual test, a reviewer or the user. So the unit atm plans with
+is the **step**. The steps of all the sprint's tasks make one graph, and each time a step ends, atm says which ready
+steps to start next, from any task.
+
+```mermaid
+gantt
+  dateFormat HH:mm
+  axisFormat %H:%M
+  section ATM-5
+    Build           :a1, 09:00, 30m
+    Unit tests      :a2, after a1, 5m
+    e2e tests       :a3, after a2, 40m
+    Code review     :a4, after a2, 15m
+    Merge           :a5, after a3, 5m
+  section ATM-6
+    Build           :b1, after a2, 35m
+    Unit tests      :b2, after b1, 5m
+    Code review     :b3, after b2, 15m
+```
+
+**What may overlap:**
+
+- **Inside a task,** verifications that don't depend on each other. They read one commit and change nothing.
+- **Across tasks,** any steps, when neither task depends on the other. A task still waits until those it depends on are
+  done, as today. Building on work that isn't verified yet would save more time, but a failure would undo both tasks, so
+  it is left for later.
+
+**What keeps them apart:**
+
+- **A worktree and a branch per task.** One task has at most one step at a time that changes files, and never while a
+  verification runs in that worktree.
+- **A failure while other verifications still run** doesn't start the fix at once. atm waits for those nearly done, so
+  the builder gets all the failures in one round, and says to stop the ones whose result no longer matters.
+- **Merging is a step of its own,** one task at a time, after the verifications and before the task is done. If the
+  shared branch moved meanwhile, the workflow says which tests run again on the merged result. A conflict goes back to
+  the builder. User approval comes before the merge, and ATM-1471 says when a conflict's fix needs it again. A project
+  that works on one task at a time on its shared branch has no merge step.
+- **Things there is one of,** such as a VM or a test port, are named by the steps that need them. Two such steps never
+  run together. A test measured against a time budget can ask for the machine to itself.
+
+**Finishing comes before starting.** Of the ready steps, atm suggests first those that bring a task closest to done, so
+the sprint doesn't end up with many tasks begun and none merged. After that come the steps that hold up the most work,
+then the task's priority.
+
+**How many at once,** in the first version, are limits the user sets for the project on this machine: tasks open
+together, builds together, and heavy tests together. A sensible start is two tasks, one build and one heavy test: one
+task is built while another is verified. A limit of one task gives one at a time.
+
+The session holds the claims of all the tasks it has open. It learns that a subagent or a test ended from its harness,
+so it must be able to run them in the background, which the spike checks (§7).
 
 ## 7. Any harness
 
@@ -279,7 +335,8 @@ A harness drives the factory with atm's commands and a skill. What the public do
 - **Tokens and cost** are recorded where the harness tells them, and shown as unknown where it doesn't, never as zero.
 
 **To prove first, with a small spike on Claude Code and Codex:** a member with its own model and tools; whether the hook
-keeps a session going through a whole workflow; reading a subagent's tokens; and whether atm can tell two subagents of
+keeps a session going through a whole workflow; a build and a long test running at once in two worktrees, the session
+told as each ends; reading a subagent's tokens; and whether atm can tell two subagents of
 one session apart.
 
 ## 8. Where definitions live, and trust
@@ -323,22 +380,24 @@ broker's suggestions, the skill and hook for Claude Code and Codex, and a report
 3. **The team,** its acceptance, and writing it as the harness's subagents.
 4. **Workflows and steps,** with the skill and the hook. The workflow names each step's member.
 5. **Metrics,** recorded from step 4 on and reported here.
-6. **The broker,** which needs the metrics to suggest well.
+6. **Steps of several tasks at once** (§6.6), within the user's limits. It needs a branch per task (ATM-1149, in the
+   backlog, its rules and git operations already built) and the merge step. Until then a task's own verifications run
+   side by side, one task at a time.
+7. **The broker,** which needs the metrics to suggest well.
 
-**Right after it: the parallel runner.** The tasks, and the steps in each, are a graph (a DAG). atm suggests not only
-which steps are ready but how many to start now, across tasks. The session starts them. atm weighs:
+**Right after it: atm works out how much to run at once.** The limits the user set by hand become a choice atm makes
+each time a step ends. It weighs:
 
-- **what holds up the most work**, from the graph;
-- **the machine:** the processors and memory the user allots to the project, and things there is one of, such as a VM
-  or a test port, against what each task or step says it needs;
-- **the tokens,** where the harness reports them: budgets, rate limits, and what parallel work costs in conflicts and repeated verifications. Two tasks
-  changing the same files may cost more tokens than the time saved is worth, and the user says what an hour is worth.
+- **the graph:** which steps hold up the most work, and how long each is likely to take, from the metrics;
+- **the machine:** the processors and memory the user allots to the project, against what each step says it needs;
+- **the tokens,** where the harness reports them: budgets, rate limits, and what parallel work costs in conflicts and
+  repeated verifications. Two tasks changing the same files may cost more tokens than the time saved is worth, and the
+  user says what an hour is worth.
 
-It needs a branch and a worktree per task (ATM-1149), an order to merge them in, and a detailed design of its own. The
-first version records time and tokens for each attempt, so it starts with real numbers. As atm runs nothing, what a step
-needs of the machine is stated, not measured.
+It gets a detailed design of its own. The first version records the time and tokens of each attempt, so it starts with
+real numbers. As atm runs nothing, what a step needs of the machine is stated, not measured.
 
-**Left for later:** a program as the driver (§4.2), teams shared between projects.
+**Left for later:** building on work not verified yet, a program as the driver (§4.2), teams shared between projects.
 
 ## 11. Questions for Hakan
 
@@ -357,7 +416,12 @@ needs of the machine is stated, not measured.
    way to say who must approve.*
 8. **Does the broker suggest agents only, and people when named or when no agent can?** *Recommended: yes (§5.2).*
 
-Agreed: one task at a time at first, with the parallel runner soon after (c34). People and agents on one team (c25).
+9. **Do steps of several tasks overlap in the first version, within limits you set?** *Recommended: yes, as its sixth
+   part (§10).* Most of the time saved comes from building one task while another is verified, and that needs no
+   weighing of resources or tokens. That part comes right after.
+
+Agreed: atm later weighs the machine and the tokens to decide how much to run at once (c34), and what runs in parallel is
+steps (c54). People and agents are on one team (c25).
 
 ## Sources
 
