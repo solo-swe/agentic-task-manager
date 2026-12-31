@@ -10,6 +10,9 @@ The user defines a **team** of agents and people, and a **factory workflow**. Fo
 own agent session starts those members as its subagents and records what came of each step. atm updates the steps, and
 sends work back until every verification passes. **Metrics** record how the agents did, and improve the suggestions.
 
+What to do next works like a priority queue of ready steps, from all the sprint's tasks. atm doesn't store it: it works
+it out again from the steps each time it is asked (§6.6, and in detail in ATM-1473).
+
 1. **atm runs nothing** (§4). It plans, suggests, records and refuses. Starting agents and running tests stay with the
    user's harness, under its permissions. Invariant I24 (atm runs no command it is given) stays as it is.
 2. **The workflow is held by atm, not by an agent's memory** (§4.2). A task can't be done while a step is open, and the
@@ -297,9 +300,35 @@ gantt
 - **Things there is one of,** such as a VM or a test port, are named by the steps that need them. Two such steps never
   run together. A test measured against a time budget can ask for the machine to itself.
 
-**Finishing comes before starting.** Of the ready steps, atm suggests first those that bring a task closest to done, so
-the sprint doesn't end up with many tasks begun and none merged. After that come the steps that hold up the most work,
-then the task's priority.
+**How atm chooses what is next.** Think of a priority queue whose entries are **ready steps**, such as "ATM-5: code
+review", not tasks. It is never stored. What is stored is each step with its state and attempts, the dependencies and
+the user's limits. When the session records a result or asks what is next, atm works the queue out again:
+
+1. **Collect** the steps that are ready: not started, with every step and task they depend on done.
+2. **Sort** them, each rule deciding only between steps the ones before it leave equal:
+   1. steps of tasks already open, before a task not begun yet. Finishing comes before starting, or the sprint ends up
+      with many tasks begun and none merged;
+   2. the task's priority, or that of the most urgent task waiting for it;
+   3. the fewest steps left until the task is done;
+   4. the most work waiting for it;
+   5. the lowest task number, so the same facts always give the same order.
+3. **Fit:** go down the list and take each step that the limits, and the things there is one of, still leave room for. A
+   step that doesn't fit is passed over, not waited for.
+4. **Answer** with the steps to start now, each with its suggested member and brief, and with what waits and why.
+
+For example, with room for one build and one heavy test, while nothing is running:
+
+| Ready step | Task | Why it is there | Answer |
+|---|---|---|---|
+| ATM-5: e2e tests | open, P1 | two steps left | start |
+| ATM-6: build, again | open, P1 | five steps left, a review failed | start |
+| ATM-8: build | not begun, P0 | a new task comes after open ones | waits: one build at a time |
+
+A stored queue would have to be corrected at every result, edit and sync, and two clones could disagree about it. Worked
+out each time, it can't be out of date. A person or the session may still take any other ready step.
+
+Right after the first version, weighing the machine and the tokens (§10) replaces the sorting and the fixed limits. What
+goes in and what comes out stay the same. ATM-1473 has the detail of the rules above.
 
 **How many at once,** in the first version, are limits the user sets for the project on this machine: tasks open
 together, builds together, and heavy tests together. A sensible start is two tasks, one build and one heavy test: one
