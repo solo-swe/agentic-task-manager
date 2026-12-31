@@ -30,21 +30,42 @@ it out again each time a step ends. §4.3 shows the loop, with an example.
 ## 2. The parts
 
 ```mermaid
-flowchart LR
-  user([User]) -- talks to --> session[The user's session<br/>the executor]
-  workflow[Factory workflow] --> steps[(The task's steps<br/>held by atm)]
-  team[Team] --> broker[Broker<br/>atm's suggestion]
-  metrics[Metrics] --> broker
-  budget[Token budget<br/>what is spent and left] --> broker
-  steps -- "tokens of each attempt" --> budget
-  steps -- "ready steps" --> broker
-  broker -- "step and suggested member" --> session
-  session -- starts --> agents[Agent members<br/>its subagents]
-  agents -- "work and results" --> session
-  session -- records --> steps
-  people([People on the team]) -- "work, reviews, approvals" --> steps
-  steps --> metrics
+flowchart TB
+  subgraph peopleSide[People]
+    direction LR
+    user(["🧍<br/>User"])
+    people(["🧍🧍<br/>People on the team"])
+  end
+  subgraph harness["Harness: Claude Code, Codex, … (runs everything)"]
+    direction LR
+    session[The user's session<br/>the executor]
+    agents[Agent members<br/>its subagents]
+    commands[Test commands]
+    session -- "starts, with a brief" --> agents
+    agents -- "work and results" --> session
+    session -- runs --> commands
+  end
+  subgraph atm["atm (runs nothing: plans, suggests, records, refuses)"]
+    direction LR
+    workflow[Factory workflow] --> steps[(The tasks' steps)]
+    steps -- "ready steps" --> broker[Broker]
+    team[Team] --> broker
+    steps --> metrics[Metrics] --> broker
+    steps --> budget[Token budget] --> broker
+  end
+  user -- talks to --> session
+  user -- "approves, accepts definitions, sets limits" --> atm
+  people -- "work, reviews, approvals" --> steps
+  session -- "records results" --> steps
+  broker -- "steps to start, suggested members" --> session
 ```
+
+What crosses each boundary:
+
+- **Between the harness and atm,** only atm's commands, which the session runs, and their answers. atm never reaches into
+  the harness.
+- **Between people and atm,** its page, the app and its commands. Approvals go this way, never through the session.
+- **Between the user and the harness,** the conversation, and the harness's own permission prompts.
 
 | Part | Responsible for | Is |
 |---|---|---|
@@ -257,6 +278,8 @@ flowchart TB
   running -- a step ends --> result
   answer -- "no, all that is left waits on a person" --> listen[The session listens]
   listen -- "a person approves, reviews or answers" --> result
+  answer -- "no, nothing fits the token budget" --> pause[The session waits for the reset]
+  pause -- "the reset, or a raised limit" --> result
   answer -- "no, every task is done" --> stop[The sprint is ready for its demo]
 ```
 
@@ -266,6 +289,10 @@ what came of them. It works like a priority queue whose entries are ready steps,
 **A person's step turns it too.** Such a step doesn't count as running, and the session listens for its end in the
 background, as it listens for review comments today. That covers an approval on atm's page and a verdict that comes with
 a sync. Where a harness can't listen, the user's next message or a new session starts the loop again.
+
+**So does the token budget,** when ready steps are left and none fits it. atm says so with the time, such as "nothing
+fits until 14:00", and the board shows it. The session's listening ends at that time, or when the user raises a limit.
+A budget with no reset, such as a sprint's, waits for the user.
 
 **1. A step is ready** when all of these hold:
 
@@ -289,10 +316,11 @@ the build-verify loop (§6.2), seen from here.
 4. the most work waiting for it;
 5. the lowest task number, so the same facts always give the same order.
 
-**3. Fitted:** atm goes down the list and takes each step that the limits, and the things there is one of (§6.6), still
-leave room for. A step that doesn't fit is passed over until it has been ready for too long (30 minutes to start with).
-Then nothing new that would keep it from fitting starts before it. Otherwise a test that needs the machine to itself
-might never run.
+**3. Fitted:** atm goes down the list and takes each step that the limits, the things there is one of (§6.6) and the
+token budget (§6.9) still leave room for. A step that doesn't fit is passed over. One kept from a place or the machine
+for too long (30 minutes to start with) is waited for: nothing new that would keep it from fitting starts before it.
+Otherwise a test that needs the machine to itself might never run. A step that waits for tokens never holds up others
+this way, or one costly step would stop all the cheap ones.
 
 **4. Answered:** the steps to start now, each with its suggested member and brief, and what waits and why.
 
@@ -391,8 +419,8 @@ passes it on, so what a member is told doesn't depend on what the session rememb
   - **reviews and manual tests** stand, unless the fix touches what they looked at or the workflow says otherwise. atm
     judges that from the files changed. A reviewer asked again gets only what changed;
   - **user approval** comes last, once, on the last commit. Only a refusal sends work back.
-- The loop stops for the user at the workflow's limit. Rounds and time always count. Tokens count only where the harness
-  reports them (§7), and atm says so when a workflow sets a token limit it can't apply.
+- The loop stops for the user at the workflow's limit of rounds, time or tokens. Tokens are those the harness
+  reports, else an estimate (§6.9).
 
 Today an approval stops counting at any new commit. For a task with steps, the rule for reviews above replaces that.
 
@@ -554,9 +582,9 @@ looks ahead at what can still be spent.
 
 | Question | From |
 |---|---|
-| What was spent, by task, sprint, member and model? | the tokens each attempt recorded, and the session's own, which would otherwise go unseen |
+| What was spent, by task, sprint, member and model? | the tokens of each attempt and of the session itself: reported, else estimated |
 | What is left? | the user's limits, less what was spent, and what the session reports of the provider's limits |
-| What will this step cost? | earlier attempts at such steps, by kind, complexity, size and model |
+| What will this step cost? | the same estimate, made before the step |
 
 **Who uses it:**
 
@@ -574,14 +602,31 @@ looks ahead at what can still be spent.
   of it the factory may use. When a harness says a limit is reached, the session reports it, and atm leaves that model
   out until the reset.
 
-**What isn't known is said.** Not every harness reports tokens (§7). Spending is then shown as "at least" what was
-recorded, with the number of attempts that reported nothing, and rounds and time are the limits that hold.
+**Reported tokens when there are any, else an estimate.** Not every harness reports them (§7). atm estimates an
+attempt from the first of these that it has:
+
+1. attempts at steps of the same kind, complexity, size and model that did report;
+2. the same with the nearest complexity, size or model;
+3. a starting figure atm brings for each kind of step, size and level.
+
+So the budget and every token limit work in any harness. An estimate is marked as one wherever it shows: "120k tokens,
+40k of them estimated". The metrics compare members and models by reported tokens only, or an estimate would be
+compared with itself. An estimate can be far off, so a limit reached mostly by estimates says so, and the user can
+correct the figures.
 
 **Only a person sets or raises a limit.** An agent may say one is too low.
 
-What is stored apart is the prices, the user's limits, and a provider's limit the session reported. Everything else is
-worked out from the attempts, so there is no second record to keep in step. A price is kept with each attempt as it was then, so a new price doesn't change old costs.
-ATM-1472 has the detail, with the metrics.
+**What is stored,** besides the attempts, and where:
+
+| Kept | Where | Why |
+|---|---|---|
+| Prices, and the budgets of tasks and sprints | the project's store, synced | they are the same for everyone on the project |
+| A subscription's allowance, and a limit the provider reached | this machine | they belong to a person's account. One person's used-up allowance says nothing of another's |
+| The session's own tokens, by sprint | the project's store, synced | one session drives several tasks at once, so they count toward the sprint and no single task |
+
+What was spent and what is left are worked out from these, so there is no second record to keep in step. A
+price is kept with each attempt as it was then, so a new price doesn't change old costs. ATM-1472 has the detail, with
+the metrics.
 
 ## 7. Any harness
 
@@ -615,7 +660,7 @@ briefs and the record are atm's, so they are the same everywhere. What a harness
 | Tool limits for each member | the brief states them | nothing holds the member to them |
 | Work in the background | one step at a time | time |
 | Hook to keep it going | the skill alone tells it to go on | it may stop early, which the board shows |
-| Token count | tokens and cost are shown as unknown, never as zero | no token limit, and fewer metrics |
+| Token count | atm estimates the tokens, and marks them as estimated (§6.9) | less exact limits and costs, and fewer metrics |
 
 **A review without subagents** is the one case that needs care, as the session would be judging its own work. It still
 reviews, from the reviewer's brief, and fixes what it finds. That counts as a self-check and never as an approval
