@@ -131,30 +131,28 @@ describe('NeedsYouMenu', () => {
   });
 
   describe('with a store switch this clone cannot follow yet (ATM-1440)', () => {
-    const SWITCH: StoreSwitch = {
-      to: { store: 'laterdb', reviews: 'folder' },
-      part: 'tasks',
-      needs: { kind: 'needs_atm' },
-    };
-    const said = 'This project moved to laterdb: update atm to follow it.';
+    const said = 'this project moved to laterdb: update atm to follow it';
+    const SWITCH: StoreSwitch = { needs: { kind: 'atm' }, line: said };
+    const notice = (container: HTMLElement) => container.querySelector('#store-switch-need');
 
-    it('counted and listed first, saying what to do, before the tasks', async () => {
+    it('counted, and said as atm says it above the tasks, as a line and not a choice', async () => {
       const { chip, menu, rows, container } = setup(ITEMS.slice(0, 1), { storeSwitch: SWITCH });
       expect(chip).toHaveTextContent('2 need you');
       expect(chip).toHaveAttribute('title', 'Show what needs you');
       await fireEvent.click(chip!);
       expect(menu()).toHaveAttribute('aria-label', 'What needs you');
-      expect(rows()[0]).toHaveTextContent(said);
-      expect(rows()[1].dataset.id).toBe('T-005');
-      expect(container.querySelector('#store-switch-need')).toBe(rows()[0]);
+      expect(notice(container)).toHaveTextContent(said);
+      expect(notice(container)?.getAttribute('role')).toBeNull();
+      expect(rows().map((r) => r.dataset.id)).toEqual(['T-005']);
     });
 
-    it('alone: the chip lists it, there being nothing to open', async () => {
-      const { chip, menu, rows, onopen } = setup([], { storeSwitch: SWITCH });
+    it('alone: the chip opens the list with it, there being nothing to open', async () => {
+      const { chip, menu, rows, onopen, container } = setup([], { storeSwitch: SWITCH });
       expect(chip).toHaveTextContent('1 needs you');
       await fireEvent.click(chip!);
       expect(menu()).not.toBeNull();
-      expect(rows().map((r) => r.textContent?.trim())).toEqual([said]);
+      expect(notice(container)).toHaveTextContent(said);
+      expect(rows()).toEqual([]);
       expect(onopen).not.toHaveBeenCalled();
     });
   });

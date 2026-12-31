@@ -21,7 +21,7 @@ use atm_db::{
 use atm_review::ReviewStore;
 use atm_vcs::Vcs;
 
-use crate::store_switch::StoreSwitch;
+use crate::store_switch::{StoreSwitch, SwitchOrigin};
 
 pub use collection_data::CollectionData;
 use collection_data::VocabularyCache;
@@ -176,7 +176,7 @@ impl Project {
             self.local_record()
                 .read()
                 .upstream_switch()
-                .and_then(|to| StoreSwitch::of(self.runtime(), to))
+                .and_then(|to| StoreSwitch::of(self.runtime(), to, SwitchOrigin::Upstream))
         })
     }
 

@@ -87,14 +87,13 @@ describe('ProjectLevel (ATM-1393)', () => {
     dashboard.projects[0].summary = {
       ...dashboard.projects[0].summary!,
       store_switch: {
-        to: { store: 'laterdb', reviews: 'folder' },
-        part: 'tasks',
-        needs: { kind: 'needs_user', step: 'sign in with `cloud login`' },
+        needs: { kind: 'user_step', step: 'sign in with `cloud login`' },
+        line: 'this project moved to cloud: sign in with `cloud login` to follow it',
       },
     };
     const { container } = render(ProjectLevel, { workspace: 'default', scope: { kind: 'project', id: 'atm' } });
     const notice = container.querySelector('#store-switch-notice');
-    expect(notice).toHaveTextContent('This project moved to laterdb: sign in with `cloud login` to follow it.');
+    expect(notice).toHaveTextContent('this project moved to cloud: sign in with `cloud login` to follow it');
     expect(notice?.nextElementSibling?.id).toBe('project-level');
     const other = render(ProjectLevel, { workspace: 'default', scope: { kind: 'project', id: 'sdb' } });
     expect(other.container.querySelector('#store-switch-notice')).toBeNull();

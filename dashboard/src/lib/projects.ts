@@ -5,11 +5,13 @@ import type { ProjectEntry, ProjectSummary } from './load';
 export const ACTIVE_DAYS = 14;
 const DAY_MS = 24 * 3_600_000;
 
-/** What needs the user: tasks in review, blocked on a question for them or to do together, and code reviews waiting
- * on them (ATM-606; a task in review through one of those is counted once, by the server) */
+/** What needs the user: tasks in review, blocked on a question for them or to do together, code reviews waiting on
+ * them (ATM-606; a task in review through one of those is counted once, by the server), and a store switch this clone
+ * can't follow yet (ATM-1440) */
 export function needsYou(p: ProjectEntry): number {
   const n = p.summary?.needs_you;
-  return n ? n.review + n.blocked_on_user + (n.together ?? 0) + (n.code_reviews ?? 0) : 0;
+  const switchWaits = p.summary?.store_switch ? 1 : 0;
+  return n ? n.review + n.blocked_on_user + (n.together ?? 0) + (n.code_reviews ?? 0) + switchWaits : 0;
 }
 
 /** Code reviews waiting on the user in a project (ATM-606): their decision or round, or answered since they wrote */

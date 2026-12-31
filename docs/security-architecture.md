@@ -2523,9 +2523,15 @@ and the step is only shown, never run.
 - **What reads it:** `atm sync` and `atm project status` (a line, and `waiting` / `store_switch` in their JSON), every
   command an agent runs (the line on stderr), and the dashboard (the project summary's `store_switch`, shown in what
   needs you and on the project's level). Each shows the line as text; the dashboard renders it as text, not Markdown.
-- **Tests:** atm-db `store_registry/tests.rs`, atm-common's record round trip, atm-lib `store_switch/tests.rs`, the
-  scenario `a_clone_seeing_a_switch_to_a_store_this_atm_doesnt_have`, the dashboard's `store-switch.test.ts`,
-  `NeedsYouMenu` and `ProjectLevel` component tests.
+- **A key from a config file is outside text** (it may come from the remote before any pull): atm names a store in its
+  own words only when its key looks like one, lowercase letters, digits and `-`, at most 32 characters
+  (`plain_store_key`), and says "a store this atm doesn't know" otherwise; the same for the refusal to open a store with
+  no factory. The switch is served as its line and its need, never the keys. The user's step is atm's own words.
+- **Tests:** atm-common `a_store_key_should_be_shown_only_when_it_looks_like_a_short_name`, atm-db
+  `store_registry/tests.rs`, atm-common's record round trip, atm-lib `store_switch/tests.rs` (a sentence as a key,
+  never served), atm-cli's reminder test and the scenarios in `a_clone_seeing_a_switch_to_a_store_this_atm_doesnt_have`
+  (a sentence as the key, a real switch pulled, a pull with no sync first), and the dashboard's `needsYou`,
+  `NeedsYouMenu` and `ProjectLevel` tests.
 
 **Release 0.53.0 (the sprint atm on sidedb, released by ATM-1404).** The sprint's changes record their invariants in
 the tables and entries above as they landed. Together:

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use atm_common::project_config::store_this_atm_lacks;
 use atm_common::{Actor, Error, ProjectConfig, Result};
 
 use crate::LocalRecord;
@@ -34,14 +35,13 @@ impl UserStep {
     }
 }
 
-/// What a store needs before a clone can use it (ADR-022 §9): nothing, an atm build that has it, or a step only the
-/// user can take. atm never installs, fetches or runs anything for a store by itself.
+/// What a store needs before a clone can use it (ADR-022 §9): an atm build that has it, or a step only the user can
+/// take. atm never installs, fetches or runs anything for a store by itself.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(tag = "kind", content = "step", rename_all = "snake_case")]
-pub enum StoreReadiness {
-    Ready,
-    NeedsAtm,
-    NeedsUser(UserStep),
+pub enum StoreNeed {
+    Atm,
+    UserStep(UserStep),
 }
 
 /// The store implementations atm can open, by key, and what opens a project's local record.
@@ -77,35 +77,31 @@ impl StoreRegistry {
     }
 
     /// What the store `key` names needs before use: another atm when none is registered under it, the user's step
-    /// when one is required, nothing otherwise.
+    /// when one is required; none when it is ready.
     #[must_use]
-    pub fn readiness(&self, key: &str) -> StoreReadiness {
+    pub fn need(&self, key: &str) -> Option<StoreNeed> {
         if !self.factories.contains_key(key) {
-            return StoreReadiness::NeedsAtm;
+            return Some(StoreNeed::Atm);
         }
-        self.steps.get(key).map_or(StoreReadiness::Ready, |step| {
-            StoreReadiness::NeedsUser(step.clone())
-        })
+        self.steps.get(key).cloned().map(StoreNeed::UserStep)
     }
 
     /// The store `store_key` names, opened by its factory with `store_params`, the project's configuration, writing as
     /// `author`.
     ///
     /// # Errors
-    /// `Invalid` for a key no implementation is registered under, naming those that are; what the factory refuses.
+    /// `Invalid` for a key no implementation is registered under, saying another atm is needed
+    /// ([`store_this_atm_lacks`]); what the factory refuses.
     pub fn open_store(
         &self,
         store_key: &str,
         store_params: &ProjectConfig,
         author: Option<&Actor>,
     ) -> Result<TaskStore> {
-        let factory = self.factories.get(store_key).ok_or_else(|| {
-            let known: Vec<&str> = self.keys().collect();
-            Error::Invalid(format!(
-                "the store {store_key:?} isn't one atm knows ({})",
-                known.join(", ")
-            ))
-        })?;
+        let factory = self
+            .factories
+            .get(store_key)
+            .ok_or_else(|| Error::Invalid(store_this_atm_lacks(store_key)))?;
         factory(store_params, author)
     }
 

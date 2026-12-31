@@ -4,7 +4,6 @@
   import type { ReviewForYou, StoreSwitch } from '$generated/api';
   import type { NeedsYouItem } from '../waiting';
   import { taskLabel } from '../keys';
-  import { storeSwitchLine } from '../store-switch';
   import HintScroll from '../ui/HintScroll.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
 
@@ -97,6 +96,11 @@
             id={menuId}
             style:translate={shift ? `${shift}px 0` : undefined}
           >
+            <!-- A store switch this clone can't follow yet (ADR-022 §9): what to do, as atm says it, above the list;
+                 there is nothing to open -->
+            {#if storeSwitch}
+              <span class="needs-you-switch" id="store-switch-need">{storeSwitch.line}</span>
+            {/if}
             <!-- A long list scrolls in the popup, without a scroll bar: "▲ N more" / "▼ N more" at the cut edges, as the
                  dashboard's other lists (ATM-640); the arrows bring the row they move to into view -->
             <HintScroll
@@ -106,16 +110,6 @@
               body="needs-you-list"
               tabbable={false}
             >
-              <!-- A store switch this clone can't follow yet (ADR-022 §9): what to do, first; there is nothing to open -->
-              {#if storeSwitch}
-                <DropdownMenu.Item>
-                  {#snippet child({ props })}
-                    <span {...props} class="needs-you-row needs-you-switch" id="store-switch-need"
-                      >{storeSwitchLine(storeSwitch)}</span
-                    >
-                  {/snippet}
-                </DropdownMenu.Item>
-              {/if}
               {#each items as task (task.id)}
                 <DropdownMenu.Item onSelect={() => onopen(task.id)}>
                   {#snippet child({ props })}
@@ -186,8 +180,12 @@
   }
   .needs-you-switch {
     color: var(--yellow);
-    cursor: default;
-    white-space: normal;
+    display: block;
+    font-size: var(--text-md);
+    padding: var(--space-3) var(--space-4);
+  }
+  .needs-you-switch::first-letter {
+    text-transform: uppercase;
   }
   .needs-you-row:hover,
   .needs-you-row:focus-visible {

@@ -67,9 +67,9 @@ run:
   project's own copy and never waits for the remote: your writes go out with `atm sync`, or through `atm service`
   while it shows the project, its tasks and its reviews alike. When one of the two syncs and the other fails, it says
   which. On the task files it says git carries them (`atm docs claims`). When the project moved to a store this atm
-  can't use yet, it says so ("this project moved to laterdb: update atm to follow it"), as every command then does on
-  stderr: your work stays on the clone's stores and is safe; tell the user what it says, and never install or run
-  anything for it yourself
+  can't use yet, it says so ("this project moved to laterdb: update atm to follow it, before you pull"), as every
+  command then does on stderr: your work stays on the clone's stores and is safe while you don't pull; tell the user
+  what it says, don't pull, and never install or run anything for it yourself, nor change the project's config
 - `atm vcs commit <id> --file F …`: commit the task's files (`atm docs rules`)
 - `atm code annotate <path>[:<first>-<last>] [--at REV] [--json]`: what is behind lines before you change them: the
   task that wrote each, every commit that changed it, the review rounds it went through and the comments on it (on an

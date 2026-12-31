@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use atm_common::project_config::REVIEWS_KEY;
+use atm_common::project_config::{REVIEWS_KEY, store_this_atm_lacks};
 use atm_common::{Clock, Error, ProjectConfig, Result, TASK_DIR};
 
 use crate::ReviewStore;
@@ -46,7 +46,7 @@ pub fn review_store_keys() -> Vec<&'static str> {
 /// The key of the review store `config` names (its `reviews`), [`DEFAULT_REVIEW_STORE`] when it names none.
 ///
 /// # Errors
-/// `Invalid` for a key atm doesn't know, naming those it does.
+/// `Invalid` for a key atm doesn't know, saying another atm is needed ([`store_this_atm_lacks`]).
 pub fn review_store_key(config: &ProjectConfig) -> Result<&'static str> {
     let Some(name) = config.get(REVIEWS_KEY) else {
         return Ok(DEFAULT_REVIEW_STORE);
@@ -54,12 +54,7 @@ pub fn review_store_key(config: &ProjectConfig) -> Result<&'static str> {
     review_store_keys()
         .into_iter()
         .find(|key| *key == name)
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "the review store {name:?} isn't one atm knows ({})",
-                review_store_keys().join(", ")
-            ))
-        })
+        .ok_or_else(|| Error::Invalid(store_this_atm_lacks(name)))
 }
 
 /// The review store `config` names, of the project at its root, stamping by `clock` and asking `git`.

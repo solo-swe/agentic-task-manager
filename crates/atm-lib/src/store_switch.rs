@@ -5,7 +5,7 @@ use atm_common::project_config::{
 };
 use atm_common::sync_status::SyncUrgency;
 use atm_common::{CommitSha, ConfigValues, ObjectId, ProjectConfig, ProjectPath, Result, TASK_DIR};
-use atm_db::{LocalRecord, StoreReadiness};
+use atm_db::{LocalRecord, StoreNeed};
 use atm_review::ReviewStore as _;
 use atm_review::open::DEFAULT_REVIEW_STORE;
 use atm_vcs::{Rev, Vcs, VersionControl};
@@ -30,66 +30,107 @@ pub enum StorePart {
     Reviews,
 }
 
+/// Where a clone saw a store switch it can't follow: its branch's upstream, not pulled yet, or its checked-out
+/// configuration, pulled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwitchOrigin {
+    Upstream,
+    CheckedOut,
+}
+
+/// What a store switch this clone can't follow yet says, to people and agents alike.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(transparent)]
+pub struct SwitchLine(String);
+
+impl SwitchLine {
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// A store switch this clone can't follow yet (ADR-022 §9): the stores the project moved to, the one of them that
-/// isn't ready, and what it needs. The clone stays on its stores and keeps working meanwhile.
+/// isn't ready, where the clone saw it, and what it needs. The clone stays on its stores and keeps working
+/// meanwhile. Served as what it needs and what it says, never as the stores' keys, which come from a config file
+/// atm didn't write.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub struct StoreSwitch {
+    #[serde(skip)]
     pub to: ProjectStores,
+    #[serde(skip)]
     pub part: StorePart,
-    pub needs: StoreReadiness,
+    #[serde(skip)]
+    pub origin: SwitchOrigin,
+    pub needs: StoreNeed,
+    pub line: SwitchLine,
+}
+
+fn need_of(runtime: &dyn ProjectRuntime, to: &ProjectStores) -> Option<(StorePart, StoreNeed)> {
+    let tasks = runtime.stores().need(to.store.as_str());
+    let reviews = (!atm_review::open::review_store_keys().contains(&to.reviews.as_str()))
+        .then_some(StoreNeed::Atm);
+    match (tasks, reviews) {
+        (Some(StoreNeed::UserStep(_)) | None, Some(reviews)) => Some((StorePart::Reviews, reviews)),
+        (Some(tasks), _) => Some((StorePart::Tasks, tasks)),
+        (None, None) => None,
+    }
 }
 
 impl StoreSwitch {
-    /// The switch to `to`, when one of its stores isn't ready in `runtime`: the task store's need first, unless it is
-    /// only the user's step and the review store needs another atm. None when both are ready.
+    /// The switch to `to` seen at `origin`, when one of its stores isn't ready in `runtime`: the task store's need
+    /// first, unless it is only the user's step and the review store needs another atm. None when both are ready.
     #[must_use]
-    pub fn of(runtime: &dyn ProjectRuntime, to: &ProjectStores) -> Option<Self> {
-        let tasks = runtime.stores().readiness(to.store.as_str());
-        let reviews = if atm_review::open::review_store_keys().contains(&to.reviews.as_str()) {
-            StoreReadiness::Ready
-        } else {
-            StoreReadiness::NeedsAtm
-        };
-        let (part, needs) = match (tasks, reviews) {
-            (StoreReadiness::Ready, StoreReadiness::Ready) => return None,
-            (tasks @ StoreReadiness::NeedsAtm, _) => (StorePart::Tasks, tasks),
-            (_, reviews @ StoreReadiness::NeedsAtm) | (StoreReadiness::Ready, reviews) => {
-                (StorePart::Reviews, reviews)
-            }
-            (tasks, StoreReadiness::Ready | StoreReadiness::NeedsUser(_)) => {
-                (StorePart::Tasks, tasks)
-            }
-        };
+    pub fn of(
+        runtime: &dyn ProjectRuntime,
+        to: &ProjectStores,
+        origin: SwitchOrigin,
+    ) -> Option<Self> {
+        let (part, needs) = need_of(runtime, to)?;
+        let line = said(to, part, origin, &needs);
         Some(Self {
             to: to.clone(),
             part,
+            origin,
             needs,
+            line,
         })
     }
 
-    /// What it says to people and agents: where the project moved, and what to do to follow it.
+    /// What it says: where the project moved, and what to do to follow it.
     #[must_use]
-    pub fn line(&self) -> String {
-        let store = match self.part {
-            StorePart::Tasks => self.to.store.as_str(),
-            StorePart::Reviews => self.to.reviews.as_str(),
-        };
-        match &self.needs {
-            StoreReadiness::NeedsUser(step) => {
-                format!(
-                    "this project moved to {store}: {} to follow it",
-                    step.as_str()
-                )
-            }
-            StoreReadiness::Ready | StoreReadiness::NeedsAtm => {
-                format!("this project moved to {store}: update atm to follow it")
-            }
-        }
+    pub fn line(&self) -> &str {
+        self.line.as_str()
     }
 }
 
+fn said(
+    to: &ProjectStores,
+    part: StorePart,
+    origin: SwitchOrigin,
+    needs: &StoreNeed,
+) -> SwitchLine {
+    let store = match part {
+        StorePart::Tasks => to.store.plain(),
+        StorePart::Reviews => to.reviews.plain(),
+    };
+    let moved = store.map_or_else(
+        || "moved to a store this atm doesn't know".to_owned(),
+        |store| format!("moved to {store}"),
+    );
+    let todo = match needs {
+        StoreNeed::Atm => "update atm".to_owned(),
+        StoreNeed::UserStep(step) => step.as_str().to_owned(),
+    };
+    let before = match origin {
+        SwitchOrigin::Upstream => ", before you pull",
+        SwitchOrigin::CheckedOut => "",
+    };
+    SwitchLine(format!("this project {moved}: {todo} to follow it{before}"))
+}
+
 fn has_store(runtime: &dyn ProjectRuntime, stores: &ProjectStores) -> bool {
-    StoreSwitch::of(runtime, stores).is_none()
+    need_of(runtime, stores).is_none()
 }
 
 /// What a project opens on (ADR-022 §8), from where the clone's record says its data is and the stores its
@@ -165,7 +206,7 @@ pub fn follow_checked_out(
 ) -> Result<(ProjectConfig, Option<StoreSwitch>)> {
     let history = vcs.map(|vcs| &**vcs);
     let named = named_stores(&config);
-    let unready = StoreSwitch::of(runtime, &named);
+    let unready = StoreSwitch::of(runtime, &named, SwitchOrigin::CheckedOut);
     let checked_out = head_of(history);
     let newer = |since: &CommitSha| has_commit(history, since);
     let step = |recorded: Option<&DataLocation>| {

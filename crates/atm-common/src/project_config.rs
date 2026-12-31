@@ -36,6 +36,30 @@ pub const FILE_KEYS: [&str; 8] = [
     REVIEWS_SYNC_INTERVAL_KEY,
 ];
 
+/// The longest text a store's key is shown as.
+pub const STORE_KEY_MAX: usize = 32;
+
+/// `text` when it looks like a store's short name: lowercase letters, digits and `-`, at most [`STORE_KEY_MAX`]
+/// characters.
+#[must_use]
+pub fn plain_store_key(text: &str) -> Option<&str> {
+    let short = !text.is_empty() && text.len() <= STORE_KEY_MAX;
+    let plain = text
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    (short && plain).then_some(text)
+}
+
+/// What atm says of a store `key` that no store of this build answers to: another atm is needed, the key named only
+/// when it looks like a store's name ([`plain_store_key`]), so a config file from elsewhere can't speak through it.
+#[must_use]
+pub fn store_this_atm_lacks(key: &str) -> String {
+    plain_store_key(key).map_or_else(
+        || "this project is on a store this atm doesn't know: update atm".to_owned(),
+        |key| format!("this project is on {key}, which this atm doesn't have: update atm"),
+    )
+}
+
 macro_rules! store_key {
     ($key:ident, $what:literal) => {
         #[doc = concat!("The key of ", $what, " a project's configuration names (`json-git`, `sidedb`, …).")]
@@ -54,6 +78,14 @@ macro_rules! store_key {
             #[must_use]
             pub fn as_str(&self) -> &str {
                 &self.0
+            }
+
+            /// Its text when it looks like a store's short name (lowercase letters, digits and `-`, at most
+            /// [`STORE_KEY_MAX`] characters), which atm may show in its own words; none for any other text, which a
+            /// config file from elsewhere could hold.
+            #[must_use]
+            pub fn plain(&self) -> Option<&str> {
+                plain_store_key(&self.0)
             }
         }
 

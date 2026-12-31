@@ -70,7 +70,8 @@ fn a_projects_store_is_the_one_its_configuration_names() {
         .unwrap()
         .to_string();
     assert!(
-        refused.ends_with("config: the store \"cloud\" isn't one atm knows (json-git, other)"),
+        refused
+            .ends_with("config: this project is on cloud, which this atm doesn't have: update atm"),
         "{refused}"
     );
     let nowhere = ProjectConfig::of(ConfigValues::of(&[(STORE_KEY, "cloud")]).unwrap());
@@ -79,7 +80,7 @@ fn a_projects_store_is_the_one_its_configuration_names() {
             .err()
             .unwrap()
             .to_string(),
-        "the store \"cloud\" isn't one atm knows (json-git, other)"
+        "this project is on cloud, which this atm doesn't have: update atm"
     );
 }
 

@@ -326,10 +326,17 @@ pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) ->
     }
     let reminds = cli.command.reminds_to_watch() && !other;
     let running = phase("cli: the command");
+    let mut switch_said = false;
     let code = match dispatch(cli.command, ctx, folder) {
         Ok(code) => code,
         Err(error) => {
-            let message = folder.labeled(&error.to_string());
+            let message = match switch_without_data(folder) {
+                Some(line) => {
+                    switch_said = true;
+                    line
+                }
+                None => folder.labeled(&error.to_string()),
+            };
             report(&message, error.code(), as_json);
             error.code()
         }
@@ -337,12 +344,18 @@ pub fn run(cli: Cli, args: &[OsString], folder: &mut commands::WorkingFolder) ->
     drop(running);
     if reminds {
         let _t = phase("cli: reminded to watch reviews");
-        remind_to_watch(folder);
+        remind_to_watch(folder, switch_said);
     }
     code
 }
 
-fn remind_to_watch(folder: &mut commands::WorkingFolder) {
+fn switch_without_data(folder: &mut commands::WorkingFolder) -> Option<String> {
+    let project = folder.project().ok()?;
+    let switch = project.store_switch()?;
+    (!project.store().exists()).then(|| switch.line().to_owned())
+}
+
+fn remind_to_watch(folder: &mut commands::WorkingFolder, switch_said: bool) {
     let found = folder
         .actor(None)
         .and_then(|me| folder.project().map(|project| (me, project)));
@@ -355,7 +368,10 @@ fn remind_to_watch(folder: &mut commands::WorkingFolder) {
     if let Some(line) = atm_lib::review_listen::unread_line(project, &me) {
         esay!(project, "atm: {line}");
     }
-    if let Some(switch) = project.store_switch().filter(|_| me.is_agent()) {
+    if let Some(switch) = project
+        .store_switch()
+        .filter(|_| me.is_agent() && !switch_said)
+    {
         esay!(project, "atm: {}", switch.line());
     }
 }

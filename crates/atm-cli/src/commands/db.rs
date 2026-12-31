@@ -696,7 +696,7 @@ pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
         say!(project, "{}", sync_line(what, outcome));
     }
     if let Some(waiting) = &report.waiting {
-        say!(project, "{}", sentence(&waiting.line()));
+        say!(project, "{}", sentence(waiting.line()));
     }
     Ok(())
 }

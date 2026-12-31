@@ -57,12 +57,11 @@ fn a_review_store_atm_doesnt_know_or_one_nowhere_is_refused() {
         .err()
         .unwrap()
         .to_string();
-    assert!(
-        unknown.starts_with("the review store \"cloud\" isn't one atm knows ("),
-        "{unknown}"
+    assert_eq!(
+        unknown,
+        "this project is on cloud, which this atm doesn't have: update atm"
     );
     for key in review_store_keys() {
-        assert!(unknown.contains(key), "{unknown}");
         let nowhere = ProjectConfig::of(ConfigValues::of(&[(REVIEWS_KEY, key)]).unwrap());
         let refused = open(&nowhere, epoch(), outside_git())
             .err()

@@ -290,14 +290,42 @@ fn only_an_agent_with_something_to_watch_is_reminded() {
         memory.runtime(),
         memory.open("p1").with_actor(Some("Hakan".into())),
     );
-    remind_to_watch(&mut as_person);
-    remind_to_watch(&mut nowhere());
-    remind_to_watch(&mut folder(json!([]), json!([]), json!({})));
+    remind_to_watch(&mut as_person, false);
+    remind_to_watch(&mut nowhere(), false);
+    remind_to_watch(&mut folder(json!([]), json!([]), json!({})), false);
     let dir = atm_common::test_dir::TestDir::new();
     let mut unopened = crate::commands::test_project::project_folder_in(&dir);
     dir.with_file(".agentic-task-manager/config", "store = cloud\n");
-    remind_to_watch(&mut unopened);
+    remind_to_watch(&mut unopened, false);
     assert_eq!(printed_err(), "");
+}
+
+#[test]
+fn an_agent_should_be_told_of_a_switch_it_cant_follow_once_and_a_person_not() {
+    let memory = atm_lib::runtime::MemoryRuntime::of(atm_lib::MemoryStore::without_data());
+    let waiting = |actor: &str| {
+        let project = memory.open("p1").with_actor(Some(actor.into()));
+        let mut held = project.local_record().hold().unwrap();
+        held.record
+            .set_upstream_switch(Some(atm_common::project_config::ProjectStores {
+                store: atm_common::project_config::TaskStoreKey::new("laterdb"),
+                reviews: atm_common::project_config::ReviewStoreKey::new("folder"),
+            }));
+        project.local_record().write(held).unwrap();
+        commands::WorkingFolder::with(
+            crate::commands::test_project::nowhere_folder(),
+            memory.runtime(),
+            project,
+        )
+    };
+    remind_to_watch(&mut waiting("claude:abc"), false);
+    assert_eq!(
+        printed_err(),
+        "atm: this project moved to laterdb: update atm to follow it, before you pull\n"
+    );
+    remind_to_watch(&mut waiting("claude:abc"), true);
+    remind_to_watch(&mut waiting("Hakan"), false);
+    assert_eq!(printed_err(), "", "said already, and not to a person");
 }
 
 #[test]

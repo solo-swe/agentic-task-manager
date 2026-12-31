@@ -61,7 +61,7 @@ fn a_project_naming_a_store_atm_doesnt_have_isnt_opened() {
     assert!(
         refused
             .to_string()
-            .ends_with("config: the store \"cloud\" isn't one atm knows (json-git, sidedb)"),
+            .ends_with("config: this project is on cloud, which this atm doesn't have: update atm"),
         "{refused}"
     );
 }

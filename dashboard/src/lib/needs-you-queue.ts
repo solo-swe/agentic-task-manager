@@ -61,7 +61,8 @@ function projectItems(workspace: string, p: QueueProject, choice: NeedsYouChoice
  * What queue mode walks (docs/zoom-shell-design.md §5, step 4; ATM-1417), from what atm's summaries say waits for you,
  * of the kinds the Needs you choice counts: the workspace's projects in their order, and in each its code reviews
  * waiting for you, then its tasks waiting on you, then its inbox while items are open. atm serves no time they began
- * waiting, so the order is theirs, not oldest first.
+ * waiting, so the order is theirs, not oldest first. A store switch the clone can't follow yet (ATM-1440) is counted
+ * as needing you but isn't a stop: there is nothing in atm to open or finish for it.
  */
 export function needsYouQueue(
   workspace: string,

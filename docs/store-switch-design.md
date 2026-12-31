@@ -155,11 +155,17 @@ A clone that can't follow stays on its store and keeps working, its writes safe 
 atm never installs, fetches or runs anything for a store by itself (the security document's rule).
 
 **As built (ATM-1440).**
-- `StoreReadiness` and `UserStep` are atm-db's. `StoreRegistry::readiness(key)` says needs another atm for a key with
-  no factory, the user's step for one registered with `require_step`, ready otherwise.
+- `StoreNeed` (another atm, or the user's `UserStep`) is atm-db's. `StoreRegistry::need(key)` is none for a ready
+  store, another atm for a key with no factory, the user's step for one registered with `require_step`. Opening a
+  store with no factory says the same ("this project is on laterdb, which this atm doesn't have: update atm"), for the
+  review store too, never listing the stores this atm has, which read as a typo to fix.
 - atm-lib's `StoreSwitch` names the stores the project moved to, the one that isn't ready (`StorePart`, the task
-  store's need first unless the review store needs another atm), and what it needs. Its `line()` is what every place
-  says.
+  store's need first unless the review store needs another atm), where the clone saw it (`SwitchOrigin`: upstream, or
+  checked out), and what it needs. Its line is what every place says, made once in atm and served as it is with the
+  need, never the keys: a key is named only when it looks like one (lowercase letters, digits and `-`, at most 32
+  characters, `plain_store_key`), else "a store this atm doesn't know". Seen upstream, it adds "before you pull".
+- When a switch waits and the store the clone is on has no data (the pull removed its files), a command that fails
+  says the switch's line alone, never the store's advice to start a new task list.
 - A clone learns of a switch it can't follow in two ways:
   - Opening (`follow_checked_out`, which now returns it with the config) finds a checked-out config newer than the
     record's commit, naming stores that aren't ready.
@@ -172,8 +178,9 @@ atm never installs, fetches or runs anything for a store by itself (the security
   - `atm sync` prints the line, with `waiting` in its JSON.
   - `atm project status` prints it first, with `store_switch` in its JSON.
   - Agents get it on stderr after every command (`atm: this project moved to laterdb: update atm to follow it`).
-  - The dashboard shows it from the project summary's `store_switch`: first in what needs you (counted there) and above
-    the zoom shell's project level.
+  - The dashboard shows it from the project summary's `store_switch`: counted in what needs you everywhere
+    (`needsYou()`), said above the list in its menu, and above the zoom shell's project level; not a stop of queue
+    mode, as there is nothing in atm to open for it.
 
 ## 7. Limits
 
@@ -182,6 +189,10 @@ atm never installs, fetches or runs anything for a store by itself (the security
 - **Clocks far apart** between clones that haven't synced can order their edits wrongly; synced once, the hybrid clock
   removes it (§1).
 - **Keys**: two offline clones can give one key to different tasks; the existing clash rule renumbers one at a sync.
+- **A switch to a store this atm lacks, pulled anyway** (ATM-1440): the switch removes the old store's files, so a
+  change the clone committed before the pull is only in git's history once the pull takes the deletion, and following
+  later, with an atm that has the store, carries nothing of it. `atm sync` says to update atm before you pull, which
+  keeps everything; carrying from the clone's last commit that had the files is a follow-up.
 
 ## 8. Tests
 

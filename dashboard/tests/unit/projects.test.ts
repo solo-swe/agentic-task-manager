@@ -71,6 +71,15 @@ describe('needsYou and openTasks', () => {
     expect([needsYou(project('b', null)), openTasks(project('b', null))]).toEqual([0, 0]);
   });
 
+  it('count a store switch the clone cannot follow yet as one more (ATM-1440)', () => {
+    const needs_you = { review: 1, blocked_on_user: 0, together: 0, code_reviews: 0 };
+    const store_switch = {
+      needs: { kind: 'atm' as const },
+      line: 'this project moved to laterdb: update atm to follow it',
+    };
+    expect(needsYou(project('a', { needs_you, store_switch }))).toBe(2);
+  });
+
   it('count the code reviews waiting on the user too, and reviewsWaiting those alone', () => {
     const p = project('a', { needs_you: { review: 1, blocked_on_user: 0, together: 2, code_reviews: 3 } });
     expect([needsYou(p), reviewsWaiting(p)]).toEqual([6, 3]);
