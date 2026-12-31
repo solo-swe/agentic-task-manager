@@ -305,9 +305,9 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 
 | | A workflow can say |
 |---|---|
-| WF-3 | **what comes after what:** a step waits for one or several others |
-| WF-4 | **what may run side by side:** steps that don't wait for each other, and where they come together again |
-| WF-5 | what each verification verifies, and so where the work goes back to when it fails. A build or a review can also send it further back, to the design |
+| WF-3 | **what comes after what:** each step names the steps it depends on, one or several. The steps and their dependencies are a graph without circles (a DAG) |
+| WF-4 | **what may run side by side** needs nothing of its own: it follows from the graph. Steps with no path between them may run at once, and a step that depends on several is where they come together |
+| WF-5 | what each verification verifies, and so where the work goes back to when it fails. A build or a review can also send it further back, to the design. Going back isn't a dependency, which would make a circle: it opens an earlier step again, and the graph stays as it is |
 | WF-6 | **loops:** what runs again after a fix, or on the merged result when the shared branch moved, what still stands, and the limits of rounds, time and tokens at which it stops for the user |
 
 **Conditions**
