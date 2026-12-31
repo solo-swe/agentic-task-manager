@@ -144,7 +144,7 @@ is followed by every clone.
 
 ## 6. What a store needs before use
 
-Each store says, before a clone follows into it (`StoreReadiness`, atm-db): **ready**; **needs another atm** (a store
+Each store says, before a clone follows into it (`StoreNeed`, atm-db): **ready**; **needs another atm** (a store
 this build doesn't have: its key unknown); **needs the user** (a step only they can take: what, and how, in words).
 
 A clone that can't follow stays on its store and keeps working, its writes safe by §3 and §4. It says what is needed:

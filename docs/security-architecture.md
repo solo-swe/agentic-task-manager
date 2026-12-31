@@ -2513,7 +2513,7 @@ store, removes the old store's files and commits. It takes no path or URL: only 
   scenarios `tests/cli/store_switch.rs`.
 
 **What a store needs before use (ATM-1440, ADR-022 §9).** A store says whether a clone can use it (atm-db's
-`StoreReadiness`): ready, needs another atm (no store of that key in this build), or needs the user (a step only they
+`StoreRegistry::need`, none or a `StoreNeed`): ready, needs another atm (no store of that key in this build), or needs the user (a step only they
 can take, its words registered with the store by atm's own code, never read from the project). A clone that can't
 follow a switch stays on its stores and says so; **atm never installs, fetches or runs anything for a store by itself**,
 and the step is only shown, never run.

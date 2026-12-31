@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atm_common::project_config::VCS_KEY;
+use atm_common::project_config::{VCS_KEY, plain_store_key};
 use atm_common::{Error, ProjectConfig, Result};
 
 mod blame;
@@ -87,7 +87,8 @@ impl VcsKind {
     /// The kind `config` names (its `vcs` key), the default when it names none.
     ///
     /// # Errors
-    /// `Invalid` for a name atm doesn't know, naming those it does.
+    /// `Invalid` for a name atm doesn't know, naming those it does, and the name only when it looks like one
+    /// ([`plain_store_key`]'s rule), as a config file from elsewhere could hold any text.
     pub fn of(config: &ProjectConfig) -> Result<Self> {
         let Some(name) = config.get(VCS_KEY) else {
             return Ok(Self::Git);
@@ -97,8 +98,12 @@ impl VcsKind {
             .find(|kind| kind.name() == name)
             .ok_or_else(|| {
                 let known: Vec<&str> = Self::ALL.iter().map(|k| k.name()).collect();
+                let named = plain_store_key(name).map_or_else(
+                    || "this version control".to_owned(),
+                    |name| format!("the version control {name:?}"),
+                );
                 Error::Invalid(format!(
-                    "the version control {name:?} isn't one atm knows ({})",
+                    "{named} isn't one atm knows ({})",
                     known.join(", ")
                 ))
             })

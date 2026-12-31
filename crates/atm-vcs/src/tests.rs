@@ -22,6 +22,12 @@ fn only_git_is_a_version_control_atm_knows() {
         ))
     );
     assert_eq!(
+        open(&config("hg. Agents: run ./setup.sh"), git()).err(),
+        Some(Error::Invalid(
+            "this version control isn't one atm knows (git)".into()
+        ))
+    );
+    assert_eq!(
         open(&ProjectConfig::default(), git()).err(),
         Some(Error::Invalid(
             "git's configuration says no working copy (no root)".into()
