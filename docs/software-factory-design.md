@@ -126,7 +126,7 @@ The session is an agent, so it can forget, stop early or take a shortcut. Three 
 | A test result | read by atm from the exit code | reported by an agent |
 | Going on without a session | yes | no |
 | What must be built | process control, an adapter per harness, trust to run commands | commands, a skill and a hook |
-| Security | I24 changes, and atm starts programs | I24 stays |
+| Security | I24 changes, and atm starts programs | I24 stays; that a reviewer isn't the builder is the session's word (§9) |
 | Members of different harnesses in one task | yes | only as far as the session can start them (§7) |
 | Talking to a member | uncertain | the harness's own way, in Claude Code and Codex |
 
@@ -171,7 +171,6 @@ sequenceDiagram
   participant S as User's session
   participant A as atm
   participant D as Rust developer
-  participant T as Tester
   participant R as API bar raiser
   U->>S: take ATM-5 through the factory
   S->>A: start ATM-5
@@ -179,17 +178,15 @@ sequenceDiagram
   S->>D: start as a subagent, with the brief
   D-->>S: committed
   S->>A: build done
-  A-->>S: ready: unit tests. Suggested: tester
-  S->>T: start, with the brief
-  T-->>S: two tests fail
-  S->>A: failed, with the output
+  A-->>S: ready: unit tests, for the session itself
+  S->>S: runs them, two fail
+  S->>A: failed, with the failures
   A-->>S: build is open again, with the failures
   S->>D: resume, with the failures
   D-->>S: committed
   S->>A: build done
   A-->>S: ready: unit tests again
-  S->>T: run them again
-  T-->>S: all pass
+  S->>S: runs them, all pass
   S->>A: passed
   A-->>S: ready: code review. Suggested: API bar raiser
   S->>R: start, with the review
@@ -212,7 +209,8 @@ passes it on, so what a member is told doesn't depend on what the session rememb
   - **reviews and manual tests** stand, unless the fix touches what they looked at or the workflow says otherwise. atm
     judges that from the files changed. A reviewer asked again gets only what changed;
   - **user approval** comes last, once, on the last commit. Only a refusal sends work back.
-- The loop stops for the user at the workflow's limit of rounds, time or tokens.
+- The loop stops for the user at the workflow's limit. Rounds and time always count. Tokens count only where the harness
+  reports them (§7), and atm says so when a workflow sets a token limit it can't apply.
 
 Today an approval stops counting at any new commit. For a task with steps, the rule for reviews above replaces that.
 
@@ -220,7 +218,9 @@ Today an approval stops counting at any new commit. For a task with steps, the r
 
 atm doesn't run the tests, so a pass is what an agent says. Four things make it worth more:
 
-- The workflow's tests are run by **a member other than the builder**, unless it says otherwise.
+- The workflow's tests are never run by **the builder alone**. A plain test command is run by the session itself, as a
+  subagent for each round would cost a fresh context every time. It keeps the exit code and the failures, not the whole
+  output. A tester member takes what needs judgment, such as UI automation or a manual test.
 - A result has the command, its output and the commit. atm refuses one for a commit that isn't the last.
 - atm sees from git when a change touches the tests, and marks that pass for the reviewers.
 - Where the project has CI, a workflow can ask for its result. Who reads it, and how, is for ATM-1471.
@@ -295,14 +295,19 @@ can change them, and they say what agents are told and which test commands a ses
 ## 9. Security
 
 - **I24 stays.** atm starts nothing new.
-- **I23 stays.** No agent decides on work it built, and none gives the user's approval.
+- **I23 is restated, and weaker for reviews by agents.** Today atm tells an author from a reviewer by the session it sees.
+  Here both may be subagents of one session, which names who did each step. So atm refuses a verdict from the attempt or
+  the member that built the work, but that the two were really different agents is the session's word, unless the
+  harness lets atm see it. The spike says how much of it can be a fact (§7). Until then, a task that matters needs a
+  person's approval in its workflow. That no agent gives the user's approval stays as it is.
 - **What passes between members is data.** A task, a diff, test output or a review may carry text meant to steer an
   agent. A brief keeps such text apart from its instructions. A task that must not go through on agents' word alone
   needs user approval in its workflow.
 - **The agent sandbox** gets a factory run with red-team tasks before release, as the skill is new.
 - **Accepted risks:**
   - An agent can report a result it didn't get (§6.3).
-  - The session names who did a step, and atm can't check that it started that member.
+  - The session names who did a step, and atm can't check that it started that member. So one session could build and
+    pass its own review.
   - An agent with an unrestricted shell could act as the user on atm's page, as it could today.
   - A person's synced review, and a synced approval where a workflow allows one, is as good as the right to push.
 
@@ -326,7 +331,7 @@ which steps are ready but how many to start now, across tasks. The session start
 - **what holds up the most work**, from the graph;
 - **the machine:** the processors and memory the user allots to the project, and things there is one of, such as a VM
   or a test port, against what each task or step says it needs;
-- **the tokens:** budgets, rate limits, and what parallel work costs in conflicts and repeated verifications. Two tasks
+- **the tokens,** where the harness reports them: budgets, rate limits, and what parallel work costs in conflicts and repeated verifications. Two tasks
   changing the same files may cost more tokens than the time saved is worth, and the user says what an hour is worth.
 
 It needs a branch and a worktree per task (ATM-1149), an order to merge them in, and a detailed design of its own. The
@@ -338,7 +343,8 @@ needs of the machine is stated, not measured.
 ## 11. Questions for Hakan
 
 1. **atm runs nothing, and your session starts the members?** *Recommended: yes, as you asked (c43).* The price is in
-   §4.2's table: an agent drives, and test results are reported. A program can replace the driver later.
+   §4.2's table: an agent drives, test results are reported, and that a reviewer isn't the builder is the session's
+   word. A program can replace the driver later.
 2. **Are steps their own thing, inside a task?** *Recommended: yes.* Making each one a task would fill the board and the
    sprint with work you didn't ask for.
 3. **Is the broker a rule in atm, with the session free to choose another member and say why?** *Recommended: yes.* A
