@@ -11,7 +11,7 @@ own agent session starts those members as its subagents and records what came of
 sends work back until every verification passes. **Metrics** record how the agents did, and improve the suggestions.
 
 What to do next works like a priority queue of ready steps, from all the sprint's tasks. atm doesn't store it: it works
-it out again from the steps each time it is asked (§6.6, and in detail in ATM-1473).
+it out again each time a step ends. §4.3 shows the loop, with an example.
 
 1. **atm runs nothing** (§4). It plans, suggests, records and refuses. Starting agents and running tests stay with the
    user's harness, under its permissions. Invariant I24 (atm runs no command it is given) stays as it is.
@@ -22,6 +22,9 @@ it out again from the steps each time it is asked (§6.6, and in detail in ATM-1
 5. **What runs in parallel is steps, not tasks** (§6.6). While one task's long verification runs, another task is built in
    its own worktree. The first version does this within limits the user sets. Right after it, atm works out the limits
    itself.
+6. **What a task is like decides who works on it** (§3.1 to §3.3): its complexity, impact, size and the capabilities it
+   needs. They also decide who reviews it, and whether a person has to approve it.
+7. **The sprint has a workflow too** (§6.8): refinement, the work, a demo and a retro.
 
 ## 2. The parts
 
@@ -42,8 +45,8 @@ flowchart LR
 
 | Part | Responsible for | Is |
 |---|---|---|
-| **Team** | who can work: each member's capabilities, and an agent's context, tools, model and cost | a definition |
-| **Factory workflow** | which steps a task goes through, their order, limits and approval rules | a definition |
+| **Team** | who can work: each member's capabilities, and an agent's context, tools, model level and cost | a definition |
+| **Factory workflow** | which steps a task goes through and when each applies, their order, limits and approval rules | a definition |
 | **Broker** | suggesting a member for each ready step, and saying why | a rule in atm |
 | **Executor** | starting the members, giving them their brief, recording results, talking to the user | the user's session, with a skill |
 | **Metrics** | how agent members did, by model, type, cost and more | worked out from the steps |
@@ -86,12 +89,87 @@ a **factory workflow**.
 | Name | What it is |
 |---|---|
 | `Team`, `TeamMember` | the team, and one member of it: an agent definition ("Rust developer") or a person ("Hakan") |
-| `Capability` | something a member can do that a step can need |
+| `Capability` | something a member can do that a task or a step can need |
+| `TaskProfile` | a task's complexity, impact, size and needed capabilities (§3.1) |
+| `ModelLevel`, `ModelMap` | how strong a model a member needs, and each harness's models for each level (§3.2) |
 | `FactoryWorkflow`, `WorkflowStep` | the workflow, and one step as it defines it |
 | `TaskStep`, `StepKind` | one step of one task, with its state, and its kind |
 | `StepAttempt` | one member doing one step once: who, the model, the result, time, tokens. A retry is a new attempt |
 | `MemberSuggestion` | the broker's answer: a ranking of members, and why |
 | `ApprovalRule` | how many approvals, or which ones, a review needs |
+
+### 3.1 What a task is like
+
+Each task gets a **profile**, proposed by an agent and settled with the user when the sprint is refined (§6.8):
+
+| | Values | What it is for |
+|---|---|---|
+| **Complexity** | Simple, Standard, Complex, Highly complex | the level of the member who builds it, whether it is designed first |
+| **Impact** | Isolated, Module, Layer (a crate or package), Architecture | who reviews it, whether a person approves it |
+| **Size** | S, M, L | planning. Anything larger is broken into tasks before it starts |
+| **Capabilities** | a list the project can extend: Rust, Svelte, web, UX, CI, unit testing, e2e testing, Docker and VM, manual testing, security, architecture, … | which members can do it, and which reviews it needs |
+
+The profile is an estimate, and the work may show it was wrong. atm can check one part itself: from the files changed,
+whether the impact is wider than stated. It then says so, and adds the steps the workflow asks for at that impact. It
+never removes one that way.
+
+### 3.2 The team, and models by level
+
+A member has a name, a role, capabilities, context, tools and a **model level**, not a model. For example:
+
+| Member | Role | Level | Capabilities |
+|---|---|---|---|
+| Dave | Web Developer | L1 | web, Svelte, unit testing |
+| Annya | UX Specialist | L2 | UX, manual testing |
+| Ebru | Architect | L3 | architecture, Rust |
+| Mehmet | Philosopher: questions the reasoning and what is taken for granted | L3 | design review |
+| (to be named) | Problem Solver: takes what others got stuck on | L4 | Rust, Svelte, architecture |
+| Sean | Security Auditor | S1 | security |
+| Tim | Process Improver | L3 | retros, workflows |
+
+Each harness has a **model map**, from a level to its models, the preferred one first:
+
+| Level | Claude Code | Codex, OpenCode |
+|---|---|---|
+| L1 | Haiku | the spike proposes them (§7) |
+| L2 | Sonnet | |
+| L3 | Opus | |
+| L4 | Fable, else Opus | |
+| S1, for security | Mythos, else Fable, else Opus | |
+
+- **The next model in the list is used** when the first isn't available to the user, or when the plan advises against
+  it, such as close to a token limit. The attempt records the model that did the work, so the metrics compare models and
+  not only levels.
+- **The same team works in any harness.** Only the map differs. atm brings a map for each harness it knows, the user
+  can change it, and new models need a new map and no change to the team.
+- **Each member becomes a subagent** of the harness, with its context, tools and the model its level gives.
+
+### 3.3 What is decided from them
+
+The workflow says when each step applies, by the task's profile. atm works out the steps and suggests the members. A
+workflow could say:
+
+| Step | Applies when | Suggested member |
+|---|---|---|
+| Design | Complex or above, or impact Layer or above | has architecture |
+| Code, with its unit tests | always | has the task's capabilities, at a level that suits its complexity |
+| e2e tests | the task needs e2e testing | the session, when it is a command |
+| Manual test | the task needs manual testing | has manual testing |
+| UI review | the task needs UX | has UX |
+| Code review | always | has the task's capabilities, and didn't write the code |
+| Architecture review | impact Layer or above | has architecture |
+| Security audit | the task needs security | has security |
+| User approval | Highly complex, or impact Architecture | the person the workflow names |
+
+So a task without UX gets no UX Specialist, and a small isolated fix gets a coder, tests and one reviewer.
+
+**The level that suits a task:** Simple L1, Standard L2, Complex L3, Highly complex L4. atm suggests the member with the
+capabilities whose level is nearest, a higher one before a lower one. It says so when no one reaches the level. After
+repeated failures it suggests a member of a higher level, such as the Problem Solver.
+
+**User approval starts wide and narrows.** A new team's workflow asks for it on every task. As trust grows, the user
+limits it to complex or high-impact ones. The metrics help: they show how often the user's approval changed anything,
+by complexity and impact. atm never narrows it by itself.
 
 ## 4. atm plans, the session does
 
@@ -101,7 +179,7 @@ a **factory workflow**.
 |---|---|---|
 | Which workflow a task uses | by its type, label or component, else the default | |
 | Which steps are ready | always | |
-| Who does a step | suggests, from capabilities, metrics and budget | follows, or takes another and says why |
+| Who does a step | suggests, from the task's profile, the members' capabilities and levels, metrics and budget | follows, or takes another and says why |
 | Who else reviews | the workflow's required reviewers | may add related members, never remove one |
 | Starting a member, running a command | never | always, under its harness's permissions |
 | Whether a review passed | the approval rule, over the verdicts | |
@@ -139,6 +217,73 @@ The session is an agent, so it can forget, stop early or take a shortcut. Three 
 **If an agent proves too loose a driver,** a small program can take its place later, on an agent SDK, calling the same
 atm commands. It would be fully deterministic, and nothing in atm would change. That is where an SDK fits: beside atm,
 never inside it. The metrics will show whether it is needed, as every stall and every skipped suggestion is recorded.
+
+### 4.3 The loop: what is ready, and what is next
+
+```mermaid
+flowchart TB
+  result["The session records a result,<br/>or asks what is next"] --> update[atm updates that task's steps]
+  update --> collect["1. Collect the ready steps,<br/>of all the sprint's tasks"]
+  collect --> sort[2. Sort them]
+  sort --> fit[3. Take those that fit the limits]
+  fit --> answer{4. Anything to start?}
+  answer -- "yes: steps, members, briefs" --> start[The session starts them]
+  start --> running[Steps are running]
+  answer -- "no, but steps are running" --> running
+  running -- a step ends --> result
+  answer -- "no, and nothing is running" --> stop["The sprint's tasks are done,<br/>or all that is left waits on a person"]
+```
+
+**The loop turns each time a step ends.** atm does the numbered parts, and the session starts the steps and records
+what came of them. It works like a priority queue whose entries are ready steps, such as "ATM-5: code review".
+
+**1. A step is ready** when all of these hold:
+
+- its task is in the active sprint, and isn't blocked or stopped at a limit;
+- the workflow asks for the step at this task's profile (§3.3);
+- it isn't running, and hasn't passed on the task's current work;
+- every step it depends on, in its own task, has passed;
+- every task its task depends on is done, or an early start is the better plan (§6.7);
+- its worktree is free: a build doesn't start while a verification runs there, nor the other way round.
+
+A failed verification makes its task's build step ready again, and the steps after it wait for the new result. That is
+the build-verify loop (§6.2), seen from here.
+
+**2. Sorted,** each rule deciding only between steps the ones before it leave equal:
+
+1. steps of tasks already open, before a task not begun yet. Finishing comes before starting, or the sprint ends up with
+   many tasks begun and none merged;
+2. the task's priority, or that of the most urgent task waiting for it;
+3. the fewest steps left until the task is done;
+4. the most work waiting for it;
+5. the lowest task number, so the same facts always give the same order.
+
+**3. Fitted:** atm goes down the list and takes each step that the limits, and the things there is one of (§6.6), still
+leave room for. A step that doesn't fit is passed over until it has been ready for too long (30 minutes to start with).
+Then nothing new that would keep it from fitting starts before it. Otherwise a test that needs the machine to itself
+might never run.
+
+**4. Answered:** the steps to start now, each with its suggested member and brief, and what waits and why.
+
+**An example.** Three tasks of equal priority. ATM-8 depends on ATM-5. The limits are two open tasks, one build and one
+heavy test at a time.
+
+| What just happened | Ready steps, in order | atm says start | What waits, and why |
+|---|---|---|---|
+| The sprint starts | ATM-5 build, ATM-6 build | ATM-5 build | ATM-6 build: one build at a time. ATM-8 isn't ready: it needs ATM-5 |
+| ATM-5 is built | ATM-5 unit tests, ATM-6 build | both | |
+| ATM-5's unit tests pass | ATM-5 code review, ATM-5 e2e tests | both | |
+| ATM-5's review asks for changes | none | nothing | ATM-5 build isn't ready: its e2e tests still run in that worktree |
+| ATM-5's e2e tests pass | ATM-5 build | nothing | ATM-5 build: ATM-6 is still being built |
+| ATM-6 is built | ATM-5 build, ATM-6 unit tests | both | |
+| ATM-5 passes everything and is merged | ATM-8 build, with what ATM-6 has ready | ATM-8 build, if no other build runs | |
+
+**The queue is never stored.** What is stored is each step's results, the dependencies, the profiles and the limits. A
+stored queue would have to be corrected at every result, edit and sync, and two clones could disagree about it. A
+person or the session may still take any other ready step.
+
+Right after the first version, weighing the machine and the tokens (§10) replaces the sorting and the fixed limits. The
+loop stays the same. ATM-1473 has the detail.
 
 ## 5. People
 
@@ -300,37 +445,7 @@ gantt
 - **Things there is one of,** such as a VM or a test port, are named by the steps that need them. Two such steps never
   run together. A test measured against a time budget can ask for the machine to itself.
 
-**How atm chooses what is next.** Think of a priority queue whose entries are **ready steps**, such as "ATM-5: code
-review", not tasks. It is never stored. What is stored is each step with its state and attempts, the dependencies and
-the user's limits. When the session records a result or asks what is next, atm works the queue out again:
-
-1. **Collect** the steps that are ready: not started, with every step and task they depend on done.
-2. **Sort** them, each rule deciding only between steps the ones before it leave equal:
-   1. steps of tasks already open, before a task not begun yet. Finishing comes before starting, or the sprint ends up
-      with many tasks begun and none merged;
-   2. the task's priority, or that of the most urgent task waiting for it;
-   3. the fewest steps left until the task is done;
-   4. the most work waiting for it;
-   5. the lowest task number, so the same facts always give the same order.
-3. **Fit:** go down the list and take each step that the limits, and the things there is one of, still leave room for. A
-   step that doesn't fit is passed over, not waited for, until it has been ready for too long (30 minutes to start
-   with). Then nothing new that would keep it from fitting starts before it. Otherwise a test that needs the machine to
-   itself might never run.
-4. **Answer** with the steps to start now, each with its suggested member and brief, and with what waits and why.
-
-For example, with room for one build and one heavy test, while nothing is running:
-
-| Ready step | Task | Why it is there | Answer |
-|---|---|---|---|
-| ATM-5: e2e tests | open, P1 | two steps left | start |
-| ATM-6: build, again | open, P1 | five steps left, a review failed | start |
-| ATM-8: build | not begun, P0 | a new task comes after open ones | waits: one build at a time |
-
-A stored queue would have to be corrected at every result, edit and sync, and two clones could disagree about it. Worked
-out each time, it can't be out of date. A person or the session may still take any other ready step.
-
-Right after the first version, weighing the machine and the tokens (§10) replaces the sorting and the fixed limits. What
-goes in and what comes out stay the same. ATM-1473 has the detail of the rules above.
+**Which of them starts next** is the loop of §4.3.
 
 **How many at once,** in the first version, are limits the user sets for the project on this machine: tasks open
 together, builds together, and heavy tests together. A sensible start is two tasks, one build and one heavy test: one
@@ -372,6 +487,35 @@ reworked if ATM-5 changes.
 At first a task starts early on one unfinished task only, not on a chain of them. The user can turn early starts off for
 a project or a task. The rule that a task waits for its dependencies stays as it is outside the factory.
 
+### 6.8 The sprint's own workflow
+
+A sprint goes through steps too. The user takes part in all but the work itself, and starts and closes the sprint as
+today.
+
+```mermaid
+flowchart LR
+  refine[Refinement] --> work[The tasks,<br/>each through its steps]
+  work --> demo[Demo]
+  demo --> retro[Retro]
+  retro -- improvement tasks --> next[The next sprint]
+```
+
+| Step | Who | What happens | What it leaves |
+|---|---|---|---|
+| **Refinement** | the user and the team | members propose each task's profile from their own view: the Architect its impact, the UX Specialist whether it needs UX. Where they differ, the user hears why and decides. Tasks larger than L are broken up | tasks with a profile, ready to start |
+| **Work** | the team | §6.1 to §6.7 | done tasks |
+| **Demo** | a member atm picks at random, and the user | the member shows what the sprint built, by running it. The user comments | comments, which become tasks or inbox items |
+| **Retro** | led by the Process Improver, with the team and the user | what worked, what didn't, and what to improve | improvement tasks, and proposed changes to the team and workflow |
+
+- **What the team brings to the retro.** A subagent remembers nothing once it ends. So each attempt leaves a short note
+  when it finishes: what helped, what got in the way, what was missing from the brief. The Process Improver reads these
+  with the metrics: which steps failed most, where time and tokens went, which profiles were wrong.
+- **The Process Improver proposes and the user decides.** Improvement tasks are added once the user agrees, and a
+  changed team or workflow has to be accepted like any other (§8). So a process can't loosen its own rules.
+- **The next retro starts with the last one's improvements:** whether each did what it was meant to, by the metrics.
+- **It builds on what is there.** `/atm-plan-sprint` gets the refinement, and `/atm-close-sprint` the demo and the retro.
+  Each can be left out, and a sprint without a factory stays as it is.
+
 ## 7. Any harness
 
 A harness drives the factory with atm's commands and a skill. What the public documentation says of three of them (read
@@ -390,8 +534,8 @@ A harness drives the factory with atm's commands and a skill. What the public do
 
 - **A member is defined once, in atm.** On the user's command, atm writes it as the harness's own subagent file, as
   `atm agents install` writes the skills today.
-- **Models are the harness's.** Claude Code's documentation names only Claude models for subagents, so a team with
-  other models needs a harness that has them, or a second session. The broker suggests members the session can start
+- **Models are the harness's,** through its model map (§3.2). Claude Code's documentation names only Claude models for
+  subagents, so a team with other models needs a harness that has them, or a second session. The broker suggests members the session can start
   first, and says when a better one is out of reach.
 
 **A missing feature never stops the work.** All a harness needs is a shell to run atm in. The steps, their order, the
@@ -418,8 +562,8 @@ so the metrics don't compare it with the others.
 
 **To prove first, with a small spike on Claude Code and Codex:** a member with its own model and tools; whether the hook
 keeps a session going through a whole workflow; a build and a long test running at once in two worktrees, the session
-told as each ends; reading a subagent's tokens; whether atm can tell two subagents of one session apart; and one task
-taken through with no subagents at all.
+told as each ends; reading a subagent's tokens; whether atm can tell two subagents of one session apart; which models a
+subagent can be given in each harness, for the model maps; and one task taken through with no subagents at all.
 
 ## 8. Where definitions live, and trust
 
@@ -459,13 +603,15 @@ broker's suggestions, the skill and hook for Claude Code and Codex, and a report
 
 1. **The spike** of §7.
 2. **Reviews with several verdicts and an approval rule.** Useful without a factory.
-3. **The team,** its acceptance, and writing it as the harness's subagents.
-4. **Workflows and steps,** with the skill and the hook. The workflow names each step's member.
+3. **The team,** its model maps, its acceptance, and writing it as the harness's subagents.
+4. **Task profiles, workflows and steps,** with the skill, the hook and the sprint's refinement. Members are matched by
+   capability and level.
 5. **Metrics,** recorded from step 4 on and reported here.
 6. **Steps of several tasks at once** (§6.6), within the user's limits. It needs a branch per task (ATM-1149, in the
    backlog, its rules and git operations already built) and the merge step. Until then a task's own verifications run
    side by side, one task at a time.
-7. **The broker,** which needs the metrics to suggest well.
+7. **The demo and the retro** (§6.8), which need the metrics and the attempts' notes.
+8. **The broker's ranking by results,** which needs the metrics to suggest well.
 
 **Right after it: atm works out how much to run at once.** The limits the user set by hand become a choice atm makes
 each time a step ends. It weighs:
@@ -500,14 +646,22 @@ projects.
 7. **Does the approval rule replace the agent reviewers design's `person` setting?** *Recommended: yes, so there is one
    way to say who must approve.*
 8. **Does the broker suggest agents only, and people when named or when no agent can?** *Recommended: yes (§5.2).*
-
 9. **Do steps of several tasks overlap in the first version, within limits you set?** *Recommended: yes, as its sixth
    part (§10).* Most of the time saved comes from building one task while another is verified, and that needs no
    weighing of resources or tokens. That part comes right after.
+10. **Does a new P0 task go before the steps of tasks already open?** *Recommended: yes.* Nothing running is stopped for
+    it: it takes the next free place. §4.3 has the other order until you decide.
+11. **May an agent member have the name of a person on the project?** *Recommended: no.* Your list has a Problem Solver
+    called Hakan. An approval "by Hakan" has to mean you, so §3.2 leaves that member to be named.
+12. **Is user approval asked on every task at first, and narrowed by you later?** *Recommended: yes (§3.3).*
 
 Settled by Hakan's comments: atm later weighs the machine and the tokens to decide how much to run at once (c34). What
 runs in parallel is steps (c54), and a dependent task may start early when that is the better plan (c63). People and
-agents are on one team (c25). Any harness can drive the factory, and a missing feature never stops it (c58).
+agents are on one team (c25). Any harness can drive the factory, and a missing feature never stops it (c58). Tasks have
+a profile, members a level that each harness maps to its models, and the sprint a workflow with a demo and a retro (c72).
+
+**One more detailed design** follows from this: the sprint's workflow (§6.8). With the one for how much to run at once
+(§10), that makes seven.
 
 ## Sources
 
