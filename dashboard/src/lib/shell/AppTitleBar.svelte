@@ -83,8 +83,7 @@
   {#if shell && !shell.system_menu_bar}<AppMenus />{/if}
   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
        (T-535); first, then Back and Forward (ATM-695; Hakan, ATM-833) -->
-  {#if !sidebarOpen && !zoom}<SidebarToggle />{/if}
-  {#if !sidebarOpen && !zoom}<HistoryArrows />{/if}
+  {#if !sidebarOpen && !zoom}<SidebarToggle /><HistoryArrows />{/if}
   {#if zoom}
     <!-- Under the zoom shell the bar is the tab strip (docs/zoom-shell-tabs-design.md §5, ATM-1448) -->
     <TabStrip />

@@ -7,7 +7,7 @@ export interface SwitcherProject {
 }
 
 /** One entry of the switcher: its number (0 All projects, then each project), what it says, where its click goes, and
- * whether it is where you are. What needs you is counted in one place, the sub-title bar's Needs you (ATM-1411) */
+ * whether it is where you are. What needs you is counted in one place, the toolbar's Needs you (ATM-1411) */
 export interface SwitcherEntry {
   number: number;
   label: string;

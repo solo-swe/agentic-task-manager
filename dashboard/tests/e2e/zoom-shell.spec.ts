@@ -45,10 +45,10 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
       'Kanban · Standard Project',
     );
     const title = (await page.locator('#app-titlebar').boundingBox())!;
-    const bar = (await page.locator('#app-subtitlebar').boundingBox())!;
+    const bar = (await page.locator('#toolbar').boundingBox())!;
     expect(bar.y).toBeCloseTo(title.y + title.height, 0);
     expect(bar.width).toBeCloseTo(title.width, 0);
-    const pinned = await page.locator('#app-subtitlebar').evaluate((el) => getComputedStyle(el).position);
+    const pinned = await page.locator('#toolbar').evaluate((el) => getComputedStyle(el).position);
     expect(pinned).toBe('sticky');
 
     await crumb(page, 'project').click();
@@ -165,18 +165,18 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
       const box = (await switcher.boundingBox())!;
       expect(box.x).toBeCloseTo(before.x - 200, -1);
       await page.locator('#project-switcher-dock').click();
-      await expect(page.locator('#app-subtitlebar #project-switcher.docked')).toBeVisible();
+      await expect(page.locator('#toolbar #project-switcher.docked')).toBeVisible();
       await page.screenshot({
         path: test.info().outputPath('docked.png'),
         clip: { x: viewport.width - 400, y: 40, width: 400, height: 30 },
       });
-      const bar = (await page.locator('#app-subtitlebar').boundingBox())!;
+      const bar = (await page.locator('#toolbar').boundingBox())!;
       const docked = (await switcher.boundingBox())!;
       expect(docked.x + docked.width).toBeLessThanOrEqual(Math.min(bar.x + bar.width, viewport.width));
       expect(docked.y).toBeGreaterThanOrEqual(bar.y);
       expect(docked.y + docked.height).toBeLessThanOrEqual(bar.y + bar.height);
       await page.reload();
-      await expect(page.locator('#app-subtitlebar #project-switcher.docked')).toBeVisible();
+      await expect(page.locator('#toolbar #project-switcher.docked')).toBeVisible();
       await switcher.locator('[data-number="2"]').click();
       await expect.poll(() => pathOf(page)).toBe('/projects/second/list');
       await page.locator('#project-switcher-dock').click();
@@ -184,14 +184,31 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     },
   );
 
-  test('pins are pinned tabs (ATM-1452): none in the sub-title bar, nor the open tabs stack; Pin on a tab’s menu makes it an icon at the strip’s start', async ({
+  test('the ⋯ in the toolbar (ATM-1449): inside the row, top and bottom, and it opens the menu', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    const settings = page.locator('#toolbar-end #settings-btn');
+    await expect(settings).toBeVisible();
+    await expect(page.locator('#app-titlebar #settings-btn')).toHaveCount(0);
+    const bar = (await page.locator('#toolbar').boundingBox())!;
+    const box = (await settings.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(bar.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y + bar.height);
+    await settings.click();
+    await expect(page.locator('#settings-menu')).toBeVisible();
+  });
+
+  test('pins are pinned tabs (ATM-1452): none in the toolbar, nor the open tabs stack; Pin on a tab’s menu makes it an icon at the strip’s start', async ({
     page,
     tasksServer,
   }) => {
     await inTheApp(tasksServer);
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/reviews/CR-2`);
-    await expect(page.locator('#app-subtitlebar #crumb-bar')).toBeVisible();
+    await expect(page.locator('#toolbar #crumb-bar')).toBeVisible();
     await expect(page.locator('#crumb-pins, #crumb-pin-add, #open-tabs')).toHaveCount(0);
     const shown = page.locator('#tab-strip .strip-tab:has([aria-selected="true"])');
     await shown.click({ button: 'right' });
@@ -200,7 +217,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#tab-strip .strip-tab.pinned .strip-tab-title')).toHaveCount(0);
   });
 
-  test('queue mode (ATM-1418): the one count and the controls in the sub-title bar, each stop in turn, the switcher hidden, back where it started', async ({
+  test('queue mode (ATM-1418): the one count and the controls in the toolbar, each stop in turn, the switcher hidden, back where it started', async ({
     page,
     tasksServer,
   }) => {
@@ -212,12 +229,12 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     tasksServer.addProject('second', 'minimal', 'Second Project');
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/list`);
-    const start = page.locator('#app-subtitlebar-end #queue-start');
+    const start = page.locator('#toolbar-end #queue-start');
     await expect(start).toHaveText('Needs you · 3');
     await expect(page.locator('#project-switcher .switcher-count, #app-titlebar-count')).toHaveCount(0);
     const total = 3;
     await start.click();
-    const bar = page.locator('#app-subtitlebar-end #queue-bar');
+    const bar = page.locator('#toolbar-end #queue-bar');
     await expect(bar).toContainText(`1 of ${total}`);
     await expect.poll(() => pathOf(page)).not.toBe(`/projects/${id}/list`);
     await expect(page.locator('#project-switcher')).toHaveCount(0);
@@ -245,7 +262,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
       const id = tasksServer.projectId;
       await page.goto(`/projects/${id}/list`);
       await expect.poll(() => tasksServer.menuState?.zoom_shell).toBe(true);
-      const start = page.locator('#app-subtitlebar-end #queue-start');
+      const start = page.locator('#toolbar-end #queue-start');
       await start.click();
       const bar = page.locator('#queue-bar');
       await expect(bar).toContainText('1 of');
@@ -275,7 +292,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect.poll(() => tasksServer.menuState?.zoom_shell).toBe(true);
     await tasksServer.chooseMenu({ kind: 'new_tab' });
     await expect.poll(() => pathOf(page)).toBe('/workspaces');
-    const start = page.locator('#app-subtitlebar-end #queue-start');
+    const start = page.locator('#toolbar-end #queue-start');
     await start.click();
     await expect(page.locator('#queue-bar')).toBeVisible();
     await tasksServer.chooseMenu({ kind: 'close_tab' });
@@ -346,7 +363,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     expect(await look('.review-ref')).toBe(await look('.review-name'));
     await page.keyboard.press('Control+Digit0');
     expect(pathOf(page)).toBe(`/projects/${id}/reviews/CR-2`);
-    const crumbsEnd = (await page.locator('#app-subtitlebar').boundingBox())!;
+    const crumbsEnd = (await page.locator('#toolbar').boundingBox())!;
     const top = (await head.boundingBox())!;
     expect(Math.abs(top.y - (crumbsEnd.y + crumbsEnd.height))).toBeLessThanOrEqual(1);
     tasksServer.setReview('CR-2', pageOf('approved'));

@@ -1,5 +1,6 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAppShell, type AppShell } from '../../src/lib/api/shell';
 import { appTabs } from '../../src/lib/app-tabs.svelte';
@@ -15,6 +16,8 @@ vi.mock('../../src/lib/api/http', async (original) => ({
   ...(await original<typeof import('../../src/lib/api/http')>()),
   inApp: true,
 }));
+
+const settings = createRawSnippet(() => ({ render: () => '<button id="settings-btn">⋯</button>' }));
 
 const MACOS: AppShell = { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
 const LINUX: AppShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
@@ -100,11 +103,13 @@ describe('AppTitleBar (T-513)', () => {
     dashboard.layout = 'tab';
     customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
     dashboard.address = '/projects/fixture/kanban';
-    const { container } = render(AppTitleBar, { title: 'Standard Project' });
+    const { container } = render(AppTitleBar, { title: 'Standard Project', end: settings });
     await waitFor(() => expect(container.querySelector('#window-buttons')).not.toBeNull());
     expect(container.querySelector('#app-titlebar #crumb-bar')).toBeNull();
-    expect(container.querySelector('#app-subtitlebar #crumb-bar')).toHaveTextContent('Kanban');
-    expect(container.querySelector('#app-titlebar + #app-subtitlebar')).not.toBeNull();
+    expect(container.querySelector('#toolbar #crumb-bar')).toHaveTextContent('Kanban');
+    expect(container.querySelector('#app-titlebar + #toolbar')).not.toBeNull();
+    expect(container.querySelector('#toolbar-end #settings-btn')).not.toBeNull();
+    expect(container.querySelector('#app-titlebar #settings-btn')).toBeNull();
     expect(container.querySelector('#app-titlebar #tab-strip')).not.toBeNull();
     expect(container.querySelector('#dashboard-title')).toBeNull();
     expect(container.querySelector('#app-titlebar-page')).toBeNull();
@@ -113,8 +118,9 @@ describe('AppTitleBar (T-513)', () => {
     expect(container.querySelector('#app-titlebar #app-back')).toBeNull();
     expect(await pressBar(container, '#tab-strip')).toEqual(['start_dragging']);
     customization.value = defaultCustomization();
-    await waitFor(() => expect(container.querySelector('#app-subtitlebar')).toBeNull());
+    await waitFor(() => expect(container.querySelector('#toolbar')).toBeNull());
     expect(container.querySelector('#app-titlebar-title')).not.toBeNull();
+    expect(container.querySelector('#app-titlebar-end #settings-btn')).not.toBeNull();
     dashboard.address = '/';
   });
 
@@ -156,7 +162,7 @@ describe('AppTitleBar (T-513)', () => {
     dashboard.setNeedsYouTitle(true);
   });
 
-  it('under the zoom shell no count beside the title: what needs you is the sub-title bar’s (ATM-1411)', () => {
+  it('under the zoom shell no count beside the title: what needs you is the toolbar’s (ATM-1411)', () => {
     dashboard.projects = [
       {
         id: 'a',

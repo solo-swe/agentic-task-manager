@@ -6,6 +6,7 @@ import { defaultCustomization, withFeature } from '../../src/lib/customization';
 import { customization } from '../../src/lib/customization.svelte';
 import { DEFAULT_CHOICE } from '../../src/lib/needs-you-choice';
 import { queueWalk } from '../../src/lib/shell/zoom/queue.svelte';
+import { switcherPlacement } from '../../src/lib/shell/zoom/switcher.svelte';
 import Toolbar from '../../src/lib/shell/zoom/Toolbar.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
@@ -18,51 +19,49 @@ function waitingTasks(keys: string[]) {
   return { ...summary(), needs_you_tasks: keys.map((key) => ({ id: key, key, name: key, reason: 'blocked' })) };
 }
 
-const order = (row: Element, selectors: string[]) =>
-  selectors.map((s) => [...row.querySelectorAll('*')].indexOf(row.querySelector(s)!));
-
 describe('the toolbar under the tabs (ATM-1449)', () => {
   beforeEach(() => {
     loadIntoDashboard(standard);
     appTabs.start('/projects/fixture/kanban');
     dashboard.layout = 'tab';
-    customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
+    customization.value = withFeature(
+      withFeature(defaultCustomization(), 'zoom_shell', true),
+      'project_switcher',
+      true,
+    );
     dashboard.address = '/projects/fixture/kanban';
     dashboard.needsYouChoice = DEFAULT_CHOICE;
   });
   afterEach(() => {
     queueWalk.leave();
+    switcherPlacement.set({ dock: 'bottom', x: 0.5 });
     customization.value = defaultCustomization();
     dashboard.address = '/';
   });
 
-  it('holds Back and Forward, the crumbs, what needs you and the ⋯, in that order', () => {
+  it('holds Back and Forward, the crumbs, what needs you, the docked switcher and the ⋯, in that order', () => {
     dashboard.projects = [
       { id: 'a', name: 'A', path: '/a', missing: false, summary: waitingTasks(['A-1']) },
+      { id: 'b', name: 'B', path: '/b', missing: false, summary: waitingTasks([]) },
     ] as unknown as typeof dashboard.projects;
+    dashboard.workspace = 'default';
+    dashboard.address = '/projects/a/kanban';
+    switcherPlacement.set({ dock: 'bar' });
     const { container } = render(Toolbar, { end: settings });
-    const row = container.querySelector('#app-subtitlebar')!;
-    const parts = ['#app-back', '#app-forward', '#crumb-bar', '#queue-start', '#settings-btn'];
-    for (const part of parts) expect(row.querySelector(part), part).not.toBeNull();
-    const at = order(row, parts);
-    expect(at).toEqual([...at].sort((a, b) => a - b));
+    const row = container.querySelector('#toolbar')!;
+    const parts = ['#app-back', '#app-forward', '#crumb-bar', '#queue-start', '#project-switcher', '#settings-btn'];
+    expect([...row.querySelectorAll(parts.join())].map((el) => `#${el.id}`)).toEqual(parts);
     expect(row.querySelector('#crumb-bar')).toHaveTextContent('Kanban');
-  });
-
-  it('keeps what is the window’s at its end, off the dragged space', () => {
-    const { container } = render(Toolbar, { end: settings });
-    const end = container.querySelector('#app-subtitlebar-end')!;
-    expect(end.hasAttribute('data-no-drag')).toBe(true);
-    expect(end.querySelector('#settings-btn')).not.toBeNull();
   });
 
   it('with nothing handed over, no ⋯ and nothing waiting: only the arrows and the crumbs', () => {
     dashboard.projects = [];
     const { container } = render(Toolbar);
-    const row = container.querySelector('#app-subtitlebar')!;
+    const row = container.querySelector('#toolbar')!;
     expect(row.querySelector('#app-back')).not.toBeNull();
     expect(row.querySelector('#crumb-bar')).not.toBeNull();
     expect(row.querySelector('#queue-start')).toBeNull();
+    expect(row.querySelector('#project-switcher')).toBeNull();
     expect(row.querySelector('#settings-btn')).toBeNull();
   });
 });

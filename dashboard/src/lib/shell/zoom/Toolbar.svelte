@@ -14,17 +14,17 @@
 
 <!-- Row 2 under the zoom shell, the window's for the tab shown, as a browser's address row (docs/zoom-shell-tabs-design.md
      §3, ATM-1449): Back and Forward, the crumbs, then what is the window's across screens -->
-<div class="app-subtitlebar" id="app-subtitlebar">
+<div class="toolbar" id="toolbar">
   <HistoryArrows />
   <CrumbBar />
-  <div class="app-subtitlebar-end" id="app-subtitlebar-end" data-no-drag>
+  <div class="toolbar-end" id="toolbar-end">
     <QueueStart /><QueueBar /><ProjectSwitcher docked />{@render end?.()}
   </div>
 </div>
 
 <style>
   /* The title bar's width, pinned right under it */
-  .app-subtitlebar {
+  .toolbar {
     align-items: center;
     background: var(--surface2);
     border-bottom: 1px solid var(--border);
@@ -38,12 +38,22 @@
     top: var(--titlebar-height);
     z-index: 49;
   }
-  .app-subtitlebar-end {
+  .toolbar-end {
     align-items: center;
     display: flex;
     flex: none;
     gap: var(--space-3);
     margin-left: auto;
     min-width: 0;
+  }
+  /* ⋯ as a quiet icon button of the row's height, as the arrows are */
+  .toolbar-end :global(.settings-btn) {
+    background: none;
+    border-color: transparent;
+    height: 24px;
+    width: 24px;
+  }
+  .toolbar-end :global(.settings-btn:hover) {
+    background: var(--surface);
   }
 </style>

@@ -7,7 +7,7 @@ import { dashboard } from '../../state.svelte';
 import { queueWalk } from './queue.svelte';
 
 /** Where the project switcher sits (ATM-1420): along the page's bottom, its center at `x` of the window's width, or in
- * the sub-title bar's right end */
+ * the toolbar's right end */
 export type SwitcherPlace = { dock: 'bottom'; x: number } | { dock: 'bar' };
 
 const PLACE_KEY = 'atm-switcher-place';

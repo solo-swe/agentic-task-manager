@@ -3560,8 +3560,8 @@ html[data-layout='tab'] .document-page {
 html[data-zoom] .app-titlebar {
   view-transition-name: atm-titlebar;
 }
-html[data-zoom] #app-subtitlebar {
-  view-transition-name: atm-subtitlebar;
+html[data-zoom] #toolbar {
+  view-transition-name: atm-toolbar;
 }
 html[data-zoom]::view-transition-old(root),
 html[data-zoom]::view-transition-new(root) {

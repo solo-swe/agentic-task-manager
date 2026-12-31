@@ -12,7 +12,7 @@
   const project = $derived(stop ? (dashboard.nameOf(stop.project) ?? stop.project) : '');
 </script>
 
-<!-- Queue mode's controls (ATM-1418, docs/zoom-shell-design.md §5): at the sub-title bar's right end, in Needs you's
+<!-- Queue mode's controls (ATM-1418, docs/zoom-shell-design.md §5): at the toolbar's right end, in Needs you's
      place (ATM-1411), the stop shown and what to do with it -->
 {#if stop}
   <div class="queue-bar" id="queue-bar" role="region" aria-label="Needs you">
