@@ -306,6 +306,10 @@ then the task's priority.
 together, builds together, and heavy tests together. A sensible start is two tasks, one build and one heavy test: one
 task is built while another is verified. A limit of one task gives one at a time.
 
+A task that waits only for a person doesn't count as open, as it uses no machine and no tokens. Otherwise two approvals
+would stop the work overnight. Such tasks have a limit of their own, five to start with, so the user doesn't come back
+to twenty branches to approve and merge.
+
 The session holds the claims of all the tasks it has open. It learns that a subagent or a test ended from its harness,
 so it must be able to run them in the background, which the spike checks (§7).
 
