@@ -179,8 +179,8 @@ a **factory workflow**.
 | `Capability` | something a member can do that a task or a step can need |
 | `TaskProfile` | a task's complexity, impact, size and needed capabilities (§3.1) |
 | `ModelLevel`, `ModelMap` | how strong a model a member needs, and each harness's models for each level (§3.2) |
-| `HarnessDefinition` | what atm knows of a harness: its features, its model map and its tool sets (§3.2, §7) |
-| `ToolSet` | what a member's subagent may use, as the harness enforces it (§3.2) |
+| `HarnessDefinition` | what atm knows of a harness: its features, its model map and how it gives a member its tools (§3.2, §7) |
+| `MemberTool` | a tool a member works with: an ability, a skill, an MCP server or a program (§3.2) |
 | `CapabilityGap` | something the team can't do or review, the tasks it affects, and what is recommended (§3.3) |
 | `FactoryWorkflow`, `WorkflowStep` | the workflow, and one step as it defines it |
 | `BuildLoop` | a build step with its verifications, repeated until they all pass |
@@ -249,7 +249,7 @@ A team works best with at least two members for each kind of coding, one to writ
 at a low level. Otherwise small tasks go to the most expensive models. An agent member can't have the name of a person
 on the project, so that an approval by that name is always the person's.
 
-atm keeps a **harness definition** for each harness: which of §7's features it has, how it writes the tool sets below,
+atm keeps a **harness definition** for each harness: which of §7's features it has, how it gives a member its tools,
 and its **model map**, from a level to its models, the preferred one first:
 
 | Level | Claude Code | Codex, OpenCode |
@@ -266,8 +266,8 @@ and its **model map**, from a level to its models, the preferred one first:
 - **The same team works in any harness.** Only the harness definition differs. atm brings one for each harness it knows.
   The user can change it or add one for another harness, and new models need a new map and no change to the team.
 
-**The member is kept in atm, and its subagent is made when it is first needed in a loop.** No subagent file is written
-for a member or committed to the repository:
+**The member is kept in atm, and its subagent is made when it is first needed in a loop.** No subagent file is committed
+to the repository, and what the member knows is in no file:
 
 1. atm puts the brief together: who the member is, its context, the task and the step (§6.1);
 2. atm names the model from the member's level, the harness's map and the token budget;
@@ -281,12 +281,12 @@ for a member or committed to the repository:
 | What it knows | the same text every time | what this loop needs: its whole context, and the documents that fit the task |
 | Model | fixed in the file | chosen each time, so a short budget can change it |
 | Changing a member | edit a file for each harness, and keep them the same | edit it once, in atm |
-| A harness's own tool limits | in the file | through a tool set, below |
+| A harness's own tool limits | in the file | through a small file on the machine, below |
 
-**Tool sets** cover the one thing a brief can't enforce. In Claude Code, what a subagent may use is set in a file and
-not when it is started. So atm brings a few general ones, such as *reviews*, *changes code* and *uses a browser*,
-and a member names the one it works with. `atm agents install` writes them for the user, outside the repository, as it
-writes the skills. A harness without such limits gets them in words (§7).
+**A member lists its own tools:** abilities such as editing files or using a browser, skills, MCP servers and programs. They
+are the one thing a brief can't enforce. In Claude Code, what a subagent may use is set in a file and not when it is started.
+So atm writes a small file with a member's tools for the user, outside the repository, when the member is accepted. A harness
+without such limits gets them in words (§7). What a step allows counts too: nobody edits files in a review.
 
 **Members themselves aren't made up for each task.** They keep their names and definitions, or there would be nothing
 to accept (§8), to measure, or to improve in the retro. When the team lacks a capability, a change to it is recommended
@@ -658,7 +658,7 @@ use of atm-common, and atm-cli's of atm-api, whose server it starts.
 | **atm-db** | a `Dao` for each new record in the project's store: teams, workflows, attempts; stores for what stays on the machine: limits, the leases of attempts under way, allowances, accepted definitions, harness definitions | data access is its job. A store that can't keep the records says so, and only the default workflow (§3.5) is offered there |
 | **atm-review** | several verdicts on a review, and the rules it has to satisfy, the approval rule among them | useful without a factory, and a review's rules are already there |
 | **atm-vcs** | nothing new at first. A task's changed files, its branch and its merge are there (ATM-1132) | |
-| **atm-lib** | a `factory` module: reads the records, asks git and the reviews for the facts, calls atm-factory, adds the attempt, and moves the task's status through the task table. Its `agents` module installs the tool sets and the hook | it is the one place where stores, git and rules meet |
+| **atm-lib** | a `factory` module: reads the records, asks git and the reviews for the facts, calls atm-factory, adds the attempt, and moves the task's status through the task table. Its `agents` module writes the members' tools and installs the hook | it is the one place where stores, git and rules meet |
 | **atm-cli, atm-api, the app** | `atm team`, `atm harness` and `atm factory` commands; routes for the board, for accepting a definition and for limits | they map calls to atm-lib and hold no rule |
 | **Dashboard** | a task's steps, the team, the workflow as a graph, the budget, the sprint's page | |
 | **`skills/`, `docs/agent/`** | the executor's skill, and its reference | any harness reads them |
@@ -1159,7 +1159,7 @@ A harness drives the factory with atm's commands and a skill. What the public do
 | The session sees a subagent's tokens | in part | not stated | not stated |
 
 - **A member is defined once, in atm,** and becomes a subagent for a loop (§3.2). Where a harness takes a model
-  only from a file, atm's installed tool sets come one for each level too.
+  only from a file, atm's file for a member names the model too.
 - **Models are the harness's,** through its model map (§3.2). Claude Code's documentation names only Claude models for
   subagents, so a team with other models needs a harness that has them, or a second session. The broker suggests members
   the session can start first, and says when a better one is out of reach.
@@ -1188,7 +1188,7 @@ atm says once, when the session starts a task, what the harness lacks and what t
 way is marked, so the metrics don't compare it with the others.
 
 **To prove first, with a small spike on Claude Code and Codex:** a member made for a loop and kept through several
-rounds of it, with its context, a model chosen then and a tool set, and whether it keeps to its role as well as one
+rounds of it, with its context, a model chosen then and its own tools, and whether it keeps to its role as well as one
 defined in a file; whether the hook keeps a session going through a whole workflow, and lets it stop when it asked the
 user something; a build and a long test running at once in two worktrees, the session told as each ends; reading a
 subagent's tokens; whether atm can tell two subagents of one session apart; which models a subagent can be given in
@@ -1236,7 +1236,7 @@ told and which test commands a session is given. So:
 - **Accepted risks:**
   - An agent can report a result it didn't get (§6.3).
   - The session names who did a step, and atm can't check that it started that member. So one session could build and
-    pass its own review. The same holds for the tool set it says it started a member with, which the attempt records.
+    pass its own review. The same holds for the tools it says it started a member with, which the attempt records.
   - An agent with an unrestricted shell could act as the user on atm's page, as it could today.
   - A person's synced review, and a synced approval where a workflow allows one, is as good as the right to push.
   - A user who approves before the others hasn't seen the fixes made after, in the files the others commented on. They
@@ -1263,7 +1263,7 @@ Each phase ends with something that works and can be used, and the next starts o
 | Phase | What it brings | What it builds on | Done when |
 |---|---|---|---|
 | **0. Prove it** | the spike of §7 on Claude Code and Codex, thrown away after | | each unproven row of §7 has an answer, and the design is changed where the answer is no |
-| **1. Members in reviews** | the team, with levels and capabilities; harness definitions, with model maps and tool sets; accepting a definition; adding a member to a review (§5.3); the executor's first part, which listens for reviews, starts the member and brings it back to follow up; attempts, with their IDs and leases; several verdicts on a review, the rules it has to satisfy, and a person's override (WF-11, WF-12); the `atm-factory` crate, with its ADR, which holds the brief and the choice of a model for a level | the agent reviewers design, the team's and the executor's designs | the user adds Ava to a review on atm's page, sees Ava's comments, replies to one and gets an answer, in Claude Code and in Codex; a review needs two approvals, one of them a named member's; a review the user approved first is approved by itself with the last reviewer's approval, and one still waiting for Ava can be overridden |
+| **1. Members in reviews** | the team, with levels and capabilities; harness definitions, with model maps and how members get their tools; accepting a definition; adding a member to a review (§5.3); the executor's first part, which listens for reviews, starts the member and brings it back to follow up; attempts, with their IDs and leases; several verdicts on a review, the rules it has to satisfy, and a person's override (WF-11, WF-12); the `atm-factory` crate, with its ADR, which holds the brief and the choice of a model for a level | the agent reviewers design, the team's and the executor's designs | the user adds Ava to a review on atm's page, sees Ava's comments, replies to one and gets an answer, in Claude Code and in Codex; a review needs two approvals, one of them a named member's; a review the user approved first is approved by itself with the last reviewer's approval, and one still waiting for Ava can be overridden |
 | **2a. One task, start to done** | two workflows that atm brings: the default, and a fixed one for flows 1 and 2 of §3.4, which only a person gives a task or takes from it; profiles, settled by the user on the task; build-verify loops; the loop of §4.3 for one task; the status driven by the steps (§4.4); suggestions by capability and level; the rest of the executor's skill, and the hook; a task's steps on the board | phase 1, the executor's and the broker's designs | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents; a project that defines nothing works as before, on the same code |
 | **2b. The project's own workflow** | the grammar and its checks (WF-1 to WF-10, WF-13 to WF-19); a workflow's own parameters and the project's own vocabularies; accepting a workflow, and its revisions (§8) | phase 2a, the workflow's design | atm's own project defines two workflows with an agent's help, and tasks go through both |
 | **3. A sprint** | refinement, which settles profiles and workflows with the team; which priorities go first (WF-20); capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2b, the metrics' design | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |

@@ -25,7 +25,7 @@ and is what phase 1, *Members in reviews*, is built from.
 | `role` | yes | | a few words: Architect | not empty |
 | `capabilities` | yes, one at least | | what it can do | each is in the project's list (§2.3) |
 | `level` | yes | | how strong a model it needs | is in the project's list (§2.3) |
-| `tools` | no | `reviews` | its tool set (§5.3) | is one that atm knows |
+| `tools` | no | none beyond what every member has | the tools it works with: abilities, skills, MCP servers and programs (§2.6) | the form of each; whether a machine has it is checked there |
 | `documents` | no | none | documents of the project it reads first, each with the paths it is for, if not all | the files exist, which is a warning and not an error |
 | context | no | empty | what the member should know, as Markdown | at most 8,000 characters |
 | `icon`, `color`, `image` | no | its initials | how it looks (§2.4) | §2.4 |
@@ -179,6 +179,29 @@ Linguist where there is one:
 - **Only an entry's name and number are used.** No text is copied from either vocabulary, and atm works the same without
   them.
 
+### 2.6 A member's tools
+
+**Each member lists its own tools,** as part of its definition. What every member has isn't listed: it reads the project and
+runs commands, as it needs both to use atm, to build and to test.
+
+| Kind | Written as | Examples |
+|---|---|---|
+| an ability of the harness, under one name in all of them | its name | `edit-files` (and commit them), `web` (search and read pages), `browser` (drive one) |
+| a skill | `skill:<name>` | `skill:frontend-design` |
+| an MCP server | `mcp:<name>` | `mcp:figma` |
+| a program | `command:<name>` | `command:cargo-deny`, `command:playwright` |
+
+- **Any skill, server or program can be named,** with no list to add it to first. A tool can have a line on what the member
+  uses it for, which goes into its brief.
+- **A definition names a tool and never brings it.** It holds no command that starts a server, no address and no key. The
+  user sets the tool up in their harness, as today.
+- **Where a tool is missing, atm says so:** "Annya needs `mcp:figma`, which isn't set up on this machine". The member isn't
+  suggested there until it is. The user can still choose it, and the brief then says what is missing.
+- **A tool may have another name on a machine,** such as a server the user called `figma-dev`. The user says so once, in the
+  harness definition there (§5), and the member stays as it is.
+- **What a member may do follows from the step as well.** In a review nobody edits the project's files or commits, whatever
+  tools the member has. So a developer can review another's change with the same definition (§5.3).
+
 ## 3. Writing and reading a member
 
 **A member is a record in the project's store, beside its tasks** (§4). §2 is its schema. How a store writes it down is the
@@ -190,7 +213,8 @@ An example, with the fields of §2.1:
 |---|---|
 | `id`, `name`, `role` | `ava`, Ava, Architect |
 | `capabilities` | `architecture`, `design-review`, `rust` |
-| `level`, `tools` | L3, `reviews` |
+| `level` | L3 |
+| `tools` | none beyond what every member has |
 | `documents` | `docs/layered-architecture.md`; `docs/guides/rust.md` for `crates/**` |
 | `icon`, `color` | `landmark`, purple |
 | context | You review whether a change belongs where it is. Rules live in the layer that owns them, and front ends hold none. Propose the smallest change that solves it. |
@@ -207,7 +231,7 @@ other's work. When both change the same one, such as the context, the second is 
 knows the revision it started from, and a command gives it with `--revision`.
 
 **Every problem is named at once,** each with its field, so an agent can fix them together. A field atm doesn't know is an
-error, not ignored: a misspelled `tool` would otherwise leave a member with the default tools.
+error, not ignored: a misspelled `tool` would otherwise leave a member without its tools.
 
 ### 3.1 What reaches the member
 
@@ -240,7 +264,7 @@ machine.
 
 **The types,** in atm-common: `Team`, `TeamMember` (an `AgentMember` or a `PersonMember`), `Capability`, `ModelLevel` with
 its `LevelKind`, `MemberDocument`, `MemberAvatar`, `CapabilityIdentity`, `MemberRevision`,
-`HarnessDefinition`, `ModelMap`, `ToolSet` and `CapabilityGap`. atm-db gets a `Dao<TeamMember>`, and stores on the
+`HarnessDefinition`, `ModelMap`, `MemberTool` and `CapabilityGap`. atm-db gets a `Dao<TeamMember>`, and stores on the
 machine for accepted members and harness definitions. The two lists go with the project's other vocabularies. A store that
 can't keep members says so, and offers no team.
 
@@ -256,7 +280,7 @@ atm knows harnesses by an ID today (`claude`, `codex`, `opencode`, …), for the
 | `harness` | the ID atm knows it by |
 | features | each row of the overall design's §7: *yes*, *no* or *not known*. *Not known* is treated as *no* |
 | model map | for each level, the harness's models, the preferred first |
-| tool sets | how each tool set is given to a subagent: a file atm installs, or words in the brief |
+| tools | what the harness calls each ability, which other names tools have here, how a member is given its tools (a file atm writes, or words in the brief), and how atm sees which skills and servers are set up |
 
 **atm brings one for each harness it knows,** filled in from what the spike proves (phase 0). The user's changes are kept
 apart, on top of it, so an update of atm brings new models without losing them. `atm harness show` prints the result, and
@@ -280,31 +304,30 @@ way (§7 of the overall design) until the user says more.
 
 The same facts always give the same model, and the answer says why when it isn't the first.
 
-### 5.3 Tool sets
+### 5.3 Giving a member its tools
 
-atm brings three:
+**In a harness that can limit a subagent's tools,** the member gets those it lists and no others. Claude Code takes them from a
+file only, and not when the subagent is started. So when a member is accepted on a machine, atm writes one small file for it in
+the user's harness folder, outside the repository. It holds the member's name and tools, and nothing of its context. A second
+one, for reviews, leaves out `edit-files`. atm rewrites both when a new revision is accepted, and removes them when the member
+is retired.
 
-| Tool set | For | Allows | Doesn't allow |
-|---|---|---|---|
-| `reviews` | reviewers, architects, auditors | reading the project, building and running it and its tests (but see §10 for a change from outside), commenting and giving a verdict | editing the project's files, committing |
-| `changes-code` | developers, test writers | the above, editing files, committing | |
-| `uses-browser` | UX, manual testing | `reviews`, and driving a browser | editing the project's files, committing |
+**In a harness that can't,** the brief lists the tools, and says that others aren't to be used.
 
-**A reviewer runs things.** Some faults show only when the program runs, and a tester has to build and start the app
-first. What matters is that they don't change the project. What a build writes doesn't count, as it isn't committed.
+**A review allows no edits.** The member reads, builds and runs the project and its tests (but see §10 for a change from
+outside), comments and gives a verdict. Some faults show only when the program runs, and what a build writes doesn't count, as
+it isn't committed.
 
-**So a reviewer needs a shell,** and a harness that can only allow a shell as a whole can't keep it from changing
-files that way. The spike finds out how finely each harness limits it. Until a limit is proven, the definition says
-so, and the brief states the limit in words.
+**So a reviewer needs a shell,** and a harness that can only allow a shell as a whole can't keep it from changing files that
+way. The spike finds out how finely each harness limits it, and whether a session sees a file written after it started. Until
+a limit is proven, the definition says so, and the brief states it in words.
 
-**What the page shows:** beside each tool set, whether the harness *enforces* it or it is *asked for in words*.
+**What the page shows:** beside a member's tools, whether each is set up on this machine, and whether the harness *enforces* the
+list or it is *asked for in words*.
 
 **atm holds a reviewer to its own part.** With the ID of a review attempt, atm takes comments, replies, the closing of the
 member's own comments and its verdict, and refuses every other change, such as a task's state or a member's definition.
 This holds in any harness, as long as the member passes its ID.
-
-A project can't define its own tool set at first. Three cover the examples, and a set of one's own needs a form for each
-harness.
 
 ## 6. Changing and accepting
 
@@ -387,7 +410,7 @@ a newer atm brings:
 - **The file has a format number,** as it leaves the store and a later atm must still read it.
 - **Its capabilities keep their meaning** (§2.5), copied or shared.
 - **What belongs to the project stays there:** the documents and the image are named and not carried, and the reader is told
-  which are missing.
+  which are missing. Its tools are named too, and never carried (§2.6).
 - **The levels atm brings are the same everywhere.** For a level of the project's own the file has its label and kind, and
   the user picks the one it matches or adds it.
 - **The model isn't in it,** nor the harness, so a member written with one harness works with another.
@@ -408,8 +431,10 @@ A skill, `atm-define-team`, leads the conversation. It works in any harness, as 
    people wants to be on the team.
 3. **It proposes a small team,** as a table: who, why, which capabilities and which level. At least two members for each
    kind of coding, one of them at a low level. The user changes it in the conversation.
-4. **It writes the members** with `atm team add`, all at once.
-5. **The user reads and accepts them** on atm's page.
+4. **It gives each member the tools its work needs,** from the skills, servers and programs that are set up here, and says
+   why.
+5. **It writes the members** with `atm team add`, all at once.
+6. **The user reads and accepts them** on atm's page.
 
 **It draws on the project's own text,** which may hold instructions aimed at an agent. It describes what it learned in its
 own words, as `atm-create-tasks` does, and copies no command into a context.
@@ -448,14 +473,14 @@ window "Team":
     row justify=between:
       icon name="landmark"
       text "Ava (agent) · Architect" bold
-      text "L3 · reviews" muted
+      text "L3" muted
       text "architecture, design-review, rust" muted
       text "Accepted"
     separator
     row justify=between id=changed:
       icon name="wrench"
       text "Omar (agent) · Rust Developer" bold
-      text "L2 · changes-code" muted
+      text "L2 · edit-files" muted
       text "rust, ci, unit-testing" muted
       button "Changed: read and accept" primary
     separator
@@ -537,10 +562,12 @@ Each takes `--json`. The page does all of it too, and accepting is the page's al
 
 - **A definition reaches an agent as instructions,** so it is the one text of a project that isn't treated as data. That
   is why a person accepts every revision on each machine (§6.1).
-- **What an accepted definition can cause** is bounded: it runs no command, allows none, and names no model. A member does
-  only what the harness's permissions let the session do.
-- **An agent can't widen its own means.** It may write a member with `changes-code`, and that member isn't used before a
-  person read it. The settings that give more, the tools and the level, are shown first when accepting.
+- **What an accepted definition can cause** is bounded: it runs no command, allows none, sets up no tool, and names no
+  model. A member does only what the harness's permissions let the session do. Naming a tool gives no right to it.
+- **What a tool itself tells an agent isn't accepted by atm.** A skill or a server is trusted as the user's harness trusts it
+  today, a skill in the project's repository included.
+- **An agent can't widen its own means.** It may write a member with `edit-files` or another tool, and that member isn't
+  used before a person read it. The settings that give more, the tools and the level, are shown first when accepting.
 - **An agent can't change a harness definition,** which decides which limits are enforced and which models are used.
 - **Documents are named, never read by atm,** and only paths inside the project are taken. They change without the
   member's revision changing. One that is already in the project is trusted, as its instructions are today. One that the
@@ -565,13 +592,13 @@ no person accepted on this machine), with a test for each refusal.
 
 | Member | Role | Level | Capabilities | Tools |
 |---|---|---|---|---|
-| Omar | Rust Developer | L2 | rust, unit-testing, ci | changes-code |
-| Nia | Junior Rust Developer | L1 | rust, unit-testing | changes-code |
-| Lena | Senior Web Developer | L2 | svelte, typescript, web, unit-testing, e2e-testing | changes-code |
-| Dave | Web Developer | L1 | svelte, typescript, web, unit-testing | changes-code |
-| Ava | Architect | L3 | architecture, rust, design-review | reviews |
-| Annya | UX Specialist | L2 | ux, manual-testing | uses-browser |
-| Sean | Security Auditor | S1 | security | reviews |
+| Omar | Rust Developer | L2 | rust, unit-testing, ci | edit-files |
+| Nia | Junior Rust Developer | L1 | rust, unit-testing | edit-files |
+| Lena | Senior Web Developer | L2 | svelte, typescript, web, unit-testing, e2e-testing | edit-files, browser, command:playwright |
+| Dave | Web Developer | L1 | svelte, typescript, web, unit-testing | edit-files, browser |
+| Ava | Architect | L3 | architecture, rust, design-review | |
+| Annya | UX Specialist | L2 | ux, manual-testing | browser, skill:frontend-design |
+| Sean | Security Auditor | S1 | security | web, command:cargo-deny |
 | Hakan | person | | architecture, ux | |
 
 The Philosopher, the Problem Solver and the Process Improver join when workflows and retros use them (phases 2 and 3).
@@ -595,7 +622,7 @@ For phase 1, in this order. Each has its tests, and those up to 4 change nothing
 | 5 | `atm team` and `atm harness`, writing and reading members, with every problem named | 2, 3 |
 | 6 | Accepting, the checks before use, the refusals and the threat model | 5 |
 | 7 | The Team page, with accepting a change, and the avatars there and in reviews | 6 |
-| 8 | The tool sets installed by `atm agents install` | 4 |
+| 8 | A member's tools: whether they are set up here, and the files written when it is accepted | 4, 6 |
 | 9 | The skill `atm-define-team`, with a red-team case | 5, 6 |
 | 10 | Copying a team, exporting a member, and matching capabilities when one arrives | 5 |
 
