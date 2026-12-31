@@ -126,15 +126,14 @@ describe('AppTitleBar (T-513)', () => {
 
   describe('row 1 on each platform under the zoom shell (ATM-1454)', () => {
     beforeEach(() => {
-      dashboard.sidebarOpen = true;
-      dashboard.layout = 'tab';
       customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
     });
     afterEach(() => {
       customization.value = defaultCustomization();
     });
 
-    it('on macOS: room for the traffic lights, then the tabs; no menus or buttons of its own; its free space drags', async () => {
+    it('on macOS: room for the traffic lights even with the sidebar left open, then the tabs; no menus or buttons of its own; its free space drags', async () => {
+      dashboard.sidebarOpen = true;
       app(MACOS);
       const { container } = render(AppTitleBar, { title: 'Standard Project' });
       await waitFor(() => expect(container.querySelector('.app-titlebar.system-buttons')).not.toBeNull());

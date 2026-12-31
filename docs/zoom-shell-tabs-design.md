@@ -297,7 +297,7 @@ already, a frozen tab shows as pinned.
 | Windows, atm's own title bar | the menus (≡) at its left, the tabs, the window's buttons at its right |
 | Windows, the system's title bar (ATM-1026) | the system's bar above; row 1 is the tabs alone |
 | Linux | as Windows |
-| A browser (the webapp) | none: the browser's own tabs are the tabs, and a ⌘-click opens one; rows 2 and 3 as in the app |
+| A browser (the webapp) | none, nor rows 2 and 3: the webapp has no zoom shell (its layout is the app's only), the browser's own tabs are the tabs |
 
 The window's height from the top of row 1 to the page grows by one row (row 2 is the sub-title bar of today, row 3
 takes what the title bar had).
