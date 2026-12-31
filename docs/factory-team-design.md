@@ -105,7 +105,7 @@ project. The identity says which capability it is, wherever it goes:
 
 | Capability | Identity | Same in |
 |---|---|---|
-| one that atm brings, such as `rust` | atm's own | every project of everyone |
+| one that atm brings, such as `rust` | atm's own, as in `atm:rust` | every project of everyone |
 | one that a project adds, such as `house-style` | a unique value, made when it is added | every project it was taken to |
 
 Nobody has to ask anyone for an identity, as atm makes it on the spot. People see it only in a shared file.
@@ -122,20 +122,21 @@ Nobody has to ask anyone for an identity, as atm makes it on the spot. People se
 the same place asks nothing. Projects that exchange members come to share their capabilities this way, with nobody keeping
 a common list.
 
+**Two clones may each add `kubernetes`** before they sync. It becomes one capability with both identities, so members
+already shared from either clone are still known.
+
 **atm's list may grow into a project's.** A new atm brings `go`, and a project already has a `go` of its own. That is the
 second case above: the project's stays its own, and the Team page asks whether the two are one. If they aren't, a person
 gives the project's a new ID, and atm changes it wherever it is used. This is the one case in which an ID changes, and the
 members that have it are accepted again.
 
-**Public vocabularies.** None covers the list alone:
+**Public vocabularies.** atm refers only to those that are open source: no payment, no contract, and no limit on commercial
+use. Two are used, as neither covers the list alone:
 
 | Vocabulary | What it is | Fit |
 |---|---|---|
 | [OASF](https://schema.oasf.outshift.com/skill_categories) (AGNTCY) | skills of AI agents, in a tree with IDs. Apache 2.0 | close for kinds of work: *API Design*, *Code Review*, *Unit and Integration Testing*. The skills looked at name no language or framework, and none is for UX design. It is expected to evolve, and doesn't promise that an ID stays |
 | [Linguist](https://github.com/github-linguist/linguist) (GitHub) | the languages GitHub recognizes. MIT | has Rust, TypeScript, Svelte and Python, and languages only |
-| [ESCO](https://esco.ec.europa.eu/en/use-esco) (European Commission) | people's skills and occupations, each with a URI. Free to reuse | uneven: it has TypeScript and Python, a search finds nothing for Svelte, and its first results for Rust are about corrosion |
-| [SFIA](https://sfia-online.org/en/licensing-sfia) | people's professional skills, with levels of responsibility | using it needs a license, and so does putting it into a product |
-| [Lightcast Open Skills](https://lightcast.io/open-skills/faqs) | skills taken from the job market | free with attribution, but its [open terms](https://legal.lightcast.io/lightcast-legal/open-terms-of-use) ask for a contract for commercial use |
 
 [A2A](https://a2a-protocol.org/latest/specification/), the protocol by which agents describe themselves to each other,
 gives a skill an ID and tags, and prescribes no words for them.
@@ -161,6 +162,8 @@ Linguist where there is one:
 - **It names the vocabulary's version** when it has one, as in `oasf 1.2.0: 60401`. atm brings the entries with it and
   looks nothing up on the web. A change in a public vocabulary changes no member.
 - **A project's own can name one too.** The skill that defines a team proposes it (§7).
+- **Only an entry's name and number are used.** No text is copied from either vocabulary, and atm works the same without
+  them.
 
 ## 3. How a member is written
 
@@ -354,10 +357,18 @@ project's own, and a later change isn't carried over. Documents that aren't ther
 as any other is.
 
 **To share a member with other people,** `atm team export <id>` writes it to a file, and `atm team add --file` reads it
-elsewhere. The file is the one of §3, with the definitions of the capabilities that aren't atm's own:
+elsewhere. The file is the one of §3, with the definition of every capability the member has. Those of atm are in it too,
+as an older atm may not know one that a newer atm brings:
 
 ```toml
 capabilities = ["documentation", "house-style"]
+
+[[capability]]
+id = "documentation"
+label = "Documentation"
+covers = "Writing and correcting a project's documents"
+identity = "atm:documentation"
+entry = "oasf 1.2.0: 608"
 
 [[capability]]
 id = "house-style"
@@ -366,8 +377,7 @@ covers = "Wording, headings and names as the project's style guide asks"
 identity = "k7m2x9qd4t1c"
 ```
 
-- **Its capabilities keep their meaning** (§2.5), copied or shared. The file has a capability's public entry too, if there
-  is one.
+- **Its capabilities keep their meaning** (§2.5), copied or shared.
 - **What belongs to the project stays there:** the documents and the image are named and not carried, and the reader is told
   which are missing.
 - **The levels atm brings are the same everywhere.** For a level of the project's own the file has its label and kind, and
