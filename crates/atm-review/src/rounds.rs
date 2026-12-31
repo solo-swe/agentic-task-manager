@@ -15,6 +15,13 @@ pub struct RoundTrees<'a> {
     review: &'a CodeReview,
     trees: std::sync::Mutex<std::collections::BTreeMap<u32, Rev>>,
     steps: std::sync::Mutex<std::collections::BTreeMap<(String, u32, u32), Arc<FileStep>>>,
+    texts: std::sync::Mutex<std::collections::BTreeMap<FileInRound, Option<Arc<str>>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct FileInRound {
+    path: String,
+    round: u32,
 }
 
 impl<'a> RoundTrees<'a> {
@@ -25,6 +32,7 @@ impl<'a> RoundTrees<'a> {
             review,
             trees: std::sync::Mutex::default(),
             steps: std::sync::Mutex::default(),
+            texts: std::sync::Mutex::default(),
         }
     }
 
@@ -40,12 +48,42 @@ impl<'a> RoundTrees<'a> {
         }
         let (tree_a, tree_b) = (self.tree(repo, from)?, self.tree(repo, to)?);
         let diff = repo.diff_trees(&tree_a, &tree_b, &[path.to_owned()])?;
+        let deleted = diff.lines().any(|line| line == "+++ /dev/null");
         let step = Arc::new(FileStep {
             hunks: hunks(&diff),
-            text: repo.file_in(&tree_b, path),
+            file: if deleted {
+                StepFile::Gone
+            } else {
+                StepFile::There
+            },
         });
         self.kept_steps().insert(key, Arc::clone(&step));
         Ok(step)
+    }
+
+    /// File `path`'s text in round `number`, read at most once while this lives; none when the round hasn't it.
+    ///
+    /// # Errors
+    /// As [`Self::tree`]'s.
+    pub fn text(&self, repo: &Vcs, path: &str, number: u32) -> Result<Option<Arc<str>>> {
+        let key = FileInRound {
+            path: path.to_owned(),
+            round: number,
+        };
+        if let Some(text) = self.kept_texts().get(&key) {
+            return Ok(text.clone());
+        }
+        let text: Option<Arc<str>> = repo.file_in(&self.tree(repo, number)?, path).map(Arc::from);
+        self.kept_texts().insert(key, text.clone());
+        Ok(text)
+    }
+
+    fn kept_texts(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<FileInRound, Option<Arc<str>>>> {
+        self.texts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn kept_steps(
@@ -722,11 +760,13 @@ enum QuoteMatch {
 
 fn find_quote(quote: &str, text: &str, near: u32, matching: QuoteMatch) -> Option<(u32, u32)> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    let wanted: Vec<&str> = quote
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
+    let all: Vec<&str> = quote.lines().map(str::trim).collect();
+    let first = all.iter().position(|l| !l.is_empty()).unwrap_or(all.len());
+    let last = all
+        .iter()
+        .rposition(|l| !l.is_empty())
+        .map_or(first, |l| l + 1);
+    let wanted: Vec<&str> = all[first..last.max(first)].to_vec();
     if wanted.is_empty() {
         return None;
     }
@@ -749,17 +789,25 @@ fn find_quote(quote: &str, text: &str, near: u32, matching: QuoteMatch) -> Optio
     Some((start, start + count - 1))
 }
 
-/// One round's change to a file, as an anchor is followed through it: the diff's hunks, and the file's text after it
-/// (none once the file is gone).
+/// One round's change to a file, as an anchor is followed through it: the diff's hunks, and whether the file is still
+/// there after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileStep {
     pub hunks: Vec<Hunk>,
-    pub text: Option<String>,
+    pub file: StepFile,
 }
 
+/// Whether a file is still there after a round's change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepFile {
+    There,
+    Gone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum StepPlace {
     Kept((u32, u32)),
+    PartlyKept { span: (u32, u32), kept: Vec<u32> },
     Rewritten((u32, u32)),
     Removed,
 }
@@ -779,11 +827,36 @@ fn track(lines: (u32, u32), hunks: &[Hunk]) -> StepPlace {
         return StepPlace::Removed;
     };
     let span = (start, end.max(start));
-    if starts.iter().any(|m| matches!(m, LineMapping::Kept(_))) {
-        StepPlace::Kept(span)
-    } else {
-        StepPlace::Rewritten(span)
+    let kept: Vec<u32> = starts
+        .iter()
+        .filter_map(|m| match m {
+            LineMapping::Kept(line) => Some(*line),
+            _ => None,
+        })
+        .collect();
+    let every_line = usize::try_from(lines.1 - lines.0 + 1).unwrap_or(usize::MAX);
+    match kept.len() {
+        0 => StepPlace::Rewritten(span),
+        n if n == every_line => StepPlace::Kept(span),
+        _ => StepPlace::PartlyKept { span, kept },
     }
+}
+
+fn any_with_text(lines: &[u32], text: &str) -> bool {
+    let all: Vec<&str> = text.lines().collect();
+    lines.iter().any(|line| {
+        usize::try_from(*line)
+            .ok()
+            .and_then(|n| all.get(n.checked_sub(1)?))
+            .is_some_and(|l| !l.trim().is_empty())
+    })
+}
+
+fn lines_of(text: &str, (first, last): (u32, u32)) -> Option<String> {
+    let skip = usize::try_from(first.min(last).checked_sub(1)?).ok()?;
+    let take = usize::try_from(first.abs_diff(last) + 1).ok()?;
+    let picked: Vec<&str> = text.lines().skip(skip).take(take).collect();
+    (!picked.is_empty()).then(|| picked.join("\n"))
 }
 
 fn point(line: u32, text: &str) -> (u32, u32) {
@@ -795,33 +868,43 @@ fn point(line: u32, text: &str) -> (u32, u32) {
 /// keeps a position: lines added above move them, lines added among them widen them. When none of them is left as it
 /// was, the quote is looked for first, as text that moved was removed in one place and added in another: its whole
 /// lines when others took their place, else a line containing it. Not found, they drift: to the lines that took their
-/// place, or to the place their text was, which moves on with the later steps.
+/// place, or to the place their text was, which moves on with the later steps. `text_after` gives the file's text after
+/// a step, by its place among them, asked for only when the quote is looked for or a place is kept inside the file.
 #[must_use]
 pub fn follow<'s>(
     lines: (u32, u32),
     quote: Option<&str>,
     steps: impl IntoIterator<Item = &'s FileStep>,
+    text_after: impl Fn(usize) -> Option<Arc<str>>,
     made_on: u32,
 ) -> Placement {
     let mut at = (lines.0.min(lines.1), lines.0.max(lines.1));
     let mut gone = false;
     let mut changed = false;
-    for step in steps {
-        let Some(text) = step.text.as_deref() else {
+    for (index, step) in steps.into_iter().enumerate() {
+        if step.file == StepFile::Gone {
             return Placement::Drifted {
                 last: None,
                 made_on,
                 lines,
             };
-        };
+        }
+        let text = || text_after(index).unwrap_or_else(|| Arc::from(""));
+        let was = map_line(&step.hunks, at.0).line();
         if gone {
-            at = point(map_line(&step.hunks, at.0).line(), text);
+            at = point(was, &text());
             continue;
         }
-        let was = map_line(&step.hunks, at.0).line();
-        let found = |matching| quote.and_then(|q| find_quote(q, text, was, matching));
-        match track(at, &step.hunks) {
-            StepPlace::Kept(next) => at = next,
+        let found = |matching| quote.and_then(|q| find_quote(q, &text(), was, matching));
+        let place = match track(at, &step.hunks) {
+            StepPlace::PartlyKept { span, kept } if !any_with_text(&kept, &text()) => {
+                StepPlace::Rewritten(span)
+            }
+            StepPlace::PartlyKept { span, .. } => StepPlace::Kept(span),
+            other => other,
+        };
+        match place {
+            StepPlace::Kept(next) | StepPlace::PartlyKept { span: next, .. } => at = next,
             StepPlace::Rewritten(next) => {
                 if let Some(moved) = found(QuoteMatch::WholeLines) {
                     at = moved;
@@ -833,7 +916,7 @@ pub fn follow<'s>(
                 if let Some(moved) = found(QuoteMatch::LineContaining) {
                     at = moved;
                 } else {
-                    (at, gone) = (point(was, text), true);
+                    (at, gone) = (point(was, &text()), true);
                 }
             }
         }
@@ -879,10 +962,18 @@ pub fn place(
         .windows(2)
         .map(|pair| trees.step(&repo, &path, (pair[0], pair[1])))
         .collect::<Result<Vec<_>>>()?;
+    let text_after = |index: usize| trees.text(&repo, &path, rounds[index + 1]).ok().flatten();
+    let quote = match at.quote.as_deref() {
+        Some(quote) => Some(quote.to_owned()),
+        None => trees
+            .text(&repo, &path, made_on)?
+            .and_then(|text| lines_of(&text, at.lines)),
+    };
     Ok(follow(
         at.lines,
-        at.quote.as_deref(),
+        quote.as_deref(),
         steps.iter().map(|step| &**step),
+        text_after,
         made_on,
     ))
 }

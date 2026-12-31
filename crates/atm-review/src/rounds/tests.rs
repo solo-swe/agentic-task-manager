@@ -2,7 +2,7 @@ use atm_common::review::Patch;
 use atm_common::{Actor, Instant, ObjectId, ProjectPath};
 use atm_vcs::{LineNumber, LineOrigin};
 
-use super::{FileStep, Hunk, Placement, follow, hunks};
+use super::{FileStep, Hunk, Placement, StepFile, follow, hunks};
 use crate::code_review::test_support::{identity, waiting_data};
 use crate::code_review::{
     Anchor, ChainPlace, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion,
@@ -102,11 +102,30 @@ fn hunk(old_start: u32, old_len: u32, new_start: u32, new_len: u32) -> Hunk {
     }
 }
 
-fn step(hunks: &[Hunk], text: Option<&str>) -> FileStep {
-    FileStep {
-        hunks: hunks.to_vec(),
-        text: text.map(String::from),
-    }
+fn follow_steps(
+    lines: (u32, u32),
+    quote: Option<&str>,
+    steps: &[(Vec<Hunk>, Option<&str>)],
+    made_on: u32,
+) -> Placement {
+    let files: Vec<FileStep> = steps
+        .iter()
+        .map(|(hunks, text)| FileStep {
+            hunks: hunks.clone(),
+            file: if text.is_some() {
+                StepFile::There
+            } else {
+                StepFile::Gone
+            },
+        })
+        .collect();
+    follow(
+        lines,
+        quote,
+        &files,
+        |index| steps[index].1.map(std::sync::Arc::from),
+        made_on,
+    )
 }
 
 fn follow_one(
@@ -116,7 +135,7 @@ fn follow_one(
     text: Option<&str>,
     made_on: u32,
 ) -> Placement {
-    follow(lines, quote, [&step(hunks, text)], made_on)
+    follow_steps(lines, quote, &[(hunks.to_vec(), text)], made_on)
 }
 
 #[test]
@@ -457,6 +476,22 @@ fn a_paragraph_moved_away_with_another_in_its_place_is_followed_to_where_it_went
 }
 
 #[test]
+fn two_paragraphs_moved_away_with_others_in_their_place_are_followed_though_the_blank_line_between_them_stayed()
+ {
+    let moved = "# Plan\n\nIntro.\n\nAsk Ana about the logo.\n\nAnd the font.\n\nMore.\n\nThe budget is per sprint.\n\nThe sprint owns it.\n";
+    assert_eq!(
+        follow_one(
+            (5, 7),
+            Some("The budget is per sprint.\n\nThe sprint owns it."),
+            &[hunk(5, 1, 5, 1), hunk(7, 1, 7, 1), hunk(9, 0, 10, 4)],
+            Some(moved),
+            1
+        ),
+        Placement::At((11, 13))
+    );
+}
+
+#[test]
 fn a_paragraph_deleted_with_another_in_its_place_drifts_to_it_saying_its_text_changed() {
     let replaced = "# Plan\n\nIntro.\n\nAsk Ana about the logo.\n\nSteps.\n";
     assert_eq!(
@@ -492,27 +527,16 @@ fn a_paragraph_deleted_with_another_in_its_place_drifts_to_it_saying_its_text_ch
 
 #[test]
 fn an_anchor_is_followed_through_each_round_in_turn() {
-    let text = Some("x\n".repeat(30));
+    let text = "x\n".repeat(30);
+    let text = Some(text.as_str());
     let rounds = [
-        FileStep {
-            hunks: vec![hunk(1, 0, 1, 3)],
-            text: text.clone(),
-        },
-        FileStep {
-            hunks: vec![hunk(13, 0, 14, 2)],
-            text: text.clone(),
-        },
-        FileStep {
-            hunks: vec![hunk(14, 1, 14, 1)],
-            text: text.clone(),
-        },
-        FileStep {
-            hunks: vec![hunk(1, 5, 0, 0)],
-            text,
-        },
+        (vec![hunk(1, 0, 1, 3)], text),
+        (vec![hunk(13, 0, 14, 2)], text),
+        (vec![hunk(14, 1, 14, 1)], text),
+        (vec![hunk(1, 5, 0, 0)], text),
     ];
     assert_eq!(
-        follow((10, 12), None, &rounds, 1),
+        follow_steps((10, 12), None, &rounds, 1),
         Placement::At((8, 12)),
         "moved down 3, widened by 2, a line rewritten, moved up 5"
     );
@@ -520,31 +544,22 @@ fn an_anchor_is_followed_through_each_round_in_turn() {
 
 #[test]
 fn an_anchor_whose_text_is_gone_drifts_and_the_place_its_text_was_moves_with_later_rounds() {
-    let text = Some("x\n".repeat(30));
+    let text = "x\n".repeat(30);
+    let text = Some(text.as_str());
     let rounds = [
-        FileStep {
-            hunks: vec![hunk(10, 2, 9, 0)],
-            text: text.clone(),
-        },
-        FileStep {
-            hunks: vec![hunk(1, 0, 1, 4)],
-            text: text.clone(),
-        },
+        (vec![hunk(10, 2, 9, 0)], text),
+        (vec![hunk(1, 0, 1, 4)], text),
     ];
     assert_eq!(
-        follow((10, 11), Some("gone"), &rounds, 1),
+        follow_steps((10, 11), Some("gone"), &rounds, 1),
         Placement::Drifted {
             last: Some((13, 13)),
             made_on: 1,
             lines: (10, 11)
         }
     );
-    let at_the_end = [FileStep {
-        hunks: vec![hunk(4, 1, 3, 0)],
-        text: Some("a\nb\nc\n".into()),
-    }];
     assert_eq!(
-        follow((4, 4), None, &at_the_end, 1),
+        follow_one((4, 4), None, &[hunk(4, 1, 3, 0)], Some("a\nb\nc\n"), 1),
         Placement::Drifted {
             last: Some((3, 3)),
             made_on: 1,

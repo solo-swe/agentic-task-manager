@@ -787,6 +787,34 @@ fn a_comment_on_a_document_stays_on_its_paragraph_as_rounds_write_around_it_and_
     );
 }
 
+#[test]
+fn a_comment_made_without_a_quote_is_found_again_by_its_lines_text_once_moved() {
+    let mut s = Scenario::on(&[("plan.md", text("# Plan\n"))]);
+    s.commit(
+        "b",
+        &own("first"),
+        &[(
+            "plan.md",
+            text("# Plan\n\nThe budget is per sprint.\n\nEnd.\n"),
+        )],
+    );
+    let first = s.range("base", "b");
+    s.commit(
+        "c",
+        &own("moved"),
+        &[(
+            "plan.md",
+            text("# Plan\n\nAsk Ana about the logo.\n\nEnd.\n\nThe budget is per sprint.\n"),
+        )],
+    );
+    let second = s.range("b", "c");
+    let unquoted = ChainPlace {
+        snippet: None,
+        ..anchor(first, "plan.md", 3, "")
+    };
+    assert_eq!(s.place(&unquoted, second), Placement::At((7, 7)));
+}
+
 fn ten(changed: usize, with: &str) -> String {
     (1..=10)
         .map(|n| {
