@@ -1,8 +1,14 @@
 # Software factories in atm: the overall design
 
-ATM-1468, 2026-12-31. Draft. The detailed designs follow it: the team (ATM-1469), the broker
-(ATM-1470), the workflow (ATM-1471), the metrics (ATM-1472) and the executor (ATM-1473). Two more are proposed: the
-sprint's workflow (§6.8) and how much to run at once (§10).
+ATM-1468, 2026-12-31. Draft. The detailed designs follow it, each with a task of its own:
+
+- [the team](factory-team-design.md) (ATM-1469)
+- [the broker](factory-broker-design.md) (ATM-1470)
+- [the workflow](factory-workflow-design.md) (ATM-1471)
+- [the metrics and the token budget](factory-metrics-design.md) (ATM-1472)
+- [the executor](factory-executor-design.md) (ATM-1473)
+
+Two more are proposed: the sprint's workflow (§6.8) and how much to run at once (§10).
 
 ## 1. In short
 
@@ -286,7 +292,7 @@ by complexity and impact. atm never narrows it by itself.
 ### 3.4 What a workflow must be able to say
 
 This section lists what a workflow has to express. How it is written, its grammar and exactly what each part means are
-defined in `docs/factory-workflow-design.md` (task ATM-1471).
+defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 
 **Steps**
 
@@ -474,7 +480,7 @@ stored queue would have to be corrected at every result, edit and sync, and two 
 person or the session may still take any other ready step.
 
 Right after the first version, weighing the machine and the tokens (§10) replaces the sorting and the fixed limits. The
-loop stays the same. ATM-1473 has the detail.
+loop stays the same. [The executor's design](factory-executor-design.md) has the detail.
 
 ### 4.4 Where it lives in atm
 
@@ -498,14 +504,14 @@ flowchart TB
   vcs --> common
 ```
 
-The arrows are "depends on". Left out are atm-fs, atm-docs and atm-protocol, which don't change, and the front ends' own
-use of atm-common.
+The arrows are "depends on". Left out are atm-fs, atm-docs and atm-protocol, which don't change, the front ends' own
+use of atm-common, and atm-cli's of atm-api, whose server it starts.
 
 | Crate | What the factory adds | Why there |
 |---|---|---|
 | **atm-common** | the records: `TaskProfile`, `Team`, `TeamMember`, `FactoryWorkflow`, `TaskStep`, `StepAttempt`, `ModelMap`, `TokenUsage` and the rest of §3's names | every record's type is there, and the dashboard's TypeScript is made from them |
 | **atm-factory** (new) | reading and checking a workflow; which steps a task gets; the loop (§4.3); the broker's ranking; capability gaps; the token budget and its estimates | rules only, tested without a store, git or a clock |
-| **atm-db** | a `Dao` for each new record in the project's store; stores for what stays on the machine: limits, allowances, accepted definitions, model maps | data access is its job. A store that can't keep the records says so, and the factory isn't offered there |
+| **atm-db** | a `Dao` for each new record in the project's store; stores for what stays on the machine: limits, the steps running, allowances, accepted definitions, model maps | data access is its job. A store that can't keep the records says so, and the factory isn't offered there |
 | **atm-review** | several verdicts on a review, and the approval rule over them | useful without a factory, and a review's rules are already there |
 | **atm-vcs** | nothing new at first. A task's changed files, its branch and its merge are there (ATM-1132) | |
 | **atm-lib** | a `factory` module: reads the records, asks git and the reviews for the facts, calls atm-factory, writes the result. Its `agents` module installs the tool profiles and the hook | it is the one place where stores, git and rules meet |
@@ -515,7 +521,8 @@ use of atm-common.
 
 **Dependencies:**
 
-- **atm-factory depends on atm-common only,** and on a parser for the format ATM-1471 chooses.
+- **atm-factory depends on atm-common only,** and on a parser for the format
+  [the workflow's design](factory-workflow-design.md) chooses.
 - **Only atm-lib depends on atm-factory.** The front ends reach it through atm-lib, as they do everything else.
 - **atm-factory and atm-review don't know each other.** atm-lib asks atm-review whether a review passed, and gives
   atm-factory the answer.
@@ -530,8 +537,17 @@ atm-review has its own store, while the factory's records are kept with the task
 2. atm-lib reads the sprint's tasks, steps, team and workflow through atm-db, the changed files from atm-vcs, and the
    verdicts from atm-review;
 3. atm-factory takes these and the time, and returns the updated steps and what to start next, with members and briefs;
-4. atm-lib writes the steps through atm-db;
+4. atm-lib writes the changed steps through atm-db, each with the value it was read at;
 5. atm-cli prints the answer, for the session to act on.
+
+**Two calls at the same time** are usual, as steps that run side by side can end together:
+
+- **Neither undoes the other.** The store refuses a write when a value it was based on has changed, and atm-lib reads
+  again and retries. [ADR-021](adr/ADR-021-rules-emit-change-sets.md) proposes this for tasks, and the factory's records follow it. atm-factory returns the
+  changed steps, and atm-lib makes the write.
+- **They don't both take the last free place.** Two builds of different tasks change different steps, so the check
+  above wouldn't notice. The steps running on this machine are one record, which every start writes. The second call is
+  refused, reads again, and finds the place taken.
 
 An ADR records the new crate when it is built.
 
@@ -631,7 +647,8 @@ atm doesn't run the tests, so a pass is what an agent says. Four things make it 
   output. A tester member takes what needs judgment, such as UI automation or a manual test.
 - A result has the command, its output and the commit. atm refuses one for a commit that isn't the last.
 - atm sees from git when a change touches the tests, and marks that pass for the reviewers.
-- Where the project has CI, a workflow can ask for its result. Who reads it, and how, is for ATM-1471.
+- Where the project has CI, a workflow can ask for its result. Who reads it, and how, is for
+  [the workflow's design](factory-workflow-design.md).
 
 What is left is an accepted risk (§9). It is the same as today, when an agent says its tests pass.
 
@@ -697,7 +714,8 @@ gantt
   the builder gets all the failures in one round, and says to stop the ones whose result no longer matters.
 - **Merging is a step of its own,** one task at a time, after the verifications and before the task is done. If the
   shared branch moved meanwhile, the workflow says which tests run again on the merged result. A conflict goes back to
-  the builder. User approval comes before the merge, and ATM-1471 says when a conflict's fix needs it again. A project
+  the builder. User approval comes before the merge, and [the workflow's design](factory-workflow-design.md) says
+  when a conflict's fix needs it again. A project
   that works on one task at a time on its shared branch has no merge step.
 - **Things there is one of,** such as a VM or a test port, are named by the steps that need them. Two such steps never
   run together. A test measured against a time budget can ask for the machine to itself.
@@ -824,8 +842,8 @@ correct the figures.
 | The session's own tokens, by sprint | the project's store, synced | one session drives several tasks at once, so they count toward the sprint and no single task |
 
 What was spent and what is left are worked out from these, so there is no second record to keep in step. A
-price is kept with each attempt as it was then, so a new price doesn't change old costs. ATM-1472 has the detail, with
-the metrics.
+price is kept with each attempt as it was then, so a new price doesn't change old costs.
+[The metrics' design](factory-metrics-design.md) has the detail.
 
 ## 7. Any harness
 
