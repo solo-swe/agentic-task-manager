@@ -13,7 +13,7 @@ fn code(model: &ReviewModel) -> &CodeReview {
 }
 
 #[test]
-fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
+fn two_uncommitted_rounds_compare_and_a_comment_moves_with_its_line_or_its_rewrite_across_them() {
     use super::{compare, from_working, place};
     use crate::memory::MemoryStore;
     use crate::model::{Actor, ReviewRef, Status};
@@ -88,11 +88,8 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_or_drifts_across_them() {
     );
     assert_eq!(
         place(&vcs, &trees, &on(3, "let shell = 1;"), 1, 2).unwrap(),
-        Placement::Drifted {
-            last: (5, 5),
-            made_on: 1,
-            lines: (3, 3)
-        }
+        Placement::At((5, 5)),
+        "a rewritten line is followed to the line in its place"
     );
     let status = atm_fs::git::Git::system()
         .ask(&["status", "--porcelain"], root)

@@ -535,9 +535,10 @@ describe('a file’s chains', () => {
     expect(driftedOf(chains, file('c.md'))).toEqual([]);
   });
 
-  it('drifted: only those whose text is gone, of this file', () => {
-    expect(driftedOf(chains, file('a.md')).map((c) => c.id)).toEqual(['t4']);
-    expect(driftedOf(chains, file('b.md'))).toEqual([]);
+  it('drifted: only those of this file whose text is gone and that have no place; one with a place shows there (ATM-1478)', () => {
+    const lost = [...chains, chain('t7', 'a.md', null, { drifted: { round: 1, lines: [5, 5] } })];
+    expect(driftedOf(lost, file('a.md')).map((c) => c.id)).toEqual(['t7']);
+    expect(driftedOf(lost, file('b.md'))).toEqual([]);
   });
 
   it('on a round the view doesn’t hold: not placed, not drifted, listed as elsewhere; the others not elsewhere', () => {

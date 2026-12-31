@@ -482,7 +482,8 @@ fn agents_review_from(title: &str, tasks: &[&str], base: &str) -> atm_lib::revie
 }
 
 #[test]
-fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_commit() {
+fn a_comment_whose_line_a_later_round_changed_is_answered_on_the_line_in_its_place_outdated_naming_the_commit()
+ {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("base", "base", &[("a.txt", Some(b"one\ntwo\n"))]);
     repo.commit_on_head("c1", "c1", &[("a.txt", Some(b"one\nTWO\n"))]);
@@ -512,7 +513,7 @@ fn a_comment_whose_line_a_later_round_changed_is_answered_outdated_naming_the_co
     assert_eq!(chain["outdated_by"], fake_commit("c2").as_str());
     assert_eq!(
         (&chain["placed"], &chain["drifted"]),
-        (&Value::Null, &json!({"round": 1, "lines": [2, 2]}))
+        (&json!([2, 2]), &json!({"round": 1, "lines": [2, 2]}))
     );
 }
 

@@ -1171,6 +1171,7 @@
             {newThread}
             {filter}
             onwhere={showWhere}
+            onround={(round) => onround(round, null)}
             {onreply}
             {onresolve}
             folds={threadFolds}

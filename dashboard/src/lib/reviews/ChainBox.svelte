@@ -11,7 +11,7 @@
   import { commentEdits, documentLinks, fileTexts, taskLinks } from './links';
   import { threadGist } from './page';
   import type { ThreadFolds } from './thread-folds.svelte';
-  import type { Chain, ReviewComment } from './types';
+  import type { Chain, GoneText, ReviewComment } from './types';
   import { forgetUnsent, keepsUnsent, unsent } from './unsent';
   import { seenInView, unseenMarks } from './unseen';
 
@@ -25,12 +25,14 @@
     onselect,
     folds,
     you = '',
+    gone = null,
   }: {
     chain: Chain;
     detailed?: boolean;
     selected?: boolean;
     folds?: ThreadFolds;
     you?: string;
+    gone?: GoneText | null;
     onreply?: (to: string, body: string) => void;
     onresolve?: (comment: string, resolved: boolean) => void;
     onwhere?: () => void;
@@ -329,6 +331,18 @@
         >{/if}
     </div>
   {/if}
+  {#if gone}
+    <p class="chain-gone" data-chain={chain.id}>
+      {gone.outdatedBy
+        ? `Commit ${gone.outdatedBy.slice(0, 7)} changed its line.`
+        : 'Its text is gone from this round.'}
+      <button class="chain-link chain-gone-link" onclick={gone.onopen}
+        >See it where it was made, round {gone.round}{gone.lines
+          ? `, lines ${gone.lines[0]}–${gone.lines[1]}`
+          : ''}</button
+      >
+    </p>
+  {/if}
   {#if !folded}
     {#if detailed && a.quote}<blockquote class="chain-quote">{a.quote}</blockquote>{/if}
     <ul class="chain-comments">
@@ -396,6 +410,11 @@
     font-size: var(--text-xs);
     font-weight: 600;
     letter-spacing: 0.02em;
+  }
+  .chain-gone {
+    margin: 0 0 var(--space-3);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
   }
   .chain-folded-note {
     white-space: nowrap;

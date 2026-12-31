@@ -279,9 +279,10 @@ export function reviewChains(chains: PlacedChain[]): PlacedChain[] {
   return chains.filter((c) => !c.anchor.path);
 }
 
-/** A file's drifted chains: their text is gone from the round shown, and they link to where they were made */
+/** A file's drifted chains with no place in the round shown: listed on the file, linking to where they were made. One
+ * with a place shows there, its thread saying its text is gone (ATM-1478) */
 export function driftedOf(chains: PlacedChain[], file: ViewFile): PlacedChain[] {
-  return chains.filter((c) => c.in_view && c.drifted && onFile(c, file));
+  return chains.filter((c) => c.in_view && c.drifted && !c.placed && onFile(c, file));
 }
 
 /** Whether a chain is open, as atm's rules count it: one of its top-level comments has its box unticked. A poke has no

@@ -62,7 +62,7 @@ describe('atm review', () => {
   // ADR-018 §4.4–4.5 (ATM-1130): a comment is taken on any file a commit round shows, kept with its line's blame
   // origin, and found again in every later round: moved by a line added above it, then outdated by the commit that
   // changed it
-  test('a comment on a file an earlier round changed follows its line in later rounds, outdated once changed', () => {
+  test('a comment on a file an earlier round changed follows its line in later rounds, and its rewrite once changed', () => {
     const root = project();
     try {
       commitFile(root, 'a.txt', 'one\nTWO\nthree\n', 'feat(T-1): the change');
@@ -94,14 +94,14 @@ describe('atm review', () => {
       commitFile(root, 'a.txt', 'zero\none\nTWO\nthree\n', 'fix(T-1): a line above');
       round();
       assert.match(ok(['review', 'comments', 'CR-1'], root, HAKAN).stdout, /t1: on a\.txt, line 3 in round 3/);
-      // Its line changed: outdated, naming the commit, linked to where it was made
+      // Its line changed: still on the line that took its place (ATM-1478), naming the commit, linked to where it was made
       commitFile(root, 'a.txt', 'zero\none\ntwo\nthree\n', 'fix(T-1): lower case');
       const changed = git(['rev-parse', 'HEAD'], root);
       round();
       assert.match(
         ok(['review', 'comments', 'CR-1'], root, HAKAN).stdout,
         new RegExp(
-          `t1: outdated in round 4: commit ${changed.slice(0, 12)} changed its line \\(made on round 2, line 2\\)`,
+          `t1: on a\\.txt, line 3 in round 4, where commit ${changed.slice(0, 12)} changed its line \\(made on round 2, line 2\\)`,
         ),
       );
     } finally {

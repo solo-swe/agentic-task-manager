@@ -2094,9 +2094,16 @@ test.describe('a review’s page', () => {
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=2');
   });
 
-  test('a drifted chain links to the round it was made on', async ({ page, tasksServer }) => {
+  test('a drifted chain with a place shows there, no notice on its file, its thread linking to the round it was made on (ATM-1478)', async ({
+    page,
+    tasksServer,
+  }) => {
     await openDiffs(page, tasksServer);
-    await page.getByRole('button', { name: /see it where it was made, round 1, lines 7–8/ }).click();
+    await expect(page.locator('.review-drifted[data-chain="t2"]')).toHaveCount(0);
+    await expect(page.locator('.thread-mark[data-chain="t2"]')).toHaveCount(1);
+    const gone = page.locator('#review-threads .chain-gone[data-chain="t2"]');
+    await expect(gone).toContainText('Its text is gone from this round');
+    await gone.getByRole('button', { name: /See it where it was made, round 1, lines 7–8/ }).click();
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=1');
   });
 

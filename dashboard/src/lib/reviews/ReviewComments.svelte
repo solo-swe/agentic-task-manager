@@ -3,7 +3,7 @@
   import ChainBox from './ChainBox.svelte';
   import { filterChains, inDocumentOrder, placeAmong, type ChainFilter, type FilePlace } from './page';
   import type { ThreadFolds } from './thread-folds.svelte';
-  import type { PlacedChain } from './types';
+  import type { GoneText, PlacedChain } from './types';
 
   let {
     chains,
@@ -16,8 +16,10 @@
     onresolve,
     folds,
     you = '',
+    onround,
   }: {
     chains: PlacedChain[];
+    onround?: (round: number) => void;
     files?: readonly string[];
     startingAt?: FilePlace | null;
     newThread?: Snippet;
@@ -36,6 +38,16 @@
     ...c,
     anchor: { ...c.anchor, lines: c.placed ?? c.drifted?.lines ?? c.anchor.lines },
   });
+  const goneOf = (c: PlacedChain): GoneText | null => {
+    const origin = c.drifted;
+    if (!origin || !c.placed) return null;
+    return {
+      round: origin.round,
+      lines: origin.lines,
+      outdatedBy: c.outdated_by ?? null,
+      onopen: () => onround?.(origin.round),
+    };
+  };
 </script>
 
 <section class="review-comments" id="review-comments" aria-label="Comments">
@@ -51,7 +63,16 @@
   {/if}
   {#each listed as chain, i (chain.id)}
     {#if i === newAt}{@render newThread?.()}{/if}
-    <ChainBox chain={asMade(chain)} detailed {onreply} {onresolve} onwhere={() => onwhere(chain)} {folds} {you} />
+    <ChainBox
+      chain={asMade(chain)}
+      detailed
+      gone={goneOf(chain)}
+      {onreply}
+      {onresolve}
+      onwhere={() => onwhere(chain)}
+      {folds}
+      {you}
+    />
   {/each}
   {#if newAt >= 0 && newAt === listed.length}{@render newThread?.()}{/if}
 </section>

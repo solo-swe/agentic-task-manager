@@ -410,7 +410,12 @@ fn standing(
     });
     Some(match (place.placed, made, &place.outdated_by) {
         (Some(lines), None, _) => format!("  {id}: on {path}, {} in round {round}", span(lines)),
-        (_, Some(made), Some(by)) => format!(
+        (Some(lines), Some(made), Some(by)) => format!(
+            "  {id}: on {path}, {} in round {round}, where commit {} changed its line ({made})",
+            span(lines),
+            by.get(..12).unwrap_or(by)
+        ),
+        (None, Some(made), Some(by)) => format!(
             "  {id}: outdated in round {round}: commit {} changed its line ({made})",
             by.get(..12).unwrap_or(by)
         ),

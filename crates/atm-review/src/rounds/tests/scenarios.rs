@@ -706,6 +706,81 @@ fn a_comment_on_an_earlier_round_follows_lines_added_above_it() {
     assert_eq!(s.place(&on_three, second), Placement::At((4, 4)));
 }
 
+#[test]
+fn a_comment_on_a_document_stays_on_its_paragraph_as_rounds_rewrite_around_and_inside_it() {
+    let doc = |lines: &[&str]| lines.join("\n") + "\n";
+    let versions = [
+        doc(&["# Plan"]),
+        doc(&[
+            "# Plan",
+            "",
+            "Intro.",
+            "",
+            "Steps run in order.",
+            "Each waits.",
+            "",
+            "End.",
+        ]),
+        doc(&[
+            "# Plan",
+            "",
+            "Why.",
+            "Who.",
+            "",
+            "Intro.",
+            "",
+            "Steps run in order.",
+            "Each waits.",
+            "",
+            "End.",
+        ]),
+        doc(&[
+            "# Plan",
+            "",
+            "Why.",
+            "Who.",
+            "",
+            "Intro.",
+            "",
+            "Steps run as a graph.",
+            "Some at once.",
+            "Each waits on its own.",
+            "",
+            "End.",
+        ]),
+        doc(&[
+            "# Plan",
+            "",
+            "Why.",
+            "Who.",
+            "",
+            "Steps run as a graph.",
+            "Some at once.",
+            "Each waits on its own.",
+            "",
+            "End.",
+        ]),
+    ];
+    let mut s = Scenario::on(&[("plan.md", text(&versions[0]))]);
+    s.commit("b", &own("first"), &[("plan.md", text(&versions[1]))]);
+    let first = s.range("base", "b");
+    s.commit("c", &own("above"), &[("plan.md", text(&versions[2]))]);
+    let second = s.range("b", "c");
+    s.commit("d", &own("inside"), &[("plan.md", text(&versions[3]))]);
+    let third = s.range("c", "d");
+    s.commit("e", &own("intro gone"), &[("plan.md", text(&versions[4]))]);
+    let fourth = s.range("d", "e");
+    let on_steps = anchor(first, "plan.md", 5, "Steps run in order.\nEach waits.");
+    assert_eq!(s.place(&on_steps, second), Placement::At((8, 9)));
+    assert_eq!(s.place(&on_steps, third), Placement::At((8, 10)));
+    assert_eq!(s.place(&on_steps, fourth), Placement::At((6, 8)));
+    let on_intro = anchor(first, "plan.md", 3, "Intro.");
+    assert!(
+        matches!(s.place(&on_intro, fourth), Placement::Drifted { made_on, .. } if made_on == first),
+        "its paragraph removed with nothing in its place"
+    );
+}
+
 fn ten(changed: usize, with: &str) -> String {
     (1..=10)
         .map(|n| {

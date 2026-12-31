@@ -31,7 +31,7 @@ what atm serves.
   a task of the `inbox` collection, its replies its conversation; the Inbox page is that collection's board and list
   (ATM-1172), its items added and moved through the task routes (ATM-1182).
 - **A task's conversation** (ATM-1169): `atm task comment <id> --body …` with `--reply-to` and `--issue`, and `atm task
-  resolve <id> <thread>`; notes and comments hold 20,000 characters; `from` and `from_project` on every task.
+resolve <id> <thread>`; notes and comments hold 20,000 characters; `from` and `from_project` on every task.
 - **Task editing in the dashboard** (ATM-1171), for both collections; the quick add jots an inbox item down from
   anywhere (ATM-1173), with a system-wide shortcut in the app, and its More… opens the item in Edit mode (ATM-1269).
 - **A task's history and undo** (ATM-1120: ATM-1244 to ATM-1246): `atm task undo|redo <id>` from your own undo list,
@@ -40,7 +40,7 @@ what atm serves.
   (`commit_location`), and `commits`, every commit recorded on it (ATM-1304); review lines follow the commits recorded
   on tasks (ATM-1302), and a commit with no known task says so (ATM-1303).
 - **Search from the store's index** (ATM-1166, ATM-1214, ATM-1229): `atm task list --search` and `atm inbox list
-  --search`, and the dashboard's search, over names, descriptions, labels and notes.
+--search`, and the dashboard's search, over names, descriptions, labels and notes.
 - **The dashboard on sidedb** (ATM-1087): the change feed in place of polling (ATM-1213), the sync line (ATM-1215,
   ATM-1228, ATM-1381), one copy of the tasks with no archive view (ATM-1216), conflicts listed and settled on the page
   (ATM-1219, ATM-1233).
@@ -56,9 +56,14 @@ what atm serves.
 
 ### Changed
 
+- **A comment keeps its place as the document changes** (ATM-1478): its lines are followed through each round in turn,
+  as a CRDT keeps a position. Lines added above move it, lines added among its lines widen it, and a line rewritten
+  takes it to the line in its place. A comment a later commit outdated shows on those lines, its thread naming the
+  commit and linking to where it was made, rather than listed above the file. Only a comment whose text and file are
+  gone is listed there. `atm review comments` says where each one now is.
 - **Syncing is explicit** (ATM-1274, ATM-1307, ATM-1382, ATM-1402, ATM-1406): commands read and write through handles
   that never sync and never wait for the remote, so a write stays in its clone until `atm sync` sends it, or `atm
-  service` while something follows a database. The `--no-sync` flag is gone. sidedb 0.9 stopped the one push left
+service` while something follows a database. The `--no-sync` flag is gone. sidedb 0.9 stopped the one push left
   (listing a clone's databases pushed what a command had written).
 - **The stores on DAOs** (`docs/storage-dao-plan.md`, ATM-1331 to ATM-1344, ATM-1384 to ATM-1389): a DAO per record
   type (the project and its vocabulary, sprints, releases, tasks with archived tasks a condition), the Store trait
@@ -119,7 +124,7 @@ what atm serves.
   when the filter hides it.
 - **An inbox item opens** (ATM-1476): where a task opens as its own page, an item clicked in the Inbox went to a task
   page that asked the tasks for it and said "No task ATM-IN-85". It opens over the Inbox now, and its details offer no
-  *Open as a page*.
+  _Open as a page_.
 - **`atm review watch` hears another agent's comments on your work** (ATM-1466): a reviewer agent's comments, and the
   unread-events reminder of them, never reached the agent whose work they were about. Another agent's comment is now
   told to the one agent answering an open review (its worker, else its author), never in a live review, so two agents
@@ -148,7 +153,7 @@ what atm serves.
 
 ### Security
 
-- New stores and entry points, each with its invariants (`docs/security-architecture.md` §3, *Release 0.53.0*):
+- New stores and entry points, each with its invariants (`docs/security-architecture.md` §3, _Release 0.53.0_):
   sidedb's data ref and local store (ATM-1089), `atm db convert`, `atm sync`, undo and redo, the new read routes and
   long polls, task edits, conversations, settlements and the inbox's items through the task routes, the quick add
   shortcut, `font-src data:` for the bundled font.
@@ -417,7 +422,7 @@ Windows as an installer, with the system's title bar; CompMD 1.0.0; and review f
   once; nothing on the machine changes). A workspace's remote projects listed by machine (ATM-1053).
 - **`atm machine`** (ATM-1044): `list`, `add` (an unknown host key's fingerprint confirmed on the terminal, a Tailscale
   approval's URL printed), `projects`, `rename` and `remove`; `atm workspace add-project --machine <machine>
-  (<project> | --all) [--server-workspace W]`; remote entries in `atm workspace projects`. A machine or a remote
+(<project> | --all) [--server-workspace W]`; remote entries in `atm workspace projects`. A machine or a remote
   project is named by its name or its ID (ATM-1056). The user's to run: no skill pre-approves them.
 - **`atm service install` and `uninstall`** (ATM-1046): start `atm service` at login (a LaunchAgent on macOS, a
   systemd user unit on Linux); `atm service status` says whether it is installed.
@@ -504,7 +509,7 @@ atm's stored records and strings typed, and per-user state in stores.
 - **A task's files include the paths its text mentions** (ATM-958): `Task::files()` gives the listed files, then each
   project path its description and notes name in inline code, an inline link or a reference link's definition, each
   once; `atm task details`, component suggestions and the review watch read them all. `atm doctor` and `atm vcs commit
-  --dir`'s refusal keep to the listed ones, and a task still stores only those.
+--dir`'s refusal keep to the listed ones, and a task still stores only those.
 - **A project's configuration file** (ATM-918, ADR-013): `.agentic-task-manager/config`, `key = value` lines (`store`,
   `vcs`), replaces the unused `settings.json`; `atm db migrate` writes it with the defaults when it is missing, and
   `atm doctor` names a key atm doesn't know in it and in the user's own config file.
@@ -582,7 +587,7 @@ atm's stored records and strings typed, and per-user state in stores.
   Remote projects as coming. A feature off takes out its tabs (grayed in Header and tabs, _Off in Features_), its
   pill, its sidebar count and its menu items: Workspaces off, the ⋯ menu's _Workspaces…_, and in the app the menu
   bar's Workspaces menu and the sidebar's workspace switcher. Kept with the customization as `features` (`{feature,
-  on}`, each one of atm-common's `FEATURES`, none twice; one unknown refused, one no longer there read without). A new
+on}`, each one of atm-common's `FEATURES`, none twice; one unknown refused, one no longer there read without). A new
   user's are all off; a user of an earlier version has them all on, and Header and tabs' _Show all_ and _Reset_ and
   _Try minimal_ never turn one on or off.
 - **Help is a page** (ATM-964, §4): `/help`, Help's headings as topics down the left, `?topic=<slug>` the one shown;
@@ -603,7 +608,7 @@ atm's stored records and strings typed, and per-user state in stores.
   on a project's own home page into its row, on that page, once per workspace (`rowsUpgraded` in the page's
   preferences); the rest stay open.
 - **An earlier version's user keeps everything** (ATM-961): the customization's answer, `GET` and `PUT
-  /api/v1/customization` and the app's `customization` and `customize` commands, says whether the user has kept one
+/api/v1/customization` and the app's `customization` and `customize` commands, says whether the user has kept one
   (`kept`, from atm-lib's `CustomizationSnapshot` and atm-common's `CustomizationRecord::keeps_any`). A user with
   the page's preferences from before and none kept gets _Show everything_, kept as theirs, so nothing they used
   disappears, and a card at the window's corner offers _Try the minimal style?_, the two side by side: _Try minimal_
@@ -636,7 +641,7 @@ atm's stored records and strings typed, and per-user state in stores.
   never the screen.
 - **The README's getting started, per platform** (ATM-992): a quick start for the CLI and one for the app on each
   of macOS, Windows and Linux, and _Your first project_ ending with the dashboard opened (`/atm-serve --open` or `atm
-  service --open`, or the app).
+service --open`, or the app).
 
 ### Fixed
 
@@ -728,9 +733,9 @@ atm's stored records and strings typed, and per-user state in stores.
   and `--json` output are unchanged. `serde_json::Value` stays in the records, merge drivers, migrations and the app
   for now (ATM-945 reconsiders it).
 - **Where a command's time goes** (ATM-986): with `ATM_TIMINGS=1`, atm prints each phase's duration to stderr (`atm
-  timing: <phase> <ms> ms`; reading and checking `tasks.json`, the lock, a status change's rules, serializing and
+timing: <phase> <ms> ms`; reading and checking `tasks.json`, the lock, a status change's rules, serializing and
   writing), at no cost without it. `cargo make bench` runs CI's large-file benchmark (`tests/scripts/bench.mjs --cli
-  --check`); `cargo make bench-profile` runs a start and a done on 10,000 tasks with a release atm and prints their
+--check`); `cargo make bench-profile` runs a start and a done on 10,000 tasks with a release atm and prints their
   phases (`bench.mjs --profile`). No profiler needed.
 - **A unit test starts no git, and the server's start lock is a part of the runtime** (ATM-987): a service test on
   macOS found the start lock held by no one. Unit tests started the machine's git where atm-lib, atm-vcs and
@@ -758,6 +763,7 @@ atm's stored records and strings typed, and per-user state in stores.
 
   Before this, a unit test of the state folder with nothing set read the user's data folder and could move their
   `~/.agentic-task-manager`.
+
 - **A printed line is labeled by the command's own project** (ATM-991): the tasks a line names by UUID show by
   their keys (ATM-557) through the project the command runs in, not a value kept for the whole process. Commands
   print such lines with `say!(by, …)`, `esay!` and `put!`, where `by` is the command's project or its

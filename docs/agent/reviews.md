@@ -25,11 +25,12 @@
   (`atm review list --status open`: draft, waiting, live or changes_requested).
 - **Reading it:** `atm review show CR-7` (the header, rounds and counts), `atm review comments CR-7 [--open]` (every
   chain, as `comments.md` has them, then where each stands in the latest round: on its lines, which atm follows from
-  the line it was made on through later commits, or outdated, naming the commit that changed its line), `atm review show CR-7 --round 2 [--against 1]` (round 2's whole change, from the
+  the line it was made on through later commits; where its line was changed, on the lines that took its place, naming
+  the commit that changed it; or, its text gone, at the place it was), `atm review show CR-7 --round 2 [--against 1]` (round 2's whole change, from the
   review's base, or what changed since round 1: each round is an increment, what it changed since the round before,
   and a view adds them up; when the range holds other tasks' commits, it ends with the lines that are the review's
   own tasks', and the files that are only another task's). `atm review list [--status open] [--task <key>] [--mine] [--search '<words>']`. A review
-  atm can't read (a status a newer atm wrote, a broken header) is listed after the others as *can't be read*, with
+  atm can't read (a status a newer atm wrote, a broken header) is listed after the others as _can't be read_, with
   why, whatever the filter (on stderr with `--json`, whose list stays the reviews it can read): don't edit its files
   to make it readable, say so to the user (`atm doctor` reports it too).
 - **Answering:** reply to each comment with `atm review reply CR-7 c9 --body '…'` (or `--body-file`), fix, commit,
@@ -43,7 +44,7 @@
   commit (under `refs/atm/rounds/`, which `/atm-push` fetches and pushes), so a deleted branch doesn't lose it, here
   or in another clone. A files round keeps the files the last one reviewed (naming more adds
   them). The reviewer sees the
-  fix as *Round N only*, everything since an earlier round as *since round M*, and the whole change from the review's
+  fix as _Round N only_, everything since an earlier round as _since round M_, and the whole change from the review's
   base. **Say what the round changed in its own note:** `atm review round CR-7 --note-file <file>` (Markdown: what
   you fixed, which comments it answers, what to look at now). The page lists every round's note under the
   description, newest first, and shows the shown round's beside its diff; the review's summary stays what the change
@@ -107,10 +108,10 @@
     - Any atm command you run without one, while a review of your work is open, ends with one line on stderr
       saying so: at most every ten minutes, and at once when a review changed that it didn't name yet. Never on
       stdout, and never for a person.
-    **atm knows what you have read** (ATM-708): a watch with `--once` counts as read, since its ending puts it in front
-    of you; one that runs on doesn't. Until you read it:
+      **atm knows what you have read** (ATM-708): a watch with `--once` counts as read, since its ending puts it in front
+      of you; one that runs on doesn't. Until you read it:
     - every atm command you run ends with a line on stderr, `2 unread about your work: CR-34 approved, CR-35 comment
-      by Ana`, so you see it without remembering to look;
+by Ana`, so you see it without remembering to look;
     - `atm review inbox [--json]` prints what you haven't read, as the watch does, oldest first, and marks it read
       (`--peek` only looks). Answer each comment where it was made, as below.
     - In Claude Code, the user can install atm's hook (`atm agents hooks install`, theirs to run, never yours): your
@@ -118,10 +119,10 @@
       some.
 - **Taking a review over** (ATM-1156): whoever answers a review is its worker, its author until someone takes it.
   Taking a task (`atm loop next --claim`, `atm task state <key> in_progress`) takes its open reviews; `atm review
-  adopt CR-7` takes one, and `atm review adopt --orphaned` every open review no one listens to whose tasks no one
+adopt CR-7` takes one, and `atm review adopt --orphaned` every open review no one listens to whose tasks no one
   else holds (a new session's first step, picking up an earlier session's work). Your watch then starts each where
   its last worker's was, so it tells what they never read. The one it was taken from is told (`CR-7 (T-1): taken
-  over by …` on its watch or inbox), at once if its watch runs; a note on each task keeps who took it from whom.
+over by …` on its watch or inbox), at once if its watch runs; a note on each task keeps who took it from whom.
   `atm review show CR-7` names who answers it now. A live review is never taken over; an ended one has nothing left
   to answer.
 - **No one listening** (ATM-1157): an open review is listened to while its worker's (else its author's) watch runs.
@@ -150,19 +151,20 @@
 - **Every command takes `--json`**; quote text in single quotes.
 
 ## How a review's status moves
+
 By the status a review is in before and the one it is in after (atm's own table; a test checks every row, so this
 says what atm does). A `round` is its author's (`atm review round`); `approve`, `request changes`, `comment` and
 `close` are a reviewer's (`close` its author's too); `reopen` is a person's (`atm review reopen`). An approved or
 closed review takes no decision, but a round or a reopening makes it waiting again, and comments, replies and pokes
 go on after a decision as before.
 
-| Event | From | To |
-|---|---|---|
-| round | draft | draft |
-| round | waiting | waiting |
-| round | changes_requested, approved, closed | waiting |
-| reopen | approved, closed | waiting |
-| approve | waiting, changes_requested | approved |
-| request changes | waiting | changes_requested |
-| comment | draft, waiting, live, changes_requested | stays |
-| close | draft, waiting, live, changes_requested | closed |
+| Event           | From                                    | To                |
+| --------------- | --------------------------------------- | ----------------- |
+| round           | draft                                   | draft             |
+| round           | waiting                                 | waiting           |
+| round           | changes_requested, approved, closed     | waiting           |
+| reopen          | approved, closed                        | waiting           |
+| approve         | waiting, changes_requested              | approved          |
+| request changes | waiting                                 | changes_requested |
+| comment         | draft, waiting, live, changes_requested | stays             |
+| close           | draft, waiting, live, changes_requested | closed            |

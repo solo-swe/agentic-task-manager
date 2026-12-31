@@ -381,18 +381,26 @@ pub(super) fn placement(
     };
     let in_view = rounds::in_view(since, shown, made_on);
     let lines = place.lines().map(|at| at.lines);
-    if let Some(found) = by_origin(vcs, trees, place, (shown, made_on)) {
-        return of_origin(place, lines, made_on, found, in_view);
-    }
+    let outdated_by = match by_origin(vcs, trees, place, (shown, made_on)) {
+        Some(code_review::Placement::Outdated { by }) => Some(by.to_string()),
+        Some(code_review::Placement::Lost) | None => None,
+        Some(found) => return of_origin(place, lines, made_on, found, in_view),
+    };
     let (placed, drifted) = match rounds::place(vcs, &trees.trees, place, made_on, shown) {
         Ok(rounds::Placement::Whole) => (None, None),
-        Ok(rounds::Placement::At(lines)) => (Some(lines), None),
+        Ok(rounds::Placement::At(now)) => (
+            Some(now),
+            outdated_by.as_ref().map(|_| CommentOrigin {
+                round: made_on,
+                lines,
+            }),
+        ),
         Ok(rounds::Placement::Drifted {
             last,
             made_on,
             lines,
         }) => (
-            Some(last),
+            last,
             Some(CommentOrigin {
                 round: made_on,
                 lines: Some(lines),
@@ -411,7 +419,7 @@ pub(super) fn placement(
         drifted,
         in_view,
         path: None,
-        outdated_by: None,
+        outdated_by,
     }
 }
 

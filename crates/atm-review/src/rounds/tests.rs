@@ -2,7 +2,7 @@ use atm_common::review::Patch;
 use atm_common::{Actor, Instant, ObjectId, ProjectPath};
 use atm_vcs::{LineNumber, LineOrigin};
 
-use super::{Hunk, Placement, follow, hunks};
+use super::{FileStep, Hunk, Placement, follow, hunks};
 use crate::code_review::test_support::{identity, waiting_data};
 use crate::code_review::{
     Anchor, ChainPlace, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion,
@@ -102,6 +102,23 @@ fn hunk(old_start: u32, old_len: u32, new_start: u32, new_len: u32) -> Hunk {
     }
 }
 
+fn step(hunks: &[Hunk], text: Option<&str>) -> FileStep {
+    FileStep {
+        hunks: hunks.to_vec(),
+        text: text.map(String::from),
+    }
+}
+
+fn follow_one(
+    lines: (u32, u32),
+    quote: Option<&str>,
+    hunks: &[Hunk],
+    text: Option<&str>,
+    made_on: u32,
+) -> Placement {
+    follow(lines, quote, [&step(hunks, text)], made_on)
+}
+
 #[test]
 fn hunks_are_read_from_a_patch_with_their_lines_marks() {
     let patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -3,2 +3,3 @@ fn x\n a\n+b\n c\n@@ -10 +11 @@\n-c\n+d\n\
@@ -133,15 +150,15 @@ fn hunks_are_read_from_a_patch_with_their_lines_marks() {
 fn lines_no_change_touches_move_with_the_lines_added_above_them() {
     let changed = [hunk(1, 0, 1, 2), hunk(30, 1, 32, 0)];
     assert_eq!(
-        follow((10, 12), Some("x"), &changed, Some(""), 1),
+        follow_one((10, 12), Some("x"), &changed, Some(""), 1),
         Placement::At((12, 14))
     );
     assert_eq!(
-        follow((10, 12), None, &[], Some(""), 1),
+        follow_one((10, 12), None, &[], Some(""), 1),
         Placement::At((10, 12))
     );
     assert_eq!(
-        follow((10, 12), None, &[hunk(12, 0, 13, 3)], Some(""), 1),
+        follow_one((10, 12), None, &[hunk(12, 0, 13, 3)], Some(""), 1),
         Placement::At((10, 12))
     );
 }
@@ -245,19 +262,19 @@ fn a_comment_is_in_the_view_of_the_rounds_it_spans() {
 #[test]
 fn lines_removed_above_move_the_anchor_up_and_a_change_below_leaves_it() {
     assert_eq!(
-        follow((10, 12), None, &[hunk(1, 3, 1, 0)], Some(""), 1),
+        follow_one((10, 12), None, &[hunk(1, 3, 1, 0)], Some(""), 1),
         Placement::At((7, 9))
     );
     assert_eq!(
-        follow((10, 12), None, &[hunk(20, 2, 20, 5)], Some(""), 1),
+        follow_one((10, 12), None, &[hunk(20, 2, 20, 5)], Some(""), 1),
         Placement::At((10, 12))
     );
     assert_eq!(
-        follow((10, 10), None, &[hunk(10, 0, 11, 2)], Some(""), 1),
+        follow_one((10, 10), None, &[hunk(10, 0, 11, 2)], Some(""), 1),
         Placement::At((10, 10))
     );
     assert_eq!(
-        follow((11, 11), None, &[hunk(10, 0, 11, 2)], Some(""), 1),
+        follow_one((11, 11), None, &[hunk(10, 0, 11, 2)], Some(""), 1),
         Placement::At((13, 13))
     );
 }
@@ -265,11 +282,11 @@ fn lines_removed_above_move_the_anchor_up_and_a_change_below_leaves_it() {
 #[test]
 fn a_reversed_range_is_followed_as_its_ends_in_order_never_a_panic() {
     assert_eq!(
-        follow((12, 10), None, &[hunk(1, 3, 1, 0)], Some(""), 1),
-        follow((10, 12), None, &[hunk(1, 3, 1, 0)], Some(""), 1)
+        follow_one((12, 10), None, &[hunk(1, 3, 1, 0)], Some(""), 1),
+        follow_one((10, 12), None, &[hunk(1, 3, 1, 0)], Some(""), 1)
     );
     assert_eq!(
-        follow((5, 3), None, &[], Some(""), 1),
+        follow_one((5, 3), None, &[], Some(""), 1),
         Placement::At((3, 5))
     );
 }
@@ -278,16 +295,16 @@ fn a_reversed_range_is_followed_as_its_ends_in_order_never_a_panic() {
 fn an_anchor_whose_lines_were_removed_drifts_unless_its_quote_is_found_again() {
     let removed = [hunk(3, 2, 2, 0)];
     assert_eq!(
-        follow((3, 4), None, &removed, Some("a\nb\n"), 1),
+        follow_one((3, 4), None, &removed, Some("a\nb\n"), 1),
         Placement::Drifted {
-            last: (2, 2),
+            last: Some((2, 2)),
             made_on: 1,
             lines: (3, 4)
         }
     );
     let moved = "a\nb\nc\nd\ne\nf\nfn moved() {}\n";
     assert_eq!(
-        follow(
+        follow_one(
             (3, 3),
             Some("fn moved() {}"),
             &[hunk(3, 1, 2, 0)],
@@ -299,34 +316,35 @@ fn an_anchor_whose_lines_were_removed_drifts_unless_its_quote_is_found_again() {
 }
 
 #[test]
-fn a_quote_is_found_nearest_its_last_place_with_its_indentation_ignored() {
+fn lines_removed_with_nothing_in_their_place_are_found_again_by_their_quote_nearest_where_they_were_its_indentation_ignored()
+ {
     let twice = "x\ntarget\nx\nx\nx\nx\nx\nx\ntarget\n";
     assert_eq!(
-        follow((8, 8), Some("target"), &[hunk(8, 1, 8, 1)], Some(twice), 1),
+        follow_one((8, 8), Some("target"), &[hunk(8, 1, 7, 0)], Some(twice), 1),
         Placement::At((9, 9))
     );
     let reindented = "fn a() {\n        let x = 1;\n        let y = 2;\n}\n";
     assert_eq!(
-        follow(
+        follow_one(
             (2, 3),
             Some("    let x = 1;\n    let y = 2;"),
-            &[hunk(2, 2, 2, 2)],
+            &[hunk(2, 2, 1, 0)],
             Some(reindented),
             1
         ),
         Placement::At((2, 3))
     );
     let drifted = Placement::Drifted {
-        last: (2, 2),
+        last: Some((1, 1)),
         made_on: 1,
         lines: (2, 3),
     };
     for quote in ["let x = 1;\nlet z = 3;", "x = 1;\ny = 2;", " \n\n"] {
         assert_eq!(
-            follow(
+            follow_one(
                 (2, 3),
                 Some(quote),
-                &[hunk(2, 2, 2, 2)],
+                &[hunk(2, 2, 1, 0)],
                 Some(reindented),
                 1
             ),
@@ -378,54 +396,111 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
 }
 
 #[test]
-fn lines_inserted_inside_the_anchor_change_it() {
-    let new_text = "a\nb\nnew\nc\n";
+fn lines_inserted_inside_the_anchor_widen_it() {
     assert_eq!(
-        follow(
+        follow_one(
             (1, 3),
             Some("a\nb\nc"),
             &[hunk(2, 0, 3, 1)],
-            Some(new_text),
+            Some("a\nb\nnew\nc\n"),
             1
         ),
-        Placement::Drifted {
-            last: (1, 4),
-            made_on: 1,
-            lines: (1, 3)
-        }
+        Placement::At((1, 4))
     );
 }
 
 #[test]
-fn a_changed_part_finds_its_quote_again_or_drifts() {
+fn a_rewritten_line_is_followed_to_the_line_in_its_place_whatever_its_quote() {
     let new_text = "fn a() {}\n\nfn shell() {\n    let shell = shell_pid();\n}\n";
     let rewritten = [hunk(3, 2, 3, 3)];
+    for (line, quote, now) in [
+        (3, "fn shell() {", (3, 3)),
+        (4, "shell_pid", (4, 5)),
+        (4, "let shell = 0;", (4, 5)),
+    ] {
+        assert_eq!(
+            follow_one((line, line), Some(quote), &rewritten, Some(new_text), 1),
+            Placement::At(now),
+            "{quote}: the block's last line takes the lines added at its end"
+        );
+    }
     assert_eq!(
-        follow((3, 3), Some("fn shell() {"), &rewritten, Some(new_text), 1),
-        Placement::At((3, 3))
+        follow_one((3, 4), None, &[hunk(3, 2, 3, 1)], Some(new_text), 1),
+        Placement::At((3, 3)),
+        "two lines rewritten as one"
     );
+}
+
+#[test]
+fn an_anchor_is_followed_through_each_round_in_turn() {
+    let text = Some("x\n".repeat(30));
+    let rounds = [
+        FileStep {
+            hunks: vec![hunk(1, 0, 1, 3)],
+            text: text.clone(),
+        },
+        FileStep {
+            hunks: vec![hunk(13, 0, 14, 2)],
+            text: text.clone(),
+        },
+        FileStep {
+            hunks: vec![hunk(14, 1, 14, 1)],
+            text: text.clone(),
+        },
+        FileStep {
+            hunks: vec![hunk(1, 5, 0, 0)],
+            text,
+        },
+    ];
     assert_eq!(
-        follow((4, 4), Some("shell_pid"), &rewritten, Some(new_text), 1),
-        Placement::At((4, 4))
+        follow((10, 12), None, &rounds, 1),
+        Placement::At((8, 12)),
+        "moved down 3, widened by 2, a line rewritten, moved up 5"
     );
+}
+
+#[test]
+fn an_anchor_whose_text_is_gone_drifts_and_the_place_its_text_was_moves_with_later_rounds() {
+    let text = Some("x\n".repeat(30));
+    let rounds = [
+        FileStep {
+            hunks: vec![hunk(10, 2, 9, 0)],
+            text: text.clone(),
+        },
+        FileStep {
+            hunks: vec![hunk(1, 0, 1, 4)],
+            text: text.clone(),
+        },
+    ];
     assert_eq!(
-        follow(
-            (4, 4),
-            Some("let shell = 0;"),
-            &rewritten,
-            Some(new_text),
-            1
-        ),
+        follow((10, 11), Some("gone"), &rounds, 1),
         Placement::Drifted {
-            last: (3, 3),
+            last: Some((13, 13)),
             made_on: 1,
-            lines: (4, 4)
+            lines: (10, 11)
         }
     );
+    let at_the_end = [FileStep {
+        hunks: vec![hunk(4, 1, 3, 0)],
+        text: Some("a\nb\nc\n".into()),
+    }];
     assert_eq!(
-        follow((4, 4), Some("x"), &[], None, 2),
+        follow((4, 4), None, &at_the_end, 1),
         Placement::Drifted {
-            last: (4, 4),
+            last: Some((3, 3)),
+            made_on: 1,
+            lines: (4, 4)
+        },
+        "never past the file's last line"
+    );
+}
+
+#[test]
+fn an_anchor_on_a_file_gone_drifts_with_no_place() {
+    assert_eq!(
+        follow_one((4, 4), Some("x"), &[], None, 2),
+        Placement::Drifted {
+            last: None,
             made_on: 2,
             lines: (4, 4)
         }

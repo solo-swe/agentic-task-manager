@@ -18,6 +18,15 @@ export interface Chain {
   comments: ReviewComment[];
 }
 
+/** What a thread says of its text gone from the round shown, where it still shows at the place the text was: the round
+ * and lines it was made on, the commit that changed its line when that is why, and how to go there */
+export interface GoneText {
+  round: number;
+  lines: [number, number] | null;
+  outdatedBy: string | null;
+  onopen: () => void;
+}
+
 /** A review on the reviews page; on a list of several projects' reviews (ATM-575, the overview's Reviews), with the
  * project it is in */
 export type ReviewEntry = ListedReview & { project?: { id: string; name: string } };

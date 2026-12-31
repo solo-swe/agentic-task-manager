@@ -104,7 +104,7 @@ fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
 }
 
 #[test]
-fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_was_made() {
+fn a_comment_whose_line_is_rewritten_stays_on_it_and_one_on_a_round_not_had_is_where_it_was_made() {
     let repo = history();
     let vcs = repo.handle();
     let change = vcs
@@ -120,7 +120,7 @@ fn a_comment_whose_quote_is_gone_drifts_and_one_on_a_round_not_had_is_where_it_w
         placement(&vcs, &rounds, &on_line_two(1, "b"), (2, None)),
         ViewPlacement {
             placed: Some((2, 2)),
-            drifted: Some(made_there(1)),
+            drifted: None,
             in_view: true,
             path: None,
             outdated_by: None,
@@ -172,7 +172,7 @@ fn a_comment_with_a_blame_origin_is_followed_to_the_round_shown() {
         case(2, "b", Some((3, 3)), None, None),
         case(3, "b", Some((3, 3)), Some("b.rs"), None),
         case(4, "b", None, None, Some("e")),
-        case(2, "nowhere", None, None, None),
+        case(2, "nowhere", Some((3, 3)), None, None),
     ];
     let vcs = repo.handle();
     for case in cases {

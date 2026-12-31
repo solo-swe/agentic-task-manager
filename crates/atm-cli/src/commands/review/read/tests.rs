@@ -287,7 +287,7 @@ fn where_a_chain_stands_is_one_line_per_kind_of_placement() {
             outdated_by: outdated_by.map(String::from),
         },
     };
-    let cases: [(ChainStanding, Option<&str>, Option<&str>); 7] = [
+    let cases: [(ChainStanding, Option<&str>, Option<&str>); 8] = [
         (
             at(Some((5, 5)), None, None, None),
             Some("a.rs"),
@@ -303,6 +303,13 @@ fn where_a_chain_stands_is_one_line_per_kind_of_placement() {
             Some("a.rs"),
             Some(
                 "  t1: outdated in round 4: commit 0123456789ab changed its line (made on round 1, lines 2-3)",
+            ),
+        ),
+        (
+            at(Some((9, 9)), made, None, Some("0123456789abcdef")),
+            Some("a.rs"),
+            Some(
+                "  t1: on a.rs, line 9 in round 4, where commit 0123456789ab changed its line (made on round 1, lines 2-3)",
             ),
         ),
         (

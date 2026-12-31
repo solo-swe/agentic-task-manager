@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
@@ -12,6 +14,7 @@ use crate::model::{Actor, FileChange, FileStatus, Patch, ReviewRef, Round, Round
 pub struct RoundTrees<'a> {
     review: &'a CodeReview,
     trees: std::sync::Mutex<std::collections::BTreeMap<u32, Rev>>,
+    steps: std::sync::Mutex<std::collections::BTreeMap<(String, u32, u32), Arc<FileStep>>>,
 }
 
 impl<'a> RoundTrees<'a> {
@@ -21,7 +24,37 @@ impl<'a> RoundTrees<'a> {
         Self {
             review,
             trees: std::sync::Mutex::default(),
+            steps: std::sync::Mutex::default(),
         }
+    }
+
+    /// How file `path` changed from round `from` to round `to`, made at most once while this lives: every chain on the
+    /// file is followed through the same steps.
+    ///
+    /// # Errors
+    /// As [`Self::tree`]'s, and version control's when it can't compare the trees.
+    pub fn step(&self, repo: &Vcs, path: &str, (from, to): (u32, u32)) -> Result<Arc<FileStep>> {
+        let key = (path.to_owned(), from, to);
+        if let Some(step) = self.kept_steps().get(&key) {
+            return Ok(Arc::clone(step));
+        }
+        let (tree_a, tree_b) = (self.tree(repo, from)?, self.tree(repo, to)?);
+        let diff = repo.diff_trees(&tree_a, &tree_b, &[path.to_owned()])?;
+        let step = Arc::new(FileStep {
+            hunks: hunks(&diff),
+            text: repo.file_in(&tree_b, path),
+        });
+        self.kept_steps().insert(key, Arc::clone(&step));
+        Ok(step)
+    }
+
+    fn kept_steps(
+        &self,
+    ) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<(String, u32, u32), Arc<FileStep>>>
+    {
+        self.steps
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn kept(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeMap<u32, Rev>> {
@@ -582,34 +615,76 @@ pub fn hunks(patch: &str) -> Vec<Hunk> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LineMapping {
     Kept(u32),
+    Replaced(u32),
     Removed(u32),
 }
 
 impl LineMapping {
     fn line(self) -> u32 {
         match self {
-            Self::Kept(line) | Self::Removed(line) => line,
+            Self::Kept(line) | Self::Replaced(line) | Self::Removed(line) => line,
         }
     }
 }
 
+fn count(run: usize) -> u32 {
+    u32::try_from(run).unwrap_or(u32::MAX)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AnchorEnd {
+    Start,
+    End,
+}
+
+fn map_in_hunk(hunk: &Hunk, line: u32, end: AnchorEnd) -> LineMapping {
+    let ops: Vec<char> = hunk.ops.chars().collect();
+    let (mut old, mut new) = (hunk.old_start, hunk.new_start);
+    let mut at = 0;
+    while at < ops.len() {
+        match ops[at] {
+            ' ' if old == line => return LineMapping::Kept(new),
+            ' ' => (old, new, at) = (old + 1, new + 1, at + 1),
+            '-' => {
+                let removed = ops[at..].iter().take_while(|op| **op == '-').count();
+                let added = ops[at + removed..]
+                    .iter()
+                    .take_while(|op| **op == '+')
+                    .count();
+                if (old..old.saturating_add(count(removed))).contains(&line) {
+                    let last_removed = line - old + 1 == count(removed);
+                    let place = if end == AnchorEnd::End && last_removed {
+                        count(added).saturating_sub(1)
+                    } else {
+                        (line - old).min(count(added).saturating_sub(1))
+                    };
+                    return if added == 0 {
+                        LineMapping::Removed(new)
+                    } else {
+                        LineMapping::Replaced(new + place)
+                    };
+                }
+                old = old.saturating_add(count(removed));
+                new = new.saturating_add(count(added));
+                at += removed + added;
+            }
+            _ => (new, at) = (new + 1, at + 1),
+        }
+    }
+    LineMapping::Removed(new)
+}
+
 fn map_line(hunks: &[Hunk], line: u32) -> LineMapping {
+    map_edge(hunks, line, AnchorEnd::Start)
+}
+
+fn map_edge(hunks: &[Hunk], line: u32, end: AnchorEnd) -> LineMapping {
     let mut delta: i64 = 0;
     for hunk in hunks {
         let inside =
             hunk.old_len > 0 && hunk.old_start <= line && line < hunk.old_start + hunk.old_len;
         if inside {
-            let (mut old, mut new) = (hunk.old_start, hunk.new_start);
-            for op in hunk.ops.chars() {
-                match op {
-                    ' ' if old == line => return LineMapping::Kept(new),
-                    '-' if old == line => return LineMapping::Removed(new),
-                    ' ' => (old, new) = (old + 1, new + 1),
-                    '-' => old += 1,
-                    _ => new += 1,
-                }
-            }
-            return LineMapping::Removed(new);
+            return map_in_hunk(hunk, line, end);
         }
         let before = if hunk.old_len == 0 {
             hunk.old_start < line
@@ -630,9 +705,10 @@ pub enum Placement {
     Whole,
     /// At these lines.
     At((u32, u32)),
-    /// Its quote is gone: shown at its last place, linking to the round and lines it was made on.
+    /// Its text is gone: shown at the place it was, linking to the round and lines it was made on; nowhere when its
+    /// file is gone.
     Drifted {
-        last: (u32, u32),
+        last: Option<(u32, u32)>,
         made_on: u32,
         lines: (u32, u32),
     },
@@ -667,38 +743,75 @@ fn find_quote(quote: &str, text: &str, near: u32) -> Option<(u32, u32)> {
     Some((start, start + count - 1))
 }
 
-/// Where `lines` (with their `quote`) of a file go when `hunks` change it into `new_text`: carried over when every
-/// line is kept and nothing is inserted between them; else found again by the quote; else drifted.
+/// One round's change to a file, as an anchor is followed through it: the diff's hunks, and the file's text after it
+/// (none once the file is gone).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileStep {
+    pub hunks: Vec<Hunk>,
+    pub text: Option<String>,
+}
+
+fn track(lines: (u32, u32), hunks: &[Hunk]) -> Option<(u32, u32)> {
+    let surviving = |end: AnchorEnd| -> Vec<u32> {
+        (lines.0..=lines.1)
+            .map(|line| map_edge(hunks, line, end))
+            .filter(|mapped| !matches!(mapped, LineMapping::Removed(_)))
+            .map(LineMapping::line)
+            .collect()
+    };
+    let start = surviving(AnchorEnd::Start).into_iter().min()?;
+    let end = surviving(AnchorEnd::End).into_iter().max()?;
+    Some((start, end.max(start)))
+}
+
+fn point(line: u32, text: &str) -> (u32, u32) {
+    let line = line.min(count(text.lines().count())).max(1);
+    (line, line)
+}
+
+/// Where `lines` (with their `quote`) of a file, made on round `made_on`, are after each of `steps` in turn ([`track`]).
+/// Lines whose text was all removed are looked for again by the quote, as a move removes them in one place and adds them
+/// in another; not found, they drift, and the place where their text was moves on with the later steps.
 #[must_use]
-pub fn follow(
+pub fn follow<'s>(
     lines: (u32, u32),
     quote: Option<&str>,
-    hunks: &[Hunk],
-    new_text: Option<&str>,
+    steps: impl IntoIterator<Item = &'s FileStep>,
     made_on: u32,
 ) -> Placement {
-    let (first, last) = (lines.0.min(lines.1), lines.0.max(lines.1));
-    let mapped: Vec<LineMapping> = (first..=last).map(|line| map_line(hunks, line)).collect();
-    let (start, end) = (map_line(hunks, first).line(), map_line(hunks, last).line());
-    let moved = (start, end.max(start));
-    let Some(new_text) = new_text else {
-        return Placement::Drifted {
-            last: moved,
-            made_on,
-            lines,
+    let mut at = (lines.0.min(lines.1), lines.0.max(lines.1));
+    let mut gone = false;
+    for step in steps {
+        let Some(text) = step.text.as_deref() else {
+            return Placement::Drifted {
+                last: None,
+                made_on,
+                lines,
+            };
         };
-    };
-    let kept = mapped.iter().all(|m| matches!(m, LineMapping::Kept(_)));
-    if kept && end - start == last - first {
-        return Placement::At(moved);
+        if gone {
+            at = point(map_line(&step.hunks, at.0).line(), text);
+            continue;
+        }
+        if let Some(next) = track(at, &step.hunks) {
+            at = next;
+            continue;
+        }
+        let was = map_line(&step.hunks, at.0).line();
+        if let Some(found) = quote.and_then(|q| find_quote(q, text, was)) {
+            at = found;
+        } else {
+            (at, gone) = (point(was, text), true);
+        }
     }
-    match quote.and_then(|q| find_quote(q, new_text, moved.0)) {
-        Some(found) => Placement::At(found),
-        None => Placement::Drifted {
-            last: moved,
+    if gone {
+        Placement::Drifted {
+            last: Some(at),
             made_on,
             lines,
-        },
+        }
+    } else {
+        Placement::At(at)
     }
 }
 
@@ -722,16 +835,20 @@ pub fn place(
     trees.round(made_on)?;
     trees.round(to)?;
     let repo = review_repository(vcs, trees.review())?;
-    let tree_a = trees.tree(&repo, made_on)?;
-    let tree_b = trees.tree(&repo, to)?;
     let path = at.path.to_string();
-    let between = repo.diff_trees(&tree_a, &tree_b, std::slice::from_ref(&path))?;
-    let new_text = repo.file_in(&tree_b, &path);
+    let rounds: Vec<u32> = if made_on < to {
+        (made_on..=to).collect()
+    } else {
+        vec![made_on, to]
+    };
+    let steps = rounds
+        .windows(2)
+        .map(|pair| trees.step(&repo, &path, (pair[0], pair[1])))
+        .collect::<Result<Vec<_>>>()?;
     Ok(follow(
         at.lines,
         at.quote.as_deref(),
-        &hunks(&between),
-        new_text.as_deref(),
+        steps.iter().map(|step| &**step),
         made_on,
     ))
 }
