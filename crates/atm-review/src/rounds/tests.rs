@@ -410,24 +410,83 @@ fn lines_inserted_inside_the_anchor_widen_it() {
 }
 
 #[test]
-fn a_rewritten_line_is_followed_to_the_line_in_its_place_whatever_its_quote() {
+fn a_rewritten_line_whose_quote_is_still_whole_is_followed_to_it_else_drifts_to_the_line_in_its_place()
+ {
     let new_text = "fn a() {}\n\nfn shell() {\n    let shell = shell_pid();\n}\n";
     let rewritten = [hunk(3, 2, 3, 3)];
-    for (line, quote, now) in [
-        (3, "fn shell() {", (3, 3)),
-        (4, "shell_pid", (4, 5)),
-        (4, "let shell = 0;", (4, 5)),
-    ] {
+    let changed = |now| Placement::Drifted {
+        last: Some(now),
+        made_on: 1,
+        lines: (4, 4),
+    };
+    assert_eq!(
+        follow_one((3, 3), Some("fn shell() {"), &rewritten, Some(new_text), 1),
+        Placement::At((3, 3))
+    );
+    for quote in ["shell_pid", "let shell = 0;"] {
         assert_eq!(
-            follow_one((line, line), Some(quote), &rewritten, Some(new_text), 1),
-            Placement::At(now),
-            "{quote}: the block's last line takes the lines added at its end"
+            follow_one((4, 4), Some(quote), &rewritten, Some(new_text), 1),
+            changed((4, 5)),
+            "{quote}: a line containing it isn't the line; the block's last line takes the lines added at its end"
         );
     }
     assert_eq!(
         follow_one((3, 4), None, &[hunk(3, 2, 3, 1)], Some(new_text), 1),
-        Placement::At((3, 3)),
+        Placement::Drifted {
+            last: Some((3, 3)),
+            made_on: 1,
+            lines: (3, 4)
+        },
         "two lines rewritten as one"
+    );
+}
+
+#[test]
+fn a_paragraph_moved_away_with_another_in_its_place_is_followed_to_where_it_went() {
+    let moved = "# Plan\n\nIntro.\n\nAsk Ana about the logo.\n\nSteps.\n\nMore.\n\nThe budget is per sprint.\n";
+    assert_eq!(
+        follow_one(
+            (5, 5),
+            Some("The budget is per sprint."),
+            &[hunk(5, 1, 5, 1), hunk(9, 0, 10, 2)],
+            Some(moved),
+            1
+        ),
+        Placement::At((11, 11))
+    );
+}
+
+#[test]
+fn a_paragraph_deleted_with_another_in_its_place_drifts_to_it_saying_its_text_changed() {
+    let replaced = "# Plan\n\nIntro.\n\nAsk Ana about the logo.\n\nSteps.\n";
+    assert_eq!(
+        follow_one(
+            (5, 5),
+            Some("The budget is per sprint."),
+            &[hunk(5, 1, 5, 1)],
+            Some(replaced),
+            1
+        ),
+        Placement::Drifted {
+            last: Some((5, 5)),
+            made_on: 1,
+            lines: (5, 5)
+        }
+    );
+    assert_eq!(
+        follow_one(
+            (5, 5),
+            Some("yes"),
+            &[hunk(5, 1, 5, 1)],
+            Some("a\nb\nc\nd\nyes, but later\n"),
+            1
+        ),
+        Placement::Drifted {
+            last: Some((5, 5)),
+            made_on: 1,
+            lines: (5, 5)
+        },
+        "a short quote never jumps to a line that only contains it"
     );
 }
 

@@ -2102,7 +2102,7 @@ test.describe('a review’s page', () => {
     await expect(page.locator('.review-drifted[data-chain="t2"]')).toHaveCount(0);
     await expect(page.locator('.thread-mark[data-chain="t2"]')).toHaveCount(1);
     const gone = page.locator('#review-threads .chain-gone[data-chain="t2"]');
-    await expect(gone).toContainText('Its text is gone from this round');
+    await expect(gone).toContainText('Its text changed since it was made');
     await gone.getByRole('button', { name: /See it where it was made, round 1, lines 7–8/ }).click();
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=1');
   });
@@ -2606,6 +2606,49 @@ test.describe('the diff viewer on a review’s page', () => {
       }
     },
   );
+
+  test('Rendered (ATM-1478): a comment and its reply made on an earlier round whose text changed show at its place now, no notice above the document, the thread saying so and linking to where it was made', async ({
+    page,
+    tasksServer,
+  }) => {
+    const changed = {
+      id: 't8',
+      anchor: { round: 1, path: 'docs/plan.md', side: 'new', lines: [2, 2], quote: 'Old ending.' },
+      comments: [
+        { ...comment('c8', 'Why this ending?'), replies: [{ ...comment('c9', 'Rewritten.'), author: 'claude:a' }] },
+      ],
+      placed: [5, 5],
+      drifted: { round: 1, lines: [2, 2] },
+    };
+    await openReviews(page, tasksServer);
+    tasksServer.setReview(
+      'CR-2',
+      reviewPage({ chains: [changed], view: { round: 3, against: null, files: [file('docs/plan.md', PATCH_D)] } }),
+    );
+    await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md'));
+    const view = diffOf(page, 'docs/plan.md');
+    await expect(view.locator('.diff-line').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Rendered' }).click();
+    const newSide = view.locator('.diff-pane.diff-new');
+    const mark = newSide.locator('.doc-thread-mark .thread-mark[data-chain="t8"]');
+    await expect(mark).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [para, at] = [
+          (await newSide.locator('.compmd-page p', { hasText: 'New ending.' }).boundingBox())!,
+          (await mark.boundingBox())!,
+        ];
+        return Math.abs(at.y - para.y) < 12;
+      })
+      .toBe(true);
+    await expect(page.locator('.review-drifted[data-chain="t8"]')).toHaveCount(0);
+    const thread = page.locator('#review-threads .chain[data-chain="t8"]');
+    await expect(thread.locator('[data-comment="c9"]')).toContainText('Rewritten.');
+    const gone = thread.locator('.chain-gone');
+    await expect(gone).toContainText('Its text changed since it was made');
+    await gone.getByRole('button', { name: /See it where it was made, round 1, lines 2–2/ }).click();
+    await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=1');
+  });
 
   test(
     'Rendered (ATM-1375): each chain a small mark in the page’s own margin, left of its text; no margin of comments beside the page; a mark shows its thread; a new comment is written in the threads',

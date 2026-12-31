@@ -714,7 +714,13 @@ pub enum Placement {
     },
 }
 
-fn find_quote(quote: &str, text: &str, near: u32) -> Option<(u32, u32)> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuoteMatch {
+    WholeLines,
+    LineContaining,
+}
+
+fn find_quote(quote: &str, text: &str, near: u32, matching: QuoteMatch) -> Option<(u32, u32)> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     let wanted: Vec<&str> = quote
         .lines()
@@ -731,7 +737,7 @@ fn find_quote(quote: &str, text: &str, near: u32) -> Option<(u32, u32)> {
         .filter(|(_, window)| *window == wanted.as_slice())
         .filter_map(|(i, _)| u32::try_from(i + 1).ok())
         .collect();
-    if found.is_empty() && wanted.len() == 1 {
+    if found.is_empty() && wanted.len() == 1 && matching == QuoteMatch::LineContaining {
         found = lines
             .iter()
             .enumerate()
@@ -751,17 +757,33 @@ pub struct FileStep {
     pub text: Option<String>,
 }
 
-fn track(lines: (u32, u32), hunks: &[Hunk]) -> Option<(u32, u32)> {
-    let surviving = |end: AnchorEnd| -> Vec<u32> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StepPlace {
+    Kept((u32, u32)),
+    Rewritten((u32, u32)),
+    Removed,
+}
+
+fn track(lines: (u32, u32), hunks: &[Hunk]) -> StepPlace {
+    let surviving = |end: AnchorEnd| -> Vec<LineMapping> {
         (lines.0..=lines.1)
             .map(|line| map_edge(hunks, line, end))
             .filter(|mapped| !matches!(mapped, LineMapping::Removed(_)))
-            .map(LineMapping::line)
             .collect()
     };
-    let start = surviving(AnchorEnd::Start).into_iter().min()?;
-    let end = surviving(AnchorEnd::End).into_iter().max()?;
-    Some((start, end.max(start)))
+    let (starts, ends) = (surviving(AnchorEnd::Start), surviving(AnchorEnd::End));
+    let (Some(start), Some(end)) = (
+        starts.iter().map(|m| m.line()).min(),
+        ends.iter().map(|m| m.line()).max(),
+    ) else {
+        return StepPlace::Removed;
+    };
+    let span = (start, end.max(start));
+    if starts.iter().any(|m| matches!(m, LineMapping::Kept(_))) {
+        StepPlace::Kept(span)
+    } else {
+        StepPlace::Rewritten(span)
+    }
 }
 
 fn point(line: u32, text: &str) -> (u32, u32) {
@@ -769,9 +791,11 @@ fn point(line: u32, text: &str) -> (u32, u32) {
     (line, line)
 }
 
-/// Where `lines` (with their `quote`) of a file, made on round `made_on`, are after each of `steps` in turn ([`track`]).
-/// Lines whose text was all removed are looked for again by the quote, as a move removes them in one place and adds them
-/// in another; not found, they drift, and the place where their text was moves on with the later steps.
+/// Where `lines` (with their `quote`) of a file, made on round `made_on`, are after each of `steps` in turn, as a CRDT
+/// keeps a position: lines added above move them, lines added among them widen them. When none of them is left as it
+/// was, the quote is looked for first, as text that moved was removed in one place and added in another: its whole
+/// lines when others took their place, else a line containing it. Not found, they drift: to the lines that took their
+/// place, or to the place their text was, which moves on with the later steps.
 #[must_use]
 pub fn follow<'s>(
     lines: (u32, u32),
@@ -781,6 +805,7 @@ pub fn follow<'s>(
 ) -> Placement {
     let mut at = (lines.0.min(lines.1), lines.0.max(lines.1));
     let mut gone = false;
+    let mut changed = false;
     for step in steps {
         let Some(text) = step.text.as_deref() else {
             return Placement::Drifted {
@@ -793,18 +818,27 @@ pub fn follow<'s>(
             at = point(map_line(&step.hunks, at.0).line(), text);
             continue;
         }
-        if let Some(next) = track(at, &step.hunks) {
-            at = next;
-            continue;
-        }
         let was = map_line(&step.hunks, at.0).line();
-        if let Some(found) = quote.and_then(|q| find_quote(q, text, was)) {
-            at = found;
-        } else {
-            (at, gone) = (point(was, text), true);
+        let found = |matching| quote.and_then(|q| find_quote(q, text, was, matching));
+        match track(at, &step.hunks) {
+            StepPlace::Kept(next) => at = next,
+            StepPlace::Rewritten(next) => {
+                if let Some(moved) = found(QuoteMatch::WholeLines) {
+                    at = moved;
+                } else {
+                    (at, changed) = (next, true);
+                }
+            }
+            StepPlace::Removed => {
+                if let Some(moved) = found(QuoteMatch::LineContaining) {
+                    at = moved;
+                } else {
+                    (at, gone) = (point(was, text), true);
+                }
+            }
         }
     }
-    if gone {
+    if gone || changed {
         Placement::Drifted {
             last: Some(at),
             made_on,

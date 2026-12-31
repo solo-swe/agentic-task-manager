@@ -335,7 +335,7 @@
     <p class="chain-gone" data-chain={chain.id}>
       {gone.outdatedBy
         ? `Commit ${gone.outdatedBy.slice(0, 7)} changed its line.`
-        : 'Its text is gone from this round.'}
+        : 'Its text changed since it was made.'}
       <button class="chain-link chain-gone-link" onclick={gone.onopen}
         >See it where it was made, round {gone.round}{gone.lines
           ? `, lines ${gone.lines[0]}–${gone.lines[1]}`

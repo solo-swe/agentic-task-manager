@@ -88,8 +88,12 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_with_its_line_or_its_rewri
     );
     assert_eq!(
         place(&vcs, &trees, &on(3, "let shell = 1;"), 1, 2).unwrap(),
-        Placement::At((5, 5)),
-        "a rewritten line is followed to the line in its place"
+        Placement::Drifted {
+            last: Some((5, 5)),
+            made_on: 1,
+            lines: (3, 3)
+        },
+        "a rewritten line drifts to the line in its place"
     );
     let status = atm_fs::git::Git::system()
         .ask(&["status", "--porcelain"], root)

@@ -104,7 +104,8 @@ fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
 }
 
 #[test]
-fn a_comment_whose_line_is_rewritten_stays_on_it_and_one_on_a_round_not_had_is_where_it_was_made() {
+fn a_comment_whose_line_is_rewritten_stays_on_it_saying_so_and_one_on_a_round_not_had_is_where_it_was_made()
+ {
     let repo = history();
     let vcs = repo.handle();
     let change = vcs
@@ -120,7 +121,7 @@ fn a_comment_whose_line_is_rewritten_stays_on_it_and_one_on_a_round_not_had_is_w
         placement(&vcs, &rounds, &on_line_two(1, "b"), (2, None)),
         ViewPlacement {
             placed: Some((2, 2)),
-            drifted: None,
+            drifted: Some(made_there(1)),
             in_view: true,
             path: None,
             outdated_by: None,

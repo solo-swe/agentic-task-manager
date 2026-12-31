@@ -707,7 +707,8 @@ fn a_comment_on_an_earlier_round_follows_lines_added_above_it() {
 }
 
 #[test]
-fn a_comment_on_a_document_stays_on_its_paragraph_as_rounds_rewrite_around_and_inside_it() {
+fn a_comment_on_a_document_stays_on_its_paragraph_as_rounds_write_around_it_and_rewrite_it_saying_so()
+ {
     let doc = |lines: &[&str]| lines.join("\n") + "\n";
     let versions = [
         doc(&["# Plan"]),
@@ -772,8 +773,13 @@ fn a_comment_on_a_document_stays_on_its_paragraph_as_rounds_rewrite_around_and_i
     let fourth = s.range("d", "e");
     let on_steps = anchor(first, "plan.md", 5, "Steps run in order.\nEach waits.");
     assert_eq!(s.place(&on_steps, second), Placement::At((8, 9)));
-    assert_eq!(s.place(&on_steps, third), Placement::At((8, 10)));
-    assert_eq!(s.place(&on_steps, fourth), Placement::At((6, 8)));
+    let rewritten = |last| Placement::Drifted {
+        last: Some(last),
+        made_on: first,
+        lines: (5, 6),
+    };
+    assert_eq!(s.place(&on_steps, third), rewritten((8, 10)));
+    assert_eq!(s.place(&on_steps, fourth), rewritten((6, 8)));
     let on_intro = anchor(first, "plan.md", 3, "Intro.");
     assert!(
         matches!(s.place(&on_intro, fourth), Placement::Drifted { made_on, .. } if made_on == first),
