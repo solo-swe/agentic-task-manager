@@ -614,7 +614,7 @@ pub fn run(command: DbCommand, ctx: Context, folder: &mut WorkingFolder) -> Resu
 
 fn convert(ctx: Context, folder: &mut WorkingFolder, to: &str) -> Result<()> {
     let project = folder.project_with_problems()?;
-    let target = atm_lib::convert::StoreTarget::of(to, project.runtime().stores())?;
+    let target = atm_lib::convert::target_of(to, project.runtime().stores())?;
     if ctx.dry_run {
         say!(
             project,
@@ -679,7 +679,19 @@ pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
         );
         return Ok(());
     }
-    let project = folder.project()?;
+    if let Some(followed) = atm_lib::store_switch::follow_upstream(folder.project()?)? {
+        say!(
+            folder,
+            "The project moved to {} upstream: this clone follows it, its changes carried there. Pull when you can.",
+            followed.store
+        );
+        let mut afresh = folder.elsewhere(folder.path());
+        return synced(ctx, afresh.project()?);
+    }
+    synced(ctx, folder.project()?)
+}
+
+fn synced(ctx: Context, project: &atm_lib::Project) -> Result<()> {
     let report = atm_lib::sync::sync(project, atm_common::sync_status::SyncUrgency::Now)?;
     if ctx.json {
         print_json(&report);

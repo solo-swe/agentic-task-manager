@@ -10,8 +10,8 @@ use atm_review::{ReviewFilter, ReviewStore};
 use serde_json::{Map, Value, json};
 
 use super::{
-    BATCH, ConversionProgress, ConvertedPart, StoreTarget, carry_reviews, carry_tasks, everything,
-    present, refuse_unreadable, resolved, settings_of,
+    BATCH, ConversionProgress, ConvertedPart, carry_reviews, carry_tasks, everything, present,
+    refuse_unreadable, resolved, settings_of, target_of,
 };
 
 fn task(id: u8, name: &str, updated: &str) -> Task {
@@ -81,13 +81,13 @@ fn a_target_is_a_task_stores_key_with_the_review_store_of_that_key_or_the_defaul
     let review_keys = atm_review::open::review_store_keys();
     let shared = review_keys[review_keys.len() - 1];
     let tasks = registry(&["items", shared]);
-    let items = StoreTarget::of("items", &tasks).unwrap();
+    let items = target_of("items", &tasks).unwrap();
     assert_eq!(
         (items.store.as_str(), items.reviews.as_str()),
         ("items", DEFAULT_REVIEW_STORE)
     );
-    assert_eq!(StoreTarget::of(shared, &tasks).unwrap().reviews, shared);
-    let refused = StoreTarget::of("cloud", &tasks).unwrap_err().to_string();
+    assert_eq!(target_of(shared, &tasks).unwrap().reviews, shared);
+    let refused = target_of("cloud", &tasks).unwrap_err().to_string();
     assert!(refused.contains("atm converts to items or"), "{refused}");
 }
 
@@ -96,8 +96,8 @@ fn a_target_configured_names_its_stores_keeping_the_other_keys() {
     let config = ProjectConfig::default()
         .with("vcs", "git")
         .with("store", "files");
-    let target = StoreTarget::of("items", &registry(&["items"])).unwrap();
-    let configured = target.configured(&config);
+    let target = target_of("items", &registry(&["items"])).unwrap();
+    let configured = target.applied_to(&config);
     assert_eq!(configured.get("store"), Some("items"));
     assert_eq!(configured.get("reviews"), Some(DEFAULT_REVIEW_STORE));
     assert_eq!(configured.get("vcs"), Some("git"));

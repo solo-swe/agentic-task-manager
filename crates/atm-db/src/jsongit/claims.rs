@@ -98,12 +98,20 @@ pub fn load_store(paths: &Paths) -> Result<CoordinationRecord> {
 /// # Errors
 /// When a file can't be written.
 pub fn write_store(paths: &Paths, store: &CoordinationRecord) -> Result<()> {
+    write_record(paths, store)?;
+    write_claims_snapshot(paths, store)
+}
+
+/// The claims store written, its snapshot left as it is: for a change that took or released no claim.
+///
+/// # Errors
+/// When the folder can't be made or the file written.
+pub fn write_record(paths: &Paths, store: &CoordinationRecord) -> Result<()> {
     let dir = claims_dir(paths);
     std::fs::create_dir_all(&dir).map_err(|e| Error::failed(format!("{}: {e}", dir.shown())))?;
     let file = claims_store_path(paths);
     write_text_atomic(&file, &(to_json(&json!(store)) + "\n"))
-        .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))?;
-    write_claims_snapshot(paths, store)
+        .map_err(|e| Error::failed(format!("{}: {e}", file.shown())))
 }
 
 /// The gitignored copy of the live claims the dashboard polls, as a list by task (a claim without one first).

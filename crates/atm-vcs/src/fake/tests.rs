@@ -288,6 +288,17 @@ fn the_working_copy_is_diffed_against_a_commit_new_files_in_ignored_ones_not() {
 }
 
 #[test]
+fn files_restored_from_head_through_a_handle_are_as_head_has_them_and_one_it_hasnt_refused() {
+    let mut repo = history();
+    repo.working = FakeRepository::with_files(&[("a.md", "changed\n"), ("c.md", "c\n")]).working;
+    let vcs = repo.handle();
+    vcs.restore_from_head(&[path("a.md")]).unwrap();
+    assert_eq!(vcs.read_file(&path("a.md")).unwrap(), b"1\nTWO\n");
+    let refused = vcs.restore_from_head(&[path("c.md")]).unwrap_err();
+    assert!(refused.to_string().contains("c.md"), "{refused}");
+}
+
+#[test]
 fn a_commit_through_a_handle_moves_its_head_and_is_recorded() {
     let mut repo = history();
     repo.working = FakeRepository::with_files(&[("a.md", "new\n"), ("c.md", "c\n")]).working;

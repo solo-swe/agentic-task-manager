@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::merge_rule::resolve;
-use atm_common::project_config::{REVIEWS_KEY, STORE_KEY};
+use atm_common::project_config::{ProjectStores, REVIEWS_KEY, STORE_KEY};
 use atm_common::sync_status::SyncOutcome;
 use atm_common::timings::phase;
 use atm_common::{
@@ -19,43 +19,27 @@ use crate::project::Project;
 
 type SharedReviewStore = Arc<Mutex<dyn ReviewStore + Send>>;
 
-/// The stores a project's data moves to: a task store and the review store that goes with it.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct StoreTarget {
-    pub store: String,
-    pub reviews: String,
-}
-
-impl StoreTarget {
-    /// The target `--to <key>` names among `tasks`' keys: the review store of the same key when there is one, the
-    /// default review store otherwise.
-    ///
-    /// # Errors
-    /// `Invalid` for a key no task store has, naming those that do.
-    pub fn of(key: &str, tasks: &StoreRegistry) -> Result<Self> {
-        if !tasks.keys().any(|known| known == key) {
-            return Err(Error::Invalid(format!(
-                "--to {}: atm converts to {}",
-                atm_common::quote::quoted(key),
-                tasks.keys().collect::<Vec<_>>().join(" or ")
-            )));
-        }
-        let reviews = review_store_keys()
-            .into_iter()
-            .find(|known| *known == key)
-            .unwrap_or(DEFAULT_REVIEW_STORE);
-        Ok(Self {
-            store: key.to_owned(),
-            reviews: reviews.to_owned(),
-        })
+/// The stores a project's data moves to when `--to <key>` names one of `tasks`' keys: that task store, and the review
+/// store of the same key when there is one, the default review store otherwise.
+///
+/// # Errors
+/// `Invalid` for a key no task store has, naming those that do.
+pub fn target_of(key: &str, tasks: &StoreRegistry) -> Result<ProjectStores> {
+    if !tasks.keys().any(|known| known == key) {
+        return Err(Error::Invalid(format!(
+            "--to {}: atm converts to {}",
+            atm_common::quote::quoted(key),
+            tasks.keys().collect::<Vec<_>>().join(" or ")
+        )));
     }
-
-    fn configured(&self, config: &ProjectConfig) -> ProjectConfig {
-        config
-            .clone()
-            .with(STORE_KEY, &self.store)
-            .with(REVIEWS_KEY, &self.reviews)
-    }
+    let reviews = review_store_keys()
+        .into_iter()
+        .find(|known| *known == key)
+        .unwrap_or(DEFAULT_REVIEW_STORE);
+    Ok(ProjectStores {
+        store: key.to_owned(),
+        reviews: reviews.to_owned(),
+    })
 }
 
 /// What a conversion moves, in the order it moves them.
@@ -80,7 +64,7 @@ const BATCH: usize = 500;
 /// What `atm db convert` did.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Conversion {
-    pub to: StoreTarget,
+    pub to: ProjectStores,
     pub tasks: usize,
     pub inbox: usize,
     pub reviews: usize,
@@ -323,10 +307,10 @@ fn present(root: &Path, paths: Vec<String>) -> Vec<String> {
 fn left_over_source(
     project: &Project,
     root: &Path,
-    target: &StoreTarget,
+    target: &ProjectStores,
     open_reviews: &dyn Fn(&ProjectConfig) -> Result<SharedReviewStore>,
 ) -> Option<ProjectConfig> {
-    let config = target.configured(project.config());
+    let config = target.applied_to(project.config());
     let stores = project.runtime().stores();
     let tasks = stores
         .keys()
@@ -376,7 +360,7 @@ pub fn convert(
         .ok_or_else(|| Error::Invalid("atm db convert works on a project in git".into()))?;
     let runtime = project.runtime();
     let stores = runtime.stores();
-    let target = StoreTarget::of(key, stores)?;
+    let target = target_of(key, stores)?;
     let config = project.config().clone();
     let open_reviews = |config: &ProjectConfig| {
         atm_review::open::open(config, Arc::clone(runtime.clock()), runtime.git().clone())
@@ -400,7 +384,7 @@ pub fn convert(
     let record = everything(&source_store, &source)?;
     let source_files = source_store.data_files();
     drop((source_store, reading));
-    let target_config = target.configured(&config);
+    let target_config = target.applied_to(&config);
     let carrying = phase("convert: the tasks carried");
     let mut target_store = stores.open_store(&target.store, &target_config, project.actor())?;
     let (tasks, inbox) = carry_tasks(&record, (&mut target_store, &target_config), told)?;
@@ -413,6 +397,7 @@ pub fn convert(
         &root,
         &[(STORE_KEY, &target.store), (REVIEWS_KEY, &target.reviews)],
     )?;
+    crate::store_switch::converted_to(project.local_record(), target.clone())?;
     let sync_failed = {
         let _syncing = phase("convert: synced");
         sync_both(target_store.store(), &target_reviews)

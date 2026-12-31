@@ -22,6 +22,9 @@ pub fn sync(project: &Project, urgency: SyncUrgency) -> Result<SyncReport> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .sync(urgency);
+    if matches!(tasks, Ok(SyncOutcome::Synced)) || matches!(reviews, Ok(SyncOutcome::Synced)) {
+        crate::store_switch::synced_in(project)?;
+    }
     report_of(tasks, reviews)
 }
 

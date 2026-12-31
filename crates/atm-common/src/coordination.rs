@@ -7,6 +7,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::json_record::{from_object, lenient_fields};
+use crate::project_config::DataLocation;
 use crate::{Instant, TaskId};
 
 /// The record, each section in this order whatever the file's, every one written; what else the file holds is dropped.
@@ -25,6 +26,12 @@ pub struct CoordinationRecord {
     resolved: Section<Resolution>,
     #[serde(default)]
     hints: Section<String>,
+    #[serde(
+        default,
+        deserialize_with = "crate::json_record::lenient_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    data: Option<DataLocation>,
 }
 
 impl<'de> Deserialize<'de> for CoordinationRecord {
@@ -239,6 +246,17 @@ impl CoordinationRecord {
 
     pub fn set_hint(&mut self, name: &str, shown: &str) {
         self.hints.insert(name, shown.to_string());
+    }
+
+    /// Where the clone's data is, once recorded.
+    #[must_use]
+    pub fn data(&self) -> Option<&DataLocation> {
+        self.data.as_ref()
+    }
+
+    /// The clone's data is at `location` now.
+    pub fn set_data(&mut self, location: DataLocation) {
+        self.data = Some(location);
     }
 }
 

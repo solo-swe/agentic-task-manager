@@ -76,6 +76,24 @@ fn a_held_record_is_written_only_when_it_changed() {
 }
 
 #[test]
+fn a_held_record_changed_but_not_its_claims_is_written_leaving_the_claims_snapshot_be() {
+    let dir = TestDir::new();
+    let paths = task_folder(&dir);
+    let local = JsonGitLocalRecord::new(paths.clone());
+    let mut held = local.hold().unwrap();
+    held.record.set_hint("archive", "2026-05-01");
+    let written = held.record.clone();
+    local.write(held).unwrap();
+    assert_eq!(read_store(&paths), written);
+    assert!(!paths.dir.join("claims.json").exists(), "no snapshot made");
+    let mut held = local.hold().unwrap();
+    let (task, claim) = claimed("T-1");
+    held.record.set_claim(&task, &claim);
+    local.write(held).unwrap();
+    assert!(paths.dir.join("claims.json").exists(), "a claim's snapshot");
+}
+
+#[test]
 fn in_a_repository_a_held_record_is_locked_in_the_common_git_folder() {
     let dir = TestDir::new();
     std::fs::create_dir(dir.path().join(TASK_DIR)).unwrap();

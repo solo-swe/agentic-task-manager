@@ -50,7 +50,7 @@ fn refused_for_problems(
     project: &atm_lib::Project,
     named: Option<&[TaskId]>,
 ) -> atm_common::Result<()> {
-    let Ok(problems) = project.store().problems() else {
+    let Ok(problems) = project.problems() else {
         return Ok(());
     };
     let touched = |id: &str| named.is_none_or(|ids| ids.iter().any(|t| t.as_str() == id));

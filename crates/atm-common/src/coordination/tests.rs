@@ -310,6 +310,36 @@ fn a_hint_is_read_as_written_and_set_as_text() {
 }
 
 #[test]
+fn where_the_clones_data_is_should_be_read_as_written_and_one_it_cant_read_as_none() {
+    let at = json!({"stores": {"store": "sidedb", "reviews": "sidedb"},
+        "until_pulled": {"store": "json-git", "reviews": "folder"}});
+    let s = store(&json!({"data": at}));
+    let data = s.data().unwrap();
+    assert_eq!(
+        (
+            data.stores.store.as_str(),
+            data.until_pulled.as_ref().map(|u| u.store.as_str())
+        ),
+        ("sidedb", Some("json-git"))
+    );
+    assert_eq!(stored(&s)["data"], at);
+    assert_eq!(store(&json!({"data": "sidedb"})).data(), None);
+    assert_eq!(stored(&store(&json!({}))).get("data"), None, "none written");
+    let mut s = store(&json!({}));
+    s.set_data(crate::project_config::DataLocation {
+        stores: crate::project_config::ProjectStores {
+            store: "items".into(),
+            reviews: "folder".into(),
+        },
+        until_pulled: None,
+    });
+    assert_eq!(
+        stored(&s)["data"],
+        json!({"stores": {"store": "items", "reviews": "folder"}})
+    );
+}
+
+#[test]
 fn an_entry_that_isnt_an_object_is_written_as_one_with_no_fields() {
     let s = store(&json!({"claims": {"d": "not a claim"}, "waiting": {"T-2": 3}}));
     assert_eq!(stored(&s)["claims"], json!({"d": {}}));

@@ -1194,7 +1194,7 @@ impl<'p> LinkTargets<'p> {
 /// # Errors
 /// When the task data can't be read.
 pub fn read_problems(project: &Project) -> Result<Vec<String>> {
-    Ok(project.store().problems()?.file)
+    Ok(project.problems()?.file)
 }
 
 fn search_text(task: &Task) -> String {

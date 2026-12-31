@@ -151,6 +151,20 @@ impl GitVcs {
         self.step(&args, false)?;
         atm_common::ObjectId::parse(&self.step(&["rev-parse", "HEAD"], false)?)
     }
+
+    /// `files`, each tracked, put back as `HEAD` has them, in the index and the working copy: what a clone following a
+    /// store switch it hasn't pulled leaves of the old store's files, so the pull goes in cleanly (ADR-022 §8).
+    ///
+    /// # Errors
+    /// What git says when it refuses (a file `HEAD` doesn't have).
+    pub fn restore_from_head(&self, files: &[ProjectPath]) -> Result<()> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec![LITERAL, "checkout", "HEAD", "--"];
+        args.extend(files.iter().map(ProjectPath::as_str));
+        self.step(&args, false).map(|_| ())
+    }
 }
 
 #[cfg(test)]

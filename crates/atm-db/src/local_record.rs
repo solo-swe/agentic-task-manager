@@ -71,6 +71,12 @@ impl LocalChange {
     pub fn changed(&self) -> bool {
         self.record != self.before
     }
+
+    /// Whether its claims changed since it was read.
+    #[must_use]
+    pub fn claims_changed(&self) -> bool {
+        self.record.claims() != self.before.claims()
+    }
 }
 
 #[cfg(test)]
@@ -83,6 +89,7 @@ mod tests {
         assert!(!change.changed());
         change.record.set_hint("archive", "2026-05-01");
         assert!(change.changed());
+        assert!(!change.claims_changed(), "a hint is no claim");
         change.record = CoordinationRecord::default();
         assert!(!change.changed(), "changed back");
         change.record.set_claim(

@@ -36,6 +36,33 @@ pub const FILE_KEYS: [&str; 8] = [
     REVIEWS_SYNC_INTERVAL_KEY,
 ];
 
+/// The two stores a project's data is kept in, by their keys: its task store's and its review store's.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ProjectStores {
+    pub store: String,
+    pub reviews: String,
+}
+
+impl ProjectStores {
+    /// `config` naming these stores.
+    #[must_use]
+    pub fn applied_to(&self, config: &ProjectConfig) -> ProjectConfig {
+        config
+            .clone()
+            .with(STORE_KEY, &self.store)
+            .with(REVIEWS_KEY, &self.reviews)
+    }
+}
+
+/// Where a clone's data is (ADR-022 §8), kept on its machine alone: the stores it is in, and while the clone follows a
+/// switch it hasn't pulled yet, the stores its checked-out configuration still names.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DataLocation {
+    pub stores: ProjectStores,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_pulled: Option<ProjectStores>,
+}
+
 /// A project's configuration: keys and their values.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProjectConfig(ConfigValues);

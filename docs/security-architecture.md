@@ -2486,6 +2486,24 @@ store, removes the old store's files and commits. It takes no path or URL: only 
   `tests/scripts/db-convert.test.mjs`, and CI's `tests/scripts/convert-repository.mjs` (this repository converted
   there and back, nothing lost).
 
+**A clone follows a store switch (ATM-1439, ADR-022 §8).** Two new things a clone reads, neither a path or URL:
+- **Where its data is:** a `data` entry in the clone's local record (`<git common dir>/atm/claims.json`, the machine's
+  own): the stores its data is in, and while it follows a switch it hasn't pulled, the stores its checked-out config
+  still names. A value that can't be read is none. When it differs from the config, any command carries the clone's
+  data into the config's stores by the merge rule (nothing deleted, clocks as recorded) under the record's lock; a
+  store this atm hasn't is never followed. It names only store keys atm knows; nothing in it is run or opened as a
+  path.
+- **The upstream's config:** `atm sync` fetches the branch checked out from `origin` (no tags, no merge, no prompt for
+  a password) and reads the task folder's config file there, parsed as the config file is (`key = value`), only its
+  store keys used. When they name other stores, the clone follows before the pull and puts the old store's files the
+  index tracks back as `HEAD` has them (`git checkout HEAD -- <the store's fixed list>`), its changes carried into
+  the new store first. Anyone who can push to the branch could already switch the store with a commit the pull
+  brings; reading it before the pull adds nothing they couldn't do.
+- **The leftover refusal waits for the pull:** while the clone follows a switch it hasn't pulled, the old store's
+  files the pull removes are no problem (`Project::problems`).
+- **Tests:** atm-lib `store_switch/tests.rs`, atm-vcs `files_restored_from_head_…` (git and the fake), atm-cli's
+  scenarios `tests/cli/store_switch.rs`.
+
 **Release 0.53.0 (the sprint atm on sidedb, released by ATM-1404).** The sprint's changes record their invariants in
 the tables and entries above as they landed. Together:
 

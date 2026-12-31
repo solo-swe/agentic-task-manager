@@ -2,7 +2,9 @@ use atm_common::{CoordinationRecord, FileStamp, MalformedValue, ProjectConfig, R
 
 use crate::git::Git;
 
-use super::claims::{claims_dir, claims_store_path, load_store, read_store, write_store};
+use super::claims::{
+    claims_dir, claims_store_path, load_store, read_store, write_record, write_store,
+};
 use super::files::read_json;
 use super::lock::lock;
 use super::paths::Paths;
@@ -75,10 +77,13 @@ impl LocalRecord for JsonGitLocalRecord {
     }
 
     fn write(&self, change: LocalChange) -> Result<()> {
-        if change.changed() {
-            write_store(&self.paths, &change.record)?;
+        if change.claims_changed() {
+            write_store(&self.paths, &change.record)
+        } else if change.changed() {
+            write_record(&self.paths, &change.record)
+        } else {
+            Ok(())
         }
-        Ok(())
     }
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {

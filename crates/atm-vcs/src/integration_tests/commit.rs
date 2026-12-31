@@ -136,6 +136,32 @@ fn a_commit_git_refuses_says_what_git_said() {
 }
 
 #[test]
+fn files_restored_from_head_are_as_head_has_them_and_one_head_hasnt_is_refused() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    write(&vcs, "a.txt", "a");
+    write(&vcs, "b.txt", "b");
+    commit_all(&vcs, "first");
+    write(&vcs, "a.txt", "changed");
+    git(&dir.0, &["add", "a.txt"]);
+    std::fs::remove_file(dir.0.join("b.txt")).unwrap();
+    vcs.restore_from_head(&project_paths(&["a.txt", "b.txt"]))
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(dir.0.join("a.txt")).unwrap(), "a");
+    assert_eq!(std::fs::read_to_string(dir.0.join("b.txt")).unwrap(), "b");
+    assert_eq!(git(&dir.0, &["status", "--porcelain"]), "");
+    vcs.restore_from_head(&[]).unwrap();
+    write(&vcs, "new.txt", "n");
+    let refused = vcs
+        .restore_from_head(&project_paths(&["new.txt"]))
+        .unwrap_err();
+    assert!(
+        refused.to_string().starts_with("git checkout failed: "),
+        "{refused}"
+    );
+}
+
+#[test]
 fn changes_under_a_folder_are_what_git_status_lists_there_renames_with_both_names() {
     let dir = scratch();
     let vcs = init(&dir.0);

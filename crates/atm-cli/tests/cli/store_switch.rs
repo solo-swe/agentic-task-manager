@@ -80,43 +80,43 @@ mod a_project_converted_back_and_forth_between_sidedb_and_the_task_files_in_diff
     #[test]
     fn converting_back_should_keep_a_change_another_clone_made_on_sidedb_through_every_conversion()
     {
-        known_failure("ATM-1439", || {
-            let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
-            let (a, b) = (&clones.a, &clones.b);
-            a.atm(&["db", "convert", "--to", "sidedb"]);
-            a.push();
-            b.pull();
-            b.atm(&["sync"]);
-            b.atm(&["task", "state", "SWI-2", "in_progress"]);
-            b.atm(&["sync"]);
-            a.atm(&["db", "convert", "--to", "json-git"]);
-            a.push();
-            b.pull();
-            assert_eq!(
-                b.status_of_task_named("Beta").as_deref(),
-                Some("in_progress"),
-                "in B, on the task files"
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
-            if b.has_uncommitted_changes() {
-                b.commit_everything("followed");
-            }
-            b.push();
-            a.pull();
-            assert_eq!(
-                a.status_of_task_named("Beta").as_deref(),
-                Some("in_progress"),
-                "in A, on the task files"
-            );
-            a.atm(&["db", "convert", "--to", "sidedb"]);
-            a.push();
-            b.pull();
-            b.atm(&["sync"]);
-            assert_eq!(
-                b.status_of_task_named("Beta").as_deref(),
-                Some("in_progress"),
-                "in B, on sidedb again"
-            );
-        });
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        b.pull();
+        b.atm(&["sync"]);
+        b.atm(&["task", "state", "SWI-2", "in_progress"]);
+        b.atm(&["sync"]);
+        a.atm(&["db", "convert", "--to", "json-git"]);
+        a.push();
+        b.pull();
+        assert_eq!(
+            b.status_of_task_named("Beta").as_deref(),
+            Some("in_progress"),
+            "in B, on the task files"
+        );
+        if b.has_uncommitted_changes() {
+            b.commit_everything("followed");
+        }
+        b.push();
+        a.pull();
+        assert_eq!(
+            a.status_of_task_named("Beta").as_deref(),
+            Some("in_progress"),
+            "in A, on the task files"
+        );
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        b.pull();
+        b.atm(&["sync"]);
+        assert_eq!(
+            b.status_of_task_named("Beta").as_deref(),
+            Some("in_progress"),
+            "in B, on sidedb again"
+        );
     }
 }
 
@@ -149,28 +149,32 @@ mod a_clone_following_a_store_switch_another_clone_pushed {
     #[test]
     fn syncing_before_pulling_should_follow_the_switch_keep_its_unpushed_change_and_leave_the_pull_clean()
      {
-        known_failure("ATM-1439", || {
-            let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
-            let (a, b) = (&clones.a, &clones.b);
-            a.atm(&["db", "convert", "--to", "sidedb"]);
-            a.push();
-            b.atm(&["task", "state", "SWI-2", "in_progress"]);
-            b.atm(&["sync"]);
-            assert_eq!(
-                b.status_of_task_named("Beta").as_deref(),
-                Some("in_progress")
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
-            b.pull();
-            assert!(!b.has_uncommitted_changes(), "the pull went in cleanly");
-            b.atm(&["sync"]);
-            a.atm(&["sync"]);
-            assert_eq!(
-                a.status_of_task_named("Beta").as_deref(),
-                Some("in_progress"),
-                "in A"
-            );
-            assert_eq!(b.status_of_task_named("Alpha").as_deref(), Some("todo"));
-        });
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        b.atm(&["task", "state", "SWI-2", "in_progress"]);
+        b.atm(&["sync"]);
+        assert_eq!(
+            b.status_of_task_named("Beta").as_deref(),
+            Some("in_progress")
+        );
+        b.pull();
+        assert!(
+            !b.has_uncommitted_changes(),
+            "the pull went in cleanly: {}",
+            b.git(&["status", "--porcelain"])
+        );
+        b.atm(&["sync"]);
+        a.atm(&["sync"]);
+        assert_eq!(
+            a.status_of_task_named("Beta").as_deref(),
+            Some("in_progress"),
+            "in A"
+        );
+        assert_eq!(b.status_of_task_named("Alpha").as_deref(), Some("todo"));
     }
 }
 

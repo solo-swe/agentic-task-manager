@@ -98,10 +98,12 @@ impl Project {
         runtime: Arc<dyn ProjectRuntime>,
         address: Option<ProjectAddress>,
     ) -> Result<Self> {
+        let local = runtime.stores().open_local_record(&config)?;
+        let config = crate::store_switch::followed(config, &*runtime, &*local)?;
         let parts = ProjectParts {
             store: open_store(&config, runtime.stores())?,
             other: Some(Collection::Inbox),
-            local: runtime.stores().open_local_record(&config)?,
+            local,
             vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
             reviews: atm_review::open::open(
                 &config,
@@ -369,6 +371,24 @@ impl Project {
     pub fn store_mut(&mut self) -> &mut dyn Store {
         self.vocabularies.clear();
         self.parts.store.store_mut()
+    }
+
+    /// What its store finds wrong with its data ([`Store::problems`]), but the files of the stores its checked-out
+    /// configuration still names while the clone follows a switch it hasn't pulled (ADR-022 §8): the pull removes them.
+    ///
+    /// # Errors
+    /// When the task data can't be read.
+    pub fn problems(&self) -> Result<atm_db::Problems> {
+        let mut problems = self.store().problems()?;
+        let following = self
+            .local_record()
+            .read()
+            .data()
+            .is_some_and(|at| at.until_pulled.is_some());
+        if following {
+            problems.file.clear();
+        }
+        Ok(problems)
     }
 
     /// Its local record (ATM-1079): the clone's working copies, and who works on what in them.

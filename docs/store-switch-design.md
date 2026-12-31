@@ -100,6 +100,14 @@ pull will meet their deletion: take the remote's.
 
 **The old store's local copy** stays, read-only, until the new store has synced once, then is cleaned up.
 
+**As built (ATM-1439).** The clone's record is a `data` entry of its local record (`DataLocation`: the stores its data
+is in, and `until_pulled`, the stores its checked-out config still names while it follows a switch it hasn't
+pulled). It is written when the clone's data first syncs with a remote (until then it is all in git, and the config
+says where), by `atm db convert`, and by following. `Project::open` follows (atm-lib's `store_switch::followed`);
+`atm sync` follows the upstream first (`follow_upstream`), its old files put back with `git checkout HEAD --`, then
+syncs the new stores. While it waits for the pull, the old store's leftover files are no problem. The old local copy
+is left where it is; its clean-up is still to come.
+
 **`atm db convert`** is the decision: the clone where it runs converts and commits the config, and every other clone
 follows. Run in a clone already following, it does nothing more than following did.
 

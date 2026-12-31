@@ -101,7 +101,7 @@ impl ProjectClone {
     }
 
     pub fn pull(&self) {
-        self.git(&["pull", "-q", "--no-rebase"]);
+        self.git(&["pull", "-q", "--no-rebase", "origin", "main"]);
     }
 
     pub fn push(&self) {
@@ -226,6 +226,7 @@ pub fn a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a
         r#"{"project": "Switch", "key": "SWI", "review": "none"}"#,
     );
     a.atm(&["db", "init", "--meta-file", "meta.json"]);
+    a.atm(&["db", "migrate"]);
     std::fs::remove_file(a.path().join("meta.json")).expect("meta.json was written");
     a.atm(&["task", "add", "--name", "Alpha", "--type", "feature"]);
     a.atm(&["task", "add", "--name", "Beta", "--type", "feature"]);

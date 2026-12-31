@@ -250,7 +250,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
         warnings.extend(atm_db::rewrite_hook_warning(&hook));
     }
     if found.is_empty() {
-        match store.problems() {
+        match project.problems() {
             Ok(problems) => found.extend(problems.file),
             Err(e) => found.push(e.to_string()),
         }
