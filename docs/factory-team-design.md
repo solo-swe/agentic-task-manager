@@ -68,10 +68,51 @@ project keeps what fits it.
 - **Removing one** is refused while a member, an open task or a workflow has it, and they are named.
 - **One capability doesn't imply another.** A member who knows Svelte and web development lists both. A rule such as
   "Svelte includes web" would save a word and make every match harder to explain.
+- **It can name its entry in a public vocabulary,** so that it means the same in every project (below).
 
 **Levels** are in order, the lowest first: L1, L2, L3, L4. A **specialist level**, such as S1, stands outside that
 order: its work is done at its own level, whatever the task's complexity. So a level has an ID, a label, and its kind,
-*ordered* or *specialist*. Its ID stays and it is removed as a capability is.
+*ordered* or *specialist*. Its ID stays and it is removed as a capability is. Which model a level stands for is in §5.2.
+
+**The same capability in every project.** A member can move between projects only if `rust` or `api-design` means the same
+in both. No public vocabulary covers the list alone:
+
+| Vocabulary | What it is | Fit |
+|---|---|---|
+| [OASF](https://schema.oasf.outshift.com/skill_categories) (AGNTCY) | skills of AI agents, in a tree with IDs. Apache 2.0 | close for kinds of work: *API Design*, *Code Review*, *Unit and Integration Testing*. The skills looked at name no language or framework, and none is for UX design. It is expected to evolve, and doesn't promise that an ID stays |
+| [Linguist](https://github.com/github-linguist/linguist) (GitHub) | the languages GitHub recognizes. MIT | has Rust, TypeScript, Svelte and Python, and languages only |
+| [ESCO](https://esco.ec.europa.eu/en/use-esco) (European Commission) | people's skills and occupations, each with a URI. Free to reuse | uneven: it has TypeScript and Python, a search finds nothing for Svelte, and its first results for Rust are about corrosion |
+| [SFIA](https://sfia-online.org/en/licensing-sfia) | people's professional skills, with levels of responsibility | using it needs a license, and so does putting it into a product |
+| [Lightcast Open Skills](https://lightcast.io/open-skills/faqs) | skills taken from the job market | its terms allow use with attribution, but the license can't be passed on |
+
+[A2A](https://a2a-protocol.org/latest/specification/), the protocol by which agents describe themselves to each other,
+gives a skill an ID and tags, and prescribes no words for them.
+
+**So atm's own list is the shared one.** An ID atm brings means the same in every project: a project can leave it out or
+change its label, and can't give it another meaning. A capability that a project adds is marked as the project's own.
+
+**Each capability names its entry in OASF or Linguist where there is one,** which ties the list to what others use:
+
+| Capability | Entry |
+|---|---|
+| `rust`, `typescript`, `svelte`, `python` | Linguist: Rust, TypeScript, Svelte, Python |
+| `web` | OASF 602, Web Development |
+| `api-design` | OASF 60401, API Design |
+| `architecture` | OASF 609, Software Architecture and Design |
+| `design-review` | OASF 60903, Architecture Review |
+| `unit-testing`, `e2e-testing` | OASF 60501, Unit and Integration Testing; 60502, End-to-End and UI Testing |
+| `ci` | OASF 904, CI/CD Pipelines |
+| `security` | OASF 1001, Application Security |
+| `documentation` | OASF 608, Code Documentation |
+| `ux`, `manual-testing`, `docker-vm`, `workflows` | none |
+
+- **The short ID is what everything holds,** and the entry only says what it means. So a change in a public vocabulary
+  changes no member.
+- **The entry names the vocabulary's version** when it has one, as in `oasf 1.2.0: 60401`. atm brings the entries with it
+  and looks nothing up on the web.
+- **A project's own capability can name one too.** The skill that defines a team proposes it (§7).
+- **Copying a member between projects** works by the ID, and by the entry for a project's own capabilities (§6.4). Later a
+  member could be described to other tools by the entries.
 
 ### 2.4 The avatar
 
@@ -282,6 +323,11 @@ used. Where the store can tell, the page says that two definitions were merged, 
 `atm team copy --from <project>` copies the members, and the capabilities and levels they need. They are then the other
 project's own, and a later change isn't carried over. Documents that aren't there are named. A copied member is accepted
 as any other is.
+
+**What a copied member can do stays the same** (§2.3). A capability atm brings is the same one in both projects. For one
+that is the first project's own, the user takes it along or picks the one it matches. One with the same public entry is
+proposed, so `frontend` is offered `web` when both name OASF 602. The same ID alone is no proof that two projects mean
+the same.
 
 ## 7. Defining it with an agent
 
@@ -495,3 +541,5 @@ Adding a member to a review and what the session does with it are in the executo
    project have different harnesses and plans.*
 5. **Does atm bring example teams, or only the skill that proposes one (§7)?** *Recommended: only the skill. A ready team
    would be taken as it is, and wouldn't know the project.*
+6. **Is atm's own list of capabilities the shared one, with links to OASF and Linguist (§2.3)?** *Recommended: yes. No
+   public vocabulary covers the list alone, and one list makes members portable between projects.*
