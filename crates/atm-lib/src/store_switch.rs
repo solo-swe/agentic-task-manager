@@ -32,28 +32,36 @@ fn has_store(runtime: &dyn ProjectRuntime, stores: &ProjectStores) -> bool {
 pub enum OpeningStep {
     /// The stores the configuration names: the data is there, or has never left git.
     Named,
+    /// The stores the configuration names, and the record's commit is set to `HEAD`'s, which names them too: the
+    /// record had none, or a rewrite (an amend, a rebase, a squash merge) left its commit out of the history.
+    Restamp(CommitSha),
     /// The record's stores: the configuration is older than the clone's move there (an older branch checked out, a
-    /// followed switch not pulled yet), or names stores this atm hasn't.
+    /// followed switch not pulled yet), the record says no commit to tell, or names stores this atm hasn't.
     Recorded(ProjectStores),
     /// The configuration is newer: the clone follows it, its data carried from the record's stores into its.
     Follow(ProjectStores),
 }
 
-/// [`OpeningStep`]'s rule: `newer` says whether the commit the record names is in the checked-out history.
+/// [`OpeningStep`]'s rule: `newer` says whether a commit is in the checked-out history, whose tip is `head`.
 #[must_use]
 pub fn opening_step(
     recorded: Option<&DataLocation>,
     named: &ProjectStores,
     newer: &dyn Fn(&CommitSha) -> bool,
+    head: Option<&CommitSha>,
     available: bool,
 ) -> OpeningStep {
     let Some(recorded) = recorded else {
         return OpeningStep::Named;
     };
+    let in_history = recorded.since.as_ref().is_some_and(newer);
     if recorded.stores == *named {
-        return OpeningStep::Named;
+        return match head {
+            Some(head) if !in_history => OpeningStep::Restamp(head.clone()),
+            _ => OpeningStep::Named,
+        };
     }
-    if !available || recorded.since.as_ref().is_some_and(|since| !newer(since)) {
+    if !available || !in_history {
         return OpeningStep::Recorded(recorded.stores.clone());
     }
     OpeningStep::Follow(recorded.stores.clone())
@@ -90,30 +98,44 @@ pub fn follow_checked_out(
 ) -> Result<ProjectConfig> {
     let named = named_stores(&config);
     let available = has_store(runtime, &named);
+    let checked_out = head_of(vcs);
     let newer = |since: &CommitSha| has_commit(vcs, since);
-    let step = |recorded: Option<&DataLocation>| opening_step(recorded, &named, &newer, available);
+    let step = |recorded: Option<&DataLocation>| {
+        opening_step(recorded, &named, &newer, checked_out.as_ref(), available)
+    };
     let unlocked = step(local.read().data());
-    if !matches!(unlocked, OpeningStep::Follow(_)) {
+    if let OpeningStep::Named | OpeningStep::Recorded(_) = unlocked {
         return Ok(opened_on(unlocked, config));
     }
     let mut held = local.hold()?;
-    let decided = step(held.record.data());
-    let OpeningStep::Follow(from) = decided else {
-        return Ok(opened_on(decided, config));
-    };
-    carry_data(&config, runtime, &from, &named)?;
-    held.record.set_data(DataLocation {
-        stores: named,
-        since: head_of(vcs),
-    });
-    local.write(held)?;
-    Ok(config)
+    match step(held.record.data()) {
+        OpeningStep::Restamp(since) => {
+            held.record.set_data(DataLocation {
+                stores: named,
+                since: Some(since),
+            });
+            local.write(held)?;
+            Ok(config)
+        }
+        OpeningStep::Follow(from) => {
+            if carry_data(&config, runtime, &from, &named).is_err() {
+                return Ok(from.applied_to(&config));
+            }
+            held.record.set_data(DataLocation {
+                stores: named,
+                since: checked_out,
+            });
+            local.write(held)?;
+            Ok(config)
+        }
+        decided => Ok(opened_on(decided, config)),
+    }
 }
 
 fn opened_on(step: OpeningStep, config: ProjectConfig) -> ProjectConfig {
     match step {
         OpeningStep::Recorded(stores) => stores.applied_to(&config),
-        OpeningStep::Named | OpeningStep::Follow(_) => config,
+        OpeningStep::Named | OpeningStep::Restamp(_) | OpeningStep::Follow(_) => config,
     }
 }
 
@@ -259,6 +281,9 @@ pub fn follow_upstream(project: &Project) -> Result<Option<ProjectStores>> {
     if !follows(&here) {
         return Ok(None);
     }
+    if here.reviews != upstream.reviews {
+        refuse_uncommitted_reviews(project, &upstream)?;
+    }
     let left = carry_data(project.config(), runtime, &here, &upstream)?;
     let paths: Vec<ProjectPath> = left
         .iter()
@@ -271,6 +296,45 @@ pub fn follow_upstream(project: &Project) -> Result<Option<ProjectStores>> {
     });
     local.write(held)?;
     Ok(Some(upstream))
+}
+
+fn refuse_uncommitted_reviews(project: &Project, upstream: &ProjectStores) -> Result<()> {
+    let folders = project
+        .review_store()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .data_files();
+    let Some(vcs) = project.vcs() else {
+        return Ok(());
+    };
+    let entry_in_head = |path: &ProjectPath| {
+        folders.iter().any(|folder| {
+            let Some(rest) = path.as_str().strip_prefix(&format!("{folder}/")) else {
+                return path.as_str() == folder;
+            };
+            let entry = rest.split('/').next().unwrap_or(rest);
+            vcs.file_in(&Rev::head(), &format!("{folder}/{entry}"))
+                .is_some()
+        })
+    };
+    let roots: Vec<ProjectPath> = folders
+        .iter()
+        .filter_map(|folder| ProjectPath::parse(folder).ok())
+        .collect();
+    let changed = vcs
+        .changes_in(&roots)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|path| entry_in_head(path));
+    match changed {
+        None => Ok(()),
+        Some(path) => Err(atm_common::Error::Refused(format!(
+            "the project's reviews moved to {} upstream, but this clone has changes to a review not committed ({path}): \
+             following would carry the review whole, and a later change to it in another clone would win over them; \
+             commit them, then run atm sync",
+            upstream.reviews
+        ))),
+    }
 }
 
 #[cfg(test)]

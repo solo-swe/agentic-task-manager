@@ -288,6 +288,51 @@ mod a_switch_told_from_a_mere_difference {
     }
 
     #[test]
+    fn a_conversion_amended_before_pushing_should_still_follow_a_later_switch_back() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.git(&["commit", "-q", "--amend", "-m", "the conversion, reworded"]);
+        a.push();
+        a.atm(&["sync"]);
+        b.pull();
+        b.atm(&["sync"]);
+        b.atm(&["db", "convert", "--to", "json-git"]);
+        b.atm(&["task", "state", "SWI-2", "in_progress"]);
+        b.commit_everything("Beta started");
+        b.push();
+        a.pull();
+        assert_eq!(
+            a.status_of_task_named("Beta").as_deref(),
+            Some("in_progress")
+        );
+    }
+
+    #[test]
+    fn a_review_changed_and_not_committed_should_stop_following_a_review_store_switch_and_stay() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        b.atm(&["review", "comment", "CR-1", "--body", "B's comment"]);
+        a.atm(&["review", "comment", "CR-1", "--body", "A's comment"]);
+        a.atm(&["sync"]);
+        let status = b.git(&["status", "--porcelain", "--untracked-files=all"]);
+        let synced = b.run_atm(Actor::Agent, &["sync"]);
+        assert!(
+            synced.said().contains("commit them"),
+            "{status}\n{}",
+            synced.said()
+        );
+        let comments = b.atm(&["review", "comments", "CR-1"]);
+        assert!(comments.contains("B's comment"), "{comments}");
+    }
+
+    #[test]
     fn a_new_review_staged_before_following_a_switch_should_not_block_the_pull() {
         let clones =
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(

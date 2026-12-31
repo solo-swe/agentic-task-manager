@@ -136,6 +136,45 @@ fn a_commit_git_refuses_says_what_git_said() {
 }
 
 #[test]
+fn changes_in_paths_list_what_changed_under_them_the_task_folder_too() {
+    let dir = scratch();
+    let vcs = init(&dir.0);
+    write(&vcs, ".agentic-task-manager/reviews/CR-1/review.md", "r");
+    write(&vcs, "other.txt", "o");
+    commit_all(&vcs, "first");
+    write(
+        &vcs,
+        ".agentic-task-manager/reviews/CR-1/review.md",
+        "changed",
+    );
+    write(
+        &vcs,
+        ".agentic-task-manager/reviews/CR-1/comments.md",
+        "new",
+    );
+    write(&vcs, "other.txt", "changed");
+    let changed = vcs
+        .changes_in(&project_paths(&[".agentic-task-manager/reviews"]))
+        .unwrap();
+    let mut listed: Vec<&str> = changed
+        .iter()
+        .map(atm_common::ProjectPath::as_str)
+        .collect();
+    listed.sort_unstable();
+    assert_eq!(
+        listed,
+        [
+            ".agentic-task-manager/reviews/CR-1/comments.md",
+            ".agentic-task-manager/reviews/CR-1/review.md"
+        ]
+    );
+    assert_eq!(
+        vcs.changes_in(&[]).unwrap(),
+        [] as [atm_common::ProjectPath; 0]
+    );
+}
+
+#[test]
 fn paths_put_back_as_head_have_what_head_has_and_nothing_new_staged_or_not() {
     let dir = scratch();
     let vcs = init(&dir.0);

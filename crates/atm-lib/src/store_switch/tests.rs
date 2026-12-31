@@ -68,7 +68,7 @@ impl Clone {
 
     fn recording(self, stores: &str) -> Self {
         let mut held = self.local.hold().unwrap();
-        held.record.set_data(at(stores, None));
+        held.record.set_data(at(stores, Some(sha('b'))));
         self.local.write(held).unwrap();
         self
     }
@@ -124,64 +124,77 @@ fn the_stores_a_config_names_should_be_its_own_else_the_defaults_known_to_this_a
 
 #[test]
 fn a_project_should_open_on_its_configs_stores_its_records_or_follow_a_newer_config() {
-    let older_commit = sha('a');
-    let in_history = |since: &CommitSha| *since != older_commit;
-    let never_in_history = |_: &CommitSha| false;
-    for (case, recorded, named, newer, available, expected) in [
+    let rewritten = sha('a');
+    let newer = |since: &CommitSha| *since != rewritten;
+    let head = sha('e');
+    let step =
+        |recorded: Option<DataLocation>, named: &str, head: Option<&CommitSha>, available| {
+            opening_step(recorded.as_ref(), &on(named), &newer, head, available)
+        };
+    let (files, items) = (Some(sha('b')), Some(sha('b')));
+    for (case, got, expected) in [
         (
             "no record: never synced",
-            None,
-            "items",
-            &in_history as &dyn Fn(&CommitSha) -> bool,
-            true,
+            step(None, "items", Some(&head), true),
             OpeningStep::Named,
         ),
         (
-            "the record names the config's",
-            Some(at("items", None)),
-            "items",
-            &in_history,
-            true,
+            "the record names the config's, its commit in the history",
+            step(Some(at("items", items.clone())), "items", Some(&head), true),
+            OpeningStep::Named,
+        ),
+        (
+            "the record names the config's, its commit rewritten away",
+            step(
+                Some(at("items", Some(rewritten.clone()))),
+                "items",
+                Some(&head),
+                true,
+            ),
+            OpeningStep::Restamp(head.clone()),
+        ),
+        (
+            "the record names the config's and no commit",
+            step(Some(at("items", None)), "items", Some(&head), true),
+            OpeningStep::Restamp(head.clone()),
+        ),
+        (
+            "no history to stamp from",
+            step(Some(at("items", None)), "items", None, true),
             OpeningStep::Named,
         ),
         (
             "a config naming stores this atm hasn't",
-            Some(at("files", None)),
-            "laterdb",
-            &in_history,
-            false,
+            step(
+                Some(at("files", files.clone())),
+                "laterdb",
+                Some(&head),
+                false,
+            ),
             OpeningStep::Recorded(on("files")),
         ),
         (
             "an older branch, or a followed switch not pulled",
-            Some(at("files", Some(sha('b')))),
-            "items",
-            &never_in_history,
-            true,
+            step(
+                Some(at("files", Some(rewritten.clone()))),
+                "items",
+                Some(&head),
+                true,
+            ),
             OpeningStep::Recorded(on("files")),
         ),
         (
             "a newer config, the record's commit in its history",
-            Some(at("files", Some(sha('b')))),
-            "items",
-            &in_history,
-            true,
+            step(Some(at("files", files.clone())), "items", Some(&head), true),
             OpeningStep::Follow(on("files")),
         ),
         (
-            "a record of no commit",
-            Some(at("files", None)),
-            "items",
-            &never_in_history,
-            true,
-            OpeningStep::Follow(on("files")),
+            "a record of no commit never follows",
+            step(Some(at("files", None)), "items", Some(&head), true),
+            OpeningStep::Recorded(on("files")),
         ),
     ] {
-        assert_eq!(
-            opening_step(recorded.as_ref(), &on(named), newer, available),
-            expected,
-            "{case}"
-        );
+        assert_eq!(got, expected, "{case}");
     }
 }
 

@@ -253,6 +253,24 @@ impl VersionControl for FakeGit {
                 .collect(),
         )
     }
+    fn changes_in(&self, paths: &[ProjectPath]) -> Option<Vec<ProjectPath>> {
+        if self.repo().not_a_repository {
+            return None;
+        }
+        let diff = self.diff_working(&Rev::head(), &[]).ok()?;
+        let under = |name: &str| {
+            paths
+                .iter()
+                .any(|path| name == path.as_str() || name.starts_with(&format!("{path}/")))
+        };
+        Some(
+            diff.files
+                .into_iter()
+                .filter(|f| under(&f.path))
+                .filter_map(|f| ProjectPath::parse(&f.path).ok())
+                .collect(),
+        )
+    }
     fn listed_files(&self) -> Option<Listing> {
         let repo = self.repo();
         if repo.not_a_repository {

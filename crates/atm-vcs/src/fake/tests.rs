@@ -288,6 +288,18 @@ fn the_working_copy_is_diffed_against_a_commit_new_files_in_ignored_ones_not() {
 }
 
 #[test]
+fn changes_in_paths_through_a_handle_list_only_what_changed_under_them() {
+    let mut repo = history();
+    repo.working = FakeRepository::with_files(&[("a.md", "changed\n"), ("c.md", "c\n")]).working;
+    let vcs = repo.handle();
+    assert_eq!(vcs.changes_in(&[path("a.md")]).unwrap(), [path("a.md")]);
+    assert_eq!(
+        vcs.changes_in(&[path("b.md")]).unwrap(),
+        Vec::<ProjectPath>::new()
+    );
+}
+
+#[test]
 fn paths_put_back_as_head_through_a_handle_have_what_head_has_and_nothing_new() {
     let mut repo = history();
     repo.working = FakeRepository::with_files(&[("a.md", "changed\n"), ("c.md", "c\n")]).working;

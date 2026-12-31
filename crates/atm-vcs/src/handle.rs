@@ -36,6 +36,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
     fn tracked(&self, relative: &ProjectPath) -> Option<bool>;
     fn working_state(&self) -> Option<String>;
     fn uncommitted_files(&self) -> Option<Vec<ProjectPath>>;
+    fn changes_in(&self, paths: &[ProjectPath]) -> Option<Vec<ProjectPath>>;
     fn listed_files(&self) -> Option<Listing>;
     fn paths<'a>(&self, files: &[String], cwd: Option<&'a Path>) -> Result<Vec<ProjectPath>>;
     fn changes_under<'a>(
@@ -208,6 +209,9 @@ impl VersionControl for GitVcs {
     }
     fn uncommitted_files(&self) -> Option<Vec<ProjectPath>> {
         GitVcs::uncommitted_files(self)
+    }
+    fn changes_in(&self, paths: &[ProjectPath]) -> Option<Vec<ProjectPath>> {
+        GitVcs::changes_in(self, paths)
     }
     fn listed_files(&self) -> Option<Listing> {
         GitVcs::listed_files(self)
