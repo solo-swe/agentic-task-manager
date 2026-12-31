@@ -181,7 +181,16 @@ Linguist where there is one:
 
 ## 3. How a member is written
 
-As Markdown with its settings on top:
+**A member is a record in the project's store, beside its tasks** (§4). There is no folder of member files, in
+`.agentic-task-manager/` or elsewhere in the repository. The file below is the form it is written and read in:
+`atm team edit ava --file ava.md` reads it into the record, and `atm team show ava` prints the record in the same form.
+
+| Where a member could be kept | For | Against |
+|---|---|---|
+| **The project's store** (recommended) | one team in every branch and worktree, reaching everyone with `atm sync`, as tasks do | not seen in a pull request |
+| Files in the repository, such as `.agentic-task-manager/members/` | opened in any editor, reviewed in a pull request | each branch has its own version of the team, and a change needs a commit and a merge to reach the others |
+
+It is Markdown with its settings on top:
 
 ```markdown
 +++
@@ -216,9 +225,6 @@ You review whether a change belongs where it is.
 **TOML for workflows too.** One notation for both means one parser and one thing to learn. The workflow's design
 ([factory-workflow-design.md](factory-workflow-design.md)) still compares formats, and a different choice there would
 be taken here as well. The parser is the `toml` crate, whose errors name the line. atm-review uses it already.
-
-**The file isn't kept.** `atm team edit ava --file ava.md` reads it into the record, and `atm team show ava` prints the
-record in the same form. A file in the repository beside the record would be a second copy to keep in step.
 
 **A file written back can't undo a newer change.** `show` prints the `revision`, and `edit` refuses a file made from an
 older one, saying what changed since. A new member's file has none. Only an avatar changed since isn't noticed, as it is
