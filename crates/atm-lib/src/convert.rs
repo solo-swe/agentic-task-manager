@@ -12,6 +12,7 @@ use atm_common::{
     Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Release, Result, Sprint, Task,
 };
 use atm_db::{ArchiveSupport, Query, Store, StoreRegistry, TaskPlace, TaskStore};
+use atm_review::code_review::ReviewModel;
 use atm_review::open::{DEFAULT_REVIEW_STORE, review_store_key, review_store_keys};
 use atm_review::store::UnreadableReview;
 use atm_review::{ReviewFilter, ReviewStore, RewriteRecording};
@@ -244,8 +245,22 @@ fn in_batches<T>(
     Ok(())
 }
 
-/// Keep `source`'s reviews in `target`, each whole, one `target` holds updated as late or later staying, in batches
-/// each `told` as it goes, and record its rewrites. The reviews carried and the rewrites recorded.
+fn united(held: Option<&ReviewModel>, carried: ReviewModel) -> Option<ReviewModel> {
+    let Some(held) = held else {
+        return Some(carried);
+    };
+    let (mut later, earlier) = if carried.data().updated > held.data().updated {
+        (carried, held.clone())
+    } else {
+        (held.clone(), carried)
+    };
+    later.unite(&earlier);
+    (later != *held).then_some(later)
+}
+
+/// Keep `source`'s reviews in `target`, in batches each `told` as it goes, and record its rewrites: a review `target`
+/// holds too keeps the later copy's header, and the comments, chains and rounds of both ([`ReviewModel::unite`]). The
+/// reviews carried and the rewrites recorded.
 ///
 /// # Errors
 /// Either store can't be read, or `target` written.
@@ -257,15 +272,12 @@ pub fn carry_reviews(
     let held: HashMap<_, _> = target
         .list(&ReviewFilter::default())?
         .into_iter()
-        .map(|review| (review.identity().id.clone(), review.data().updated))
+        .map(|review| (review.identity().id.clone(), review))
         .collect();
     let carried: Vec<_> = source
         .list(&ReviewFilter::default())?
         .into_iter()
-        .filter(|review| {
-            held.get(&review.identity().id)
-                .is_none_or(|updated| *updated < review.data().updated)
-        })
+        .filter_map(|review| united(held.get(&review.identity().id), review))
         .collect();
     let mut reviews = 0;
     in_batches(ConvertedPart::Reviews, &carried, told, &mut |batch| {

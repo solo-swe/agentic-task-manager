@@ -272,40 +272,6 @@ impl GitVcs {
         )
     }
 
-    /// The files under `paths` (files or folders, atm's task folder too) changed in the working copy and not
-    /// committed, staged or not, untracked ones too: each path `git status` lists there. None when git can't say.
-    #[must_use]
-    pub fn changes_in(&self, paths: &[ProjectPath]) -> Option<Vec<ProjectPath>> {
-        if paths.is_empty() {
-            return Some(Vec::new());
-        }
-        let mut args = vec![
-            LITERAL,
-            "status",
-            "--porcelain",
-            "-z",
-            "--untracked-files=all",
-            "--",
-        ];
-        args.extend(paths.iter().map(ProjectPath::as_str));
-        let status = self.run(&args).filter(GitAnswer::success)?;
-        let listed = String::from_utf8_lossy(&status.stdout).into_owned();
-        let mut records = listed.split('\0');
-        let mut changed = Vec::new();
-        while let Some(entry) = records.next() {
-            let (Some(status), Some(path)) = (entry.get(..2), entry.get(3..)) else {
-                continue;
-            };
-            if status.contains(['R', 'C']) {
-                records.next();
-            }
-            if let Ok(path) = ProjectPath::parse(path) {
-                changed.push(path);
-            }
-        }
-        Some(changed)
-    }
-
     fn status_lines(&self) -> Option<Vec<StatusLine>> {
         let status = self
             .run(&["status", "--porcelain", "-z", "--untracked-files=all"])

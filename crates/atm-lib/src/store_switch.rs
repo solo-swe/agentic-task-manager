@@ -3,6 +3,7 @@ use std::sync::Arc;
 use atm_common::project_config::{
     DataLocation, ProjectStores, REVIEWS_KEY, ReviewStoreKey, TaskStoreKey,
 };
+use atm_common::sync_status::SyncUrgency;
 use atm_common::{CommitSha, ConfigValues, ObjectId, ProjectConfig, ProjectPath, Result, TASK_DIR};
 use atm_db::LocalRecord;
 use atm_review::ReviewStore as _;
@@ -118,9 +119,7 @@ pub fn follow_checked_out(
             Ok(config)
         }
         OpeningStep::Follow(from) => {
-            if carry_data(&config, runtime, &from, &named).is_err() {
-                return Ok(from.applied_to(&config));
-            }
+            carry_data(&config, runtime, &from, &named)?;
             held.record.set_data(DataLocation {
                 stores: named,
                 since: checked_out,
@@ -198,9 +197,7 @@ fn carry_data(
     let source_reviews = if from.reviews == to.reviews {
         None
     } else {
-        let reviews = open(&source)?;
-        refuse_unreadable(&reviews.unreadable()?)?;
-        Some(reviews)
+        Some(open(&source)?)
     };
     if from.store != to.store {
         let source_store = stores.open_store(from.store.as_str(), &source, None)?;
@@ -215,6 +212,7 @@ fn carry_data(
     if let Some(source_reviews) = source_reviews {
         left.extend(source_reviews.data_files());
         let mut target_reviews = open(&target)?;
+        let _offline_carries_what_it_holds = target_reviews.sync(SyncUrgency::Now);
         carry_reviews(&source_reviews, &mut target_reviews, &mut |_| {})?;
     }
     Ok(left)
@@ -282,7 +280,12 @@ pub fn follow_upstream(project: &Project) -> Result<Option<ProjectStores>> {
         return Ok(None);
     }
     if here.reviews != upstream.reviews {
-        refuse_uncommitted_reviews(project, &upstream)?;
+        let unreadable = project
+            .review_store()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unreadable()?;
+        refuse_unreadable(&unreadable)?;
     }
     let left = carry_data(project.config(), runtime, &here, &upstream)?;
     let paths: Vec<ProjectPath> = left
@@ -296,45 +299,6 @@ pub fn follow_upstream(project: &Project) -> Result<Option<ProjectStores>> {
     });
     local.write(held)?;
     Ok(Some(upstream))
-}
-
-fn refuse_uncommitted_reviews(project: &Project, upstream: &ProjectStores) -> Result<()> {
-    let folders = project
-        .review_store()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .data_files();
-    let Some(vcs) = project.vcs() else {
-        return Ok(());
-    };
-    let entry_in_head = |path: &ProjectPath| {
-        folders.iter().any(|folder| {
-            let Some(rest) = path.as_str().strip_prefix(&format!("{folder}/")) else {
-                return path.as_str() == folder;
-            };
-            let entry = rest.split('/').next().unwrap_or(rest);
-            vcs.file_in(&Rev::head(), &format!("{folder}/{entry}"))
-                .is_some()
-        })
-    };
-    let roots: Vec<ProjectPath> = folders
-        .iter()
-        .filter_map(|folder| ProjectPath::parse(folder).ok())
-        .collect();
-    let changed = vcs
-        .changes_in(&roots)
-        .unwrap_or_default()
-        .into_iter()
-        .find(|path| entry_in_head(path));
-    match changed {
-        None => Ok(()),
-        Some(path) => Err(atm_common::Error::Refused(format!(
-            "the project's reviews moved to {} upstream, but this clone has changes to a review not committed ({path}): \
-             following would carry the review whole, and a later change to it in another clone would win over them; \
-             commit them, then run atm sync",
-            upstream.reviews
-        ))),
-    }
 }
 
 #[cfg(test)]

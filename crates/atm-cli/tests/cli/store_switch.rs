@@ -311,7 +311,7 @@ mod a_switch_told_from_a_mere_difference {
     }
 
     #[test]
-    fn a_review_changed_and_not_committed_should_stop_following_a_review_store_switch_and_stay() {
+    fn a_review_both_clones_commented_on_should_keep_both_comments_in_both_after_following() {
         let clones =
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
@@ -321,15 +321,36 @@ mod a_switch_told_from_a_mere_difference {
         b.atm(&["review", "comment", "CR-1", "--body", "B's comment"]);
         a.atm(&["review", "comment", "CR-1", "--body", "A's comment"]);
         a.atm(&["sync"]);
-        let status = b.git(&["status", "--porcelain", "--untracked-files=all"]);
-        let synced = b.run_atm(Actor::Agent, &["sync"]);
-        assert!(
-            synced.said().contains("commit them"),
-            "{status}\n{}",
-            synced.said()
+        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        a.atm(&["sync"]);
+        for clone in [a, b] {
+            let comments = clone.atm(&["review", "comments", "CR-1"]);
+            assert!(comments.contains("B's comment"), "{comments}");
+            assert!(comments.contains("A's comment"), "{comments}");
+        }
+        b.pull();
+    }
+
+    #[test]
+    fn a_review_this_atm_cant_read_should_not_stop_the_commands_after_a_pulled_switch() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        b.atm(&["db", "convert", "--to", "sidedb"]);
+        b.atm(&["db", "convert", "--to", "json-git"]);
+        b.push();
+        a.pull();
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        b.write(
+            ".agentic-task-manager/reviews/CR-9-dead/review.md",
+            "not a review\n",
         );
-        let comments = b.atm(&["review", "comments", "CR-1"]);
-        assert!(comments.contains("B's comment"), "{comments}");
+        b.pull();
+        assert!(b.atm(&["task", "list"]).contains("Beta"));
+        let doctor = b.run_atm(Actor::Agent, &["doctor"]);
+        assert!(!doctor.said().contains("create-tasks"), "{}", doctor.said());
     }
 
     #[test]

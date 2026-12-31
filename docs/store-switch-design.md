@@ -118,11 +118,12 @@ from a mere difference by history:
 - A rewrite (an amend, a rebase, a squash merge) can leave `since` out of the history: whenever the config names the
   record's stores and `since` is missing or no longer in `HEAD`'s history, `HEAD` is recorded as `since` (it names
   those stores too), so the clone keeps following. A record with no commit never follows by itself.
-- Opening never refuses for following: when carrying fails (an unreadable review), the project opens on the record's
-  stores, so every command, `atm doctor` and `atm db migrate` too, still works; `atm sync` says why it can't follow.
-- A review is carried whole, so two clones' changes to one review meet as two versions and the later wins. Until the
-  carrying merges a review's comments as a union, `atm sync` refuses to follow a switch of the review store while a
-  review the clone's `HEAD` has carries changes not committed, removing nothing.
+- Opening removes nothing, so it carries what it can read and leaves an unreadable review on disk for `atm doctor`
+  to report; only `atm sync`, which puts files back, refuses while a review can't be read.
+- A review both clones changed is merged, not replaced (ATM-1467): the target review store syncs first, then each
+  review it holds too keeps the later copy's header and the comments, chains and rounds of both
+  (`ReviewModel::unite`: a comment is the same when its author, time and words are; an ID the other copy holds is
+  renumbered).
 - Each decision is made again under the record's lock before anything is carried.
 - While the project is open on other stores than its checked-out config names, another store's leftover files
   (`Problems::left_over`) are no problem; the store's other problems still are.
