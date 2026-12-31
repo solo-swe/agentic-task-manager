@@ -124,6 +124,46 @@ describe('AppTitleBar (T-513)', () => {
     dashboard.address = '/';
   });
 
+  describe('row 1 on each platform under the zoom shell (ATM-1454)', () => {
+    beforeEach(() => {
+      dashboard.sidebarOpen = true;
+      dashboard.layout = 'tab';
+      customization.value = withFeature(defaultCustomization(), 'zoom_shell', true);
+    });
+    afterEach(() => {
+      customization.value = defaultCustomization();
+    });
+
+    it('on macOS: room for the traffic lights, then the tabs; no menus or buttons of its own; its free space drags', async () => {
+      app(MACOS);
+      const { container } = render(AppTitleBar, { title: 'Standard Project' });
+      await waitFor(() => expect(container.querySelector('.app-titlebar.system-buttons')).not.toBeNull());
+      expect(container.querySelector('#app-titlebar #tab-strip')).not.toBeNull();
+      expect(container.querySelector('#app-menus')).toBeNull();
+      expect(container.querySelector('#window-buttons')).toBeNull();
+      expect(await pressBar(container, '#tab-strip')).toEqual(['start_dragging']);
+    });
+
+    it('on Linux and Windows with atm’s own bar: the menus, the tabs, the window’s buttons, in that order', async () => {
+      app(LINUX);
+      const { container } = render(AppTitleBar, { title: 'Standard Project' });
+      await waitFor(() => expect(container.querySelector('#window-buttons')).not.toBeNull());
+      const row = container.querySelector('#app-titlebar')!;
+      const parts = ['#app-menus', '#tab-strip', '#window-buttons'];
+      expect([...row.querySelectorAll(parts.join())].map((el) => `#${el.id}`)).toEqual(parts);
+    });
+
+    it('under Windows’ own title bar: the tabs with the menus, no buttons and no dragging of its own', async () => {
+      app(WINDOWS);
+      const { container } = render(AppTitleBar, { title: 'Standard Project' });
+      await waitFor(() => expect(container.querySelector('#app-menus')).not.toBeNull());
+      expect(container.querySelector('#app-titlebar #tab-strip')).not.toBeNull();
+      expect(container.querySelector('#window-buttons')).toBeNull();
+      expect(container.querySelector('.app-titlebar.system-buttons')).toBeNull();
+      expect(await pressBar(container, '#tab-strip')).toEqual([]);
+    });
+  });
+
   it('the workspace’s count of what Settings counts, beside the title and in the window’s title (ATM-1094)', async () => {
     const titles: unknown[] = [];
     mockIPC((command, args) => {
