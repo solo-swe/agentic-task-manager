@@ -101,7 +101,7 @@ What a step can be. A workflow names its steps as it likes, and each is of one o
 
 | Kind | Examples | What shows it passed |
 |---|---|---|
-| **Design** | the approach, an API, a screen | a commit with the design, and its review passed |
+| **Design** | the approach, an API, a screen | a commit with the design |
 | **Build** | write the code and its unit tests, write a document | a commit |
 | **Review** | design review, code review, UI review, security audit, API review | a verdict and comments, in a code review |
 | **Test** | unit, integration, e2e, UI automation | the command, its result and the commit it ran on |
@@ -435,7 +435,8 @@ passes it on, so what a member is told doesn't depend on what the session rememb
   - **tests** always run again, and the task ends only when they passed on its last commit;
   - **reviews and manual tests** stand, unless the fix touches what they looked at or the workflow says otherwise. atm
     judges that from the files changed. A reviewer asked again gets only what changed;
-  - **user approval** comes last, once, on the last commit. Only a refusal sends work back.
+  - **user approval** of the work comes last, once, on the last commit. Only a refusal sends work back. The approval of
+    a design, where the workflow asks for one, is a step of its own before the build.
 - The loop stops for the user at the workflow's limit of rounds, time or tokens. Tokens are those the harness
   reports, else an estimate (§6.9).
 
@@ -465,8 +466,8 @@ Steps add no task statuses, so the board, the sprint and dependencies work as to
 
 | The task's steps | The task is |
 |---|---|
-| a design, its review, a build, a test or the merge is ready or going on | in progress |
-| only reviews or the user's approval are left | in review |
+| a design, a build, a test or the merge is ready or going on | in progress |
+| only a review or a user approval is ready or going on, of the design or of the work | in review, on the reviewers or the user |
 | waiting for an answer, or stopped at a limit | blocked, on the user |
 | all passed | done |
 
@@ -530,7 +531,8 @@ gantt
 
 **How many at once,** in the first version, are limits the user sets for the project on this machine: tasks open
 together, builds together, and heavy tests together. A sensible start is two tasks, one build and one heavy test: one
-task is built while another is verified. A limit of one task gives one at a time.
+task is built while another is verified. A limit of one task gives one at a time. A design doesn't count as a build, as
+it needs little of the machine.
 
 A task that waits only for a person doesn't count as open, as it uses no machine and no tokens. Otherwise two approvals
 would stop the work overnight. Such tasks have a limit of their own, five to start with, so the user doesn't come back
