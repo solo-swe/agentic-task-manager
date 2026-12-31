@@ -8,7 +8,7 @@ ATM-1468, 2026-12-31. Draft. The detailed designs follow it, each with a task of
 - [the metrics and the token budget](factory-metrics-design.md) (ATM-1472)
 - [the executor](factory-executor-design.md) (ATM-1473)
 
-Two more are proposed: the sprint's workflow (§6.8) and how much to run at once (§10.2).
+One more is proposed: how much to run at once (§10.2).
 
 ## 1. In short
 
@@ -38,7 +38,7 @@ it out again each time a step ends. §4.3 shows the loop, with an example.
 7. **Members are defined once, in atm** (§3.2), with a model level that each harness maps to its models. Their
    subagents are made for a build-verify loop and stay until it is done. When the team lacks a capability, the user is
    told what to change (§3.3).
-8. **The sprint has a workflow too** (§6.8): refinement, the work, a demo and a retro.
+8. **The sprint has meetings around the work** (§6.8): refinement, a demo and a retro.
 9. **Tokens have a budget** (§6.9), which the suggestions and the loop keep to.
 10. **The rules are a new crate,** `atm-factory`, in atm's layers (§4.4).
 
@@ -154,16 +154,17 @@ A verification is one of four kinds, by what shows that it passed:
 the finished work. They come after its last loop and before the merge. Each names the loop that opens again when it
 fails, usually the code's, and whoever finds the failure can name another (§6.2).
 
-**Merge** is neither a build step nor a verification: it brings the task's branch into the shared one (§6.6), and its
-merge commit shows it is done.
+**The merge is one more loop,** the last, for a task with a branch of its own (§6.6). Its build brings the shared branch
+into the task's, and its verifications are the tests that run again on the result. When they pass, the shared branch
+moves forward to it.
 
 Each colored box in the diagram is one loop.
 
 **All of these are examples.** A project defines its own build steps, verifications, roles, capabilities, levels and
 parameters, new ones that nobody thought of here included. What atm fixes is the model they have to fit:
 
-- a workflow is a graph of build steps, each with verifications of its own, then verifications of the whole task, and
-  a merge;
+- a workflow is a graph of loops, each a build step with verifications of its own, then verifications of the whole task,
+  then the merge's loop;
 - a verification that fails opens a loop again: its own, or for one of the whole task the loop it names;
 - a verification passes by one of the four kinds of evidence above;
 - a member has capabilities and, when it is an agent, a level, context and tools;
@@ -184,8 +185,10 @@ a **factory workflow**.
 | `FactoryWorkflow`, `WorkflowStep` | the workflow, and one step as it defines it |
 | `BuildLoop` | a build step with its verifications, repeated until they all pass |
 | `WorkflowParameter` | a choice a workflow leaves to each task, such as whether it needs a design (§3.1) |
-| `TaskStep`, `StepKind` | one step of one task, with its state, and its kind |
-| `StepAttempt` | one member doing one step once: who, the model, the result, time, tokens. A retry is a new attempt |
+| `TaskStep`, `StepKind` | one step of one task and where it stands, worked out and never stored (§6.5), and its kind |
+| `StepAttempt` | one member doing one step once: who, the model, the commit, the result, time, tokens. It is added when it ends and never changed. A retry is a new attempt |
+| `AttemptLease` | an attempt under way on this machine, held by the session that started it (§6.5) |
+| `ReviewScope` | the paths a review or a manual test is about (§6.2) |
 | `MemberSuggestion` | the broker's answer: a ranking of members, and why |
 | `ReviewRule`, `ApprovalRule` | what must hold before a review is approved (§5.3), and the one of them that says how many approvals, or which ones, it needs |
 | `TokenUsage`, `ModelPrice`, `TokenBudget` | the tokens of an attempt, what a model's tokens cost, and what may be spent and is left (§6.9) |
@@ -201,6 +204,10 @@ Each task gets a **profile**, proposed by an agent and settled with the user whe
 | **Size** | S, M, L | planning. Anything larger is broken into tasks before it starts |
 | **Capabilities** | a list the project can extend: Rust, Svelte, web, UX, CI, unit testing, e2e testing, Docker and VM, manual testing, security, architecture, … | which members can do it, and which reviews it needs |
 
+**These are the defaults atm brings.** The first three are vocabularies of the project, each with its values in order, as
+its priorities are. A project can change the values or add a vocabulary of its own, and a workflow's conditions name
+them.
+
 **A profile also has the workflow's parameters:** the choices a workflow leaves to each task, such as *needs a
 prototype*, *needs a design* or *needs new e2e tests*. The workflow names them, and proposes a value from the rest of the
 profile.
@@ -210,11 +217,11 @@ the user decides only the values in the profile, and atm works out again which s
 
 **The profile decides which loops and checks a task gets, so not everyone may change it:**
 
-- **An agent may raise a settled profile, and only a person may lower it.** A lower complexity or impact is lowering it,
-  and so is any change that takes a step away, whatever else it adds. For a parameter the effect counts and not the
-  direction: turning *needs a design* off lowers the profile, and so does turning *documentation only* on. atm works
-  out the steps before and after the change, and compares them. A profile lowered on another clone counts here once a
-  person accepts it (§8).
+- **An agent may raise a settled profile, and only a person may lower it.** A change lowers a task when what the task then
+  asks for is less: a step fewer, a lower level for a step, or a weaker approval rule. It counts as lowering whatever
+  else it adds, and whichever value was changed: turning *needs a design* off does it, and so does turning
+  *documentation only* on. atm works out the steps before and after the change, and compares them. A profile lowered on
+  another clone counts here once a person accepts it (§8).
 - **A task whose profile nobody settled** gets every verification of the loops it goes through and of the whole task,
   user approval included, until a person settles it. It gets no optional loop for this alone: no prototype, no design
   and no new tests. Tasks added in the middle of a sprint start this way.
@@ -309,7 +316,8 @@ workflow could say:
 | | | run of the new tests | the session, as it is a command |
 | The whole task | the task needs manual testing | manual test; a failure opens the code loop | has manual testing |
 | | every task at first, later only Highly complex or impact Architecture (below) | user approval; a refusal opens the code loop, or the one the person names | the person the workflow names |
-| | the task has a branch of its own (§6.6) | merge | the session |
+| Merge | the task has a branch of its own (§6.6) | build: bring the shared branch in | the session, or on a conflict the code's builder |
+| | | the tests that run again on the result | the session |
 
 So a task without UX gets no UX Specialist, and a small isolated fix gets a coder, tests and one reviewer.
 
@@ -379,7 +387,7 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 | WF-3 | **what comes after what:** each step names the steps it depends on, one or several. The steps and their dependencies are a graph without circles (a DAG) |
 | WF-4 | **what may run side by side** needs nothing of its own: it follows from the graph. Steps with no path between them may run at once, and a step that depends on several is where they come together |
 | WF-5 | **loops:** each build step has its own verifications, and the work goes back to it until they all pass. A verification can also send it further back, such as from the code to the design, or from a test run to the code. A verification of the whole task names the loop it opens. Going back isn't a dependency, which would make a circle: it opens an earlier step again, and the graph stays as it is |
-| WF-6 | for each loop: what runs again after a fix, or on the merged result when the shared branch moved, what still stands, and the limits of rounds, time and tokens at which it stops for the user |
+| WF-6 | for each loop, the merge's included: which paths each review and manual test is about, which decides what still stands after a fix (§6.2), and the limits of rounds, time and tokens at which it stops for the user |
 
 **Conditions**
 
@@ -403,7 +411,7 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 | | |
 |---|---|
 | WF-14 | A project can have several workflows, and says which tasks each is for, with one as the default. Without one of its own, the default is atm's (§3.5). It is always clear which one a task gets |
-| WF-15 | A task keeps the workflow it was settled with in refinement. A new type, label or component doesn't change it, and only a person may give it another. Until it is settled, it gets the verifications of the default workflow and of each one it matches |
+| WF-15 | A task keeps the workflow it was settled with in refinement, at the revision it had then (§8). A new type, label or component doesn't change it, and only a person may give it another workflow or revision. Until it is settled, it gets the verifications of the default workflow and of each one it matches |
 | WF-16 | It is text a person can read and an agent can write, and atm can draw it as a graph |
 | WF-17 | It holds no scripts. atm can check all of it before a task starts: every step exists, nothing goes in circles, every build is verified (atm's own default may leave it out, §3.5), every verification has a loop to open when it fails, and the team can meet every approval rule |
 | WF-18 | atm can show, before a task starts, which steps it would get and why |
@@ -443,8 +451,8 @@ A project that defines nothing gets the workflow that comes with atm. It asks fo
 | **A commit after the approval** | needs a new review, as today, whatever it touches |
 | **The next task** | by sprint, then priority, then number, as today. The rest of §4.3's order is for a workflow of the project's own |
 | **What the user has to fill in** | nothing: no profile, no parameters, no prices, no limits. A task without a settled profile gets nothing extra, as this workflow has no other step to add. So no task starts to wait for an approval when atm is updated |
-| **Branches and merging** | as the project works today, with no merge step |
-| **What is stored** | nothing more: the steps follow from the task's status and its review. So it works in every store |
+| **Branches and merging** | as the project works today. One with a branch for each task keeps its merge at the approval |
+| **What is stored** | nothing more: its attempts are the status changes and the reviews atm already keeps (§6.5). So it works in every store |
 | **Accepting it (§8)** | not needed, as it comes with atm |
 
 **One thing changes for everyone:** a review with several reviewers named needs all of them to approve (§5.3), where
@@ -453,8 +461,9 @@ one was enough before.
 **A project grows from there,** one part at a time: a team, whose members the user adds to reviews (§5.3), then a workflow
 of its own, for some tasks first or for all.
 
-**So there is one way to work and not two.** `/atm-do-task` and `/atm-loop-tasks` go through the factory in every project,
-and the next step, the hook and the board mean the same everywhere.
+**So there is one way to work and not two,** in the code too. The default is a definition that atm brings, read as any
+other workflow is. `/atm-do-task` and `/atm-loop-tasks` go through the factory in every project, and the next step,
+the hook and the board mean the same everywhere.
 
 ## 4. atm plans, the session does
 
@@ -562,7 +571,7 @@ A budget with no reset, such as a sprint's, waits for the user.
 - no other task waits for a review that holds everything up, as the review mode `blocker` does;
 - the workflow asks for the step at this task's profile, its parameters included (§3.1);
 - it isn't running, and has no pass that still stands. After a fix, a test's pass no longer does, and a review's does
-  unless the fix touches what it looked at (§6.2);
+  unless the fix changes something in its scope (§6.2);
 - every step it depends on, in its own task, has passed;
 - every task its task depends on is done, or an early start is the better plan (§6.7);
 - its worktree is free: a build step doesn't start while a verification runs there, nor the other way round.
@@ -644,12 +653,12 @@ use of atm-common, and atm-cli's of atm-api, whose server it starts.
 
 | Crate | What the factory adds | Why there |
 |---|---|---|
-| **atm-common** | the records: `TaskProfile`, `Team`, `TeamMember`, `FactoryWorkflow`, `TaskStep`, `StepAttempt`, `HarnessDefinition`, `TokenUsage` and the rest of §3's names | every record's type is there, and the dashboard's TypeScript is made from them |
+| **atm-common** | the records: `TaskProfile`, `Team`, `TeamMember`, `FactoryWorkflow`, `StepAttempt`, `HarnessDefinition`, `TokenUsage`, and the types worked out from them, such as `TaskStep` | every record's type is there, and the dashboard's TypeScript is made from them |
 | **atm-factory** (new) | reading and checking a workflow; which steps a task gets; the loop (§4.3); the broker's ranking; capability gaps; the token budget and its estimates | rules only, tested without a store, git or a clock |
-| **atm-db** | a `Dao` for each new record in the project's store; stores for what stays on the machine: limits, the steps running, allowances, accepted definitions, harness definitions | data access is its job. A store that can't keep the records says so, and only the default workflow (§3.5) is offered there |
+| **atm-db** | a `Dao` for each new record in the project's store: teams, workflows, attempts; stores for what stays on the machine: limits, the leases of attempts under way, allowances, accepted definitions, harness definitions | data access is its job. A store that can't keep the records says so, and only the default workflow (§3.5) is offered there |
 | **atm-review** | several verdicts on a review, and the rules it has to satisfy, the approval rule among them | useful without a factory, and a review's rules are already there |
 | **atm-vcs** | nothing new at first. A task's changed files, its branch and its merge are there (ATM-1132) | |
-| **atm-lib** | a `factory` module: reads the records, asks git and the reviews for the facts, calls atm-factory, writes the result. Its `agents` module installs the tool sets and the hook | it is the one place where stores, git and rules meet |
+| **atm-lib** | a `factory` module: reads the records, asks git and the reviews for the facts, calls atm-factory, adds the attempt, and moves the task's status through the task table. Its `agents` module installs the tool sets and the hook | it is the one place where stores, git and rules meet |
 | **atm-cli, atm-api, the app** | `atm factory …` commands; routes for the board, for accepting a definition and for limits | they map calls to atm-lib and hold no rule |
 | **Dashboard** | a task's steps, the team, the workflow as a graph, the budget, the sprint's page | |
 | **`skills/`, `docs/agent/`** | the executor's skill, and its reference | any harness reads them |
@@ -666,23 +675,54 @@ use of atm-common, and atm-cli's of atm-api, whose server it starts.
 the layers' own rule is kept. atm-review is the precedent, a domain with a crate of its own. It differs in one way:
 atm-review has its own store, while the factory's records are kept with the tasks and sprints they belong to.
 
+**What happens to the rules atm has.** Some of them decide today what the factory decides. Each question keeps one answer:
+
+| The question | Today, in atm-lib | With the factory |
+|---|---|---|
+| What is a task's status, and what may change it? | the task table (`state`), and with a review's events `lifecycle` | the table stays the only thing that changes a status. atm-factory says which status a task should now have, and atm-lib takes it there through the table, as `lifecycle` does for a review's events |
+| Which task is next? | `loop_rules` | the loop of §4.3. Today's order becomes the default workflow's |
+| Who does a task wait on? | `waiting` | stays, as it reads the status and the review |
+| When is a branch made and merged? | `task_branches` | stays: starting a task makes the branch, and the merge's loop uses the same merge |
+
+**So it goes one way:** results decide the steps, the steps decide the status, and everything else reads the status.
+Today's commands stay, and each says what became of a step:
+
+- `atm task state ATM-5 in_progress` starts the build;
+- `atm review create` and `atm review round` say that it is built;
+- a review's decision is the result of its review steps;
+- `atm task state ATM-5 done` is refused while a step is open.
+
+In the default workflow these are also where the results are kept, so the factory reads them there. Where the table has no
+move that a step needs, it gets one, in the table. The executor's design has the whole mapping, tested against the table.
+
 **What one call does,** when the session records a result with a factory command:
 
 1. atm-cli reads the arguments and calls atm-lib;
-2. atm-lib reads the sprint's tasks, steps, team and workflow through atm-db, the changed files from atm-vcs, and the
-   verdicts from atm-review;
-3. atm-factory takes these and the time, and returns the updated steps and what to start next, with members and briefs;
-4. atm-lib writes the changed steps through atm-db, each with the value it was read at;
+2. atm-lib reads the sprint's open tasks with their attempts, the team and the workflow through atm-db, the changed files
+   from atm-vcs, and the verdicts from atm-review;
+3. atm-factory takes these, the new result and the time. It returns the status each task should have, and what to start
+   next, with members and briefs;
+4. atm-lib adds the attempt through atm-db, ends its lease, and changes the statuses through the task table;
 5. atm-cli prints the answer, for the session to act on.
+
+**What a call may read,** as it runs after every step, and the hook at the end of every turn:
+
+- **the open tasks of the active sprint,** and a task asked for by name, never the whole project;
+- **a task's changed files** once for each pair of commits, as that answer never changes;
+- **for the token estimate** (§6.9), a summary by kind of step, size and model, not every attempt ever made;
+- **for the hook,** the tasks the session holds first, and the sprint only when it loops through one and those have
+  nothing ready.
+
+The benchmark (`cargo make bench`) gets a case for it: a step's result in a sprint of 50 tasks, in a project of 10,000.
 
 **Two calls at the same time** are usual, as steps that run side by side can end together:
 
-- **Neither undoes the other.** The store refuses a write when a value it was based on has changed, and atm-lib reads
-  again and retries. [ADR-021](adr/ADR-021-rules-emit-change-sets.md) proposes this for tasks, and the factory's records
-  follow it. atm-factory returns the changed steps, and atm-lib makes the write.
-- **They don't both take the last free place.** Two builds of different tasks change different steps, so the check
-  above wouldn't notice. The steps running on this machine are one record, which every start writes. The second call is
-  refused, reads again, and finds the place taken.
+- **Neither undoes the other.** Two results are two attempts added, never two changes to one record. The same holds
+  between clones. Only the task's status can be written twice, and there the store refuses a write when the value it
+  was based on has changed, and atm-lib reads again and retries, as [ADR-021](adr/ADR-021-rules-emit-change-sets.md)
+  proposes.
+- **They don't both take the last free place.** A start takes a lease (§6.5), and the limits count the leases alive on
+  this machine. Counting and taking are one step under one lock, so the second call finds the place taken.
 
 An ADR records the new crate when it is built.
 
@@ -751,7 +791,7 @@ sequenceDiagram
   its own work. The reviewers of a workflow are added by atm, from a definition a person accepted (§8).
 - **The review shows where each member stands:** waiting for a session, reviewing, or done with a verdict.
 - **A session has to be running,** as atm starts nothing. Without one, the review says that Ava waits for a session, and
-  the next one that listens takes it. When several listen, one of them takes it.
+  the next one that listens takes it. When several listen, the one that gets the lease takes it (§6.5).
 
 **A review is approved when its rules hold.** It starts with two:
 
@@ -771,7 +811,7 @@ When the last of them is met, the review is approved by itself. The page lists t
 - **A person can override the rules** and approve at once, whatever is missing. The review records what was, and members
   still reviewing are told to stop. An override approves this review only: the task's tests and other steps still have to
   pass. An agent can never override.
-- **After a later round,** a member's approval stands unless the round touches what it looked at (§6.2). A person's
+- **After a later round,** a member's approval stands unless the round changes something in its scope (§6.2). A person's
   stands for the fixes the others asked for. When the round changes a file none of their comments since is on, the
   person is asked again. They see what changed since the approval, and can take it back until the review is approved.
 
@@ -837,12 +877,20 @@ was done so far in its brief, only when the old one is gone, or when it has read
 one is cheaper by the token budget's estimate (§6.9). When the loop is done, atm says they can end. The next loop has
 members of its own, and gets what this one made in its brief.
 
+**A loop has one code review.** Each review verification of the loop is a reviewer on it, such as the code reviewer,
+the UX Specialist and the Security Auditor, and its step passes with that reviewer's approval. A round of the loop is
+a round of the review. So "every review step passed" and "the review's rules hold" (§5.3) are one statement, and the
+workflow's approval rule is that review's rule. A design or a prototype is reviewed the same way, on the commit of its
+document or code. Tests and manual tests are not reviewers: they stay steps of their own. The loop is done when its
+review is approved and its other verifications passed.
+
 **After a fix,** what runs again depends on the verification:
 
 - **tests** always run again, and a loop is done only when they passed on its last commit;
-- **reviews and manual tests** stand, unless the fix touches what they looked at or the workflow says otherwise. atm
-  judges that from the files changed. A reviewer asked again gets what changed, and reads the whole again before its
-  verdict after several rounds (§5.3);
+- **reviews and manual tests** stand, unless the fix changes a file in their **scope:** the paths the workflow gives
+  them, such as the dashboard's for the UI review. One without a scope is about the whole change, so it looks again
+  after every fix, which is cheap for a member that stays through the loop. A reviewer asked again gets what changed,
+  and reads the whole again before its verdict after several rounds (§5.3);
 - **a user's approval** is asked last in its loop, once everything else passed. Only a refusal sends work back. In a
   review, the user may approve before the others (§5.3).
 
@@ -881,24 +929,36 @@ Steps add no task statuses, so the board, the sprint and dependencies work as to
 
 | The task's steps | The task is |
 |---|---|
-| a build step of any loop, a test or the merge is ready or going on | in progress |
+| a build step of any loop, the merge's included, or a test is ready or going on | in progress |
 | only a review or a user approval is ready or going on, of any loop | in review, on the reviewers or the user |
 | waiting for an answer, or stopped at a limit | blocked, on the user |
 | all passed | done |
+
+The status is stored, as today, and the task table is what changes it (§4.4).
 
 The session's claim holds the task, as today. If the session ends, the task shows that no one is on it, and the next
 session takes it over with its steps as they are. `atm loop next` gives such a task back first, never as a new one.
 
 ### 6.5 What is reused, and what changes
 
-- **Steps are kept with their task** in the project's store and synced with it. Full output stays on the machine, as it
-  may hold secrets.
-- **Code reviews** hold the review steps. Several reviewers need a verdict each, and an approval rule over them. The
-  approved [agent reviewers design](agent-reviewers-design.md), not built yet, lets an agent's verdict count. The
-  approval rule replaces its `person` setting, so there is one way to say who must approve. A person adding a member
-  to a review allows it to comment and give a verdict there, whatever the project's `agent_review` setting is.
+- **Attempts are stored, and steps are worked out.** A task keeps its profile and the workflow it was settled with. Each
+  attempt is added when it ends, and synced with the task. Which steps a task has, where each stands and what is ready
+  all follow from these, the reviews and git. So a changed profile rewrites nothing, and nothing has to be kept in step.
+  Full output stays on the machine, as it may hold secrets.
+- **An attempt under way holds a lease** on this machine, as a claim and a watch do today. The session's claim holds the
+  task, and the lease holds one step of it. When a session dies, its leases run out and the steps are free again. A
+  session without subagents keeps its task and leaves the review step for another session to take (§7).
+- **Code reviews** hold the review steps, one review for each loop (§6.2). Several reviewers need a verdict each, and
+  an approval rule over them. The approved [agent reviewers design](agent-reviewers-design.md), not built yet, lets an
+  agent's verdict count. The approval rule replaces its `person` setting, so there is one way to say who must approve.
+  A person adding a member to a review allows it to comment and give a verdict there, whatever the project's
+  `agent_review` setting is.
 - **An agent's name.** A subagent may share its parent's session, and atm would take a reviewer for the builder. The
-  agent reviewers design left this open. Here atm gives each attempt a name of its own when the step starts.
+  agent reviewers design left this open. Here atm gives each attempt an ID when it starts, and the brief tells the
+  member to pass it with its commands (`--attempt <id>`). atm takes the session from the environment, as today, and
+  the member from the attempt: "Ava, in claude:…". An ID counts only for an attempt that atm started for that session
+  and whose lease is alive. It never names a person, so the rules that refuse `--agent` in an agent's session stay as
+  they are.
 - **The review mode** (`blocker`, `async`, `batch`, `none`) is what the default workflow goes by (§3.5). A workflow of
   the project's own says itself what is reviewed.
 - **`/atm-do-task` and `/atm-loop-tasks`** stay the commands the user gives, and do the same as today in a project with
@@ -939,10 +999,16 @@ gantt
   verification runs in that worktree.
 - **A failure while other verifications still run** doesn't start the fix at once. atm waits for those nearly done, so
   the builder gets all the failures in one round, and says to stop the ones whose result no longer matters.
-- **Merging is a step of its own,** one task at a time, after the verifications and before the task is done. If the
-  shared branch moved meanwhile, the workflow says which tests run again on the merged result. A conflict goes back to
-  the builder. User approval comes before the merge, and [the workflow's design](factory-workflow-design.md) says when
-  a conflict's fix needs it again. A project that works on one task at a time on its shared branch has no merge step.
+- **The merge is a loop of its own,** the last of a task, for one task at a time:
+  1. **Build:** the shared branch is brought into the task's branch. Without a conflict the session does it with a
+     command. A conflict is work for the code's builder.
+  2. **Verify:** the tests the workflow names run on the result.
+  3. **Done:** the shared branch moves forward to the result, which can't conflict. If the shared branch moved meanwhile,
+     the loop goes round again.
+
+  What stands from before follows the rule of every loop (§6.2). A merge without a conflict changes nothing of the task's
+  own work, so its approvals stand. A conflict's fix is a fix like any other. This is the shape of the merge atm has for
+  tasks with branches of their own. A project that works on its shared branch has no merge loop.
 - **Things there is one of,** such as a VM or a test port, are named by the steps that need them. Two such steps never
   run together. A test measured against a time budget can ask for the machine to itself.
 
@@ -975,9 +1041,9 @@ reworked if ATM-5 changes.
 
 - ATM-7's branch starts from ATM-5's, at a commit that passed its quick tests. atm records that commit, and shows ATM-7
   as started early.
-- When ATM-5 changes, ATM-7 takes the change in as soon as its running step ends. Its tests run again. Its reviews stand
-  unless the change touches what they looked at. On a conflict or a failed test, its build step opens again, with what
-  changed in ATM-5 in the brief.
+- When ATM-5 changes, ATM-7 takes the change in as soon as its running step ends. Its tests run again. Its reviews
+  stand unless the change is in their scope (§6.2). On a conflict or a failed test, its build step opens again, with
+  what changed in ATM-5 in the brief.
 - Costly verifications of ATM-7, such as e2e tests or a manual test, wait for ATM-5 unless the plan says they are worth
   the risk too.
 - **ATM-7 is never approved by the user, merged or done before ATM-5 is done.** So nothing unverified reaches the shared
@@ -989,10 +1055,12 @@ reworked if ATM-5 changes.
 At first a task starts early on one unfinished task only, not on a chain of them. The user can turn early starts off for
 a project or a task. The rule that a task waits for its dependencies stays as it is in the default workflow.
 
-### 6.8 The sprint's own workflow
+### 6.8 The sprint's meetings
 
-A sprint goes through steps too. The user takes part in all but the work itself, and starts and closes the sprint as
-today.
+Around the work, a sprint has three meetings of the user and the team: refinement, a demo and a retro. They are no factory
+workflow: they have no loops and no rules in atm-factory. They are the skills `/atm-plan-sprint` and `/atm-close-sprint`
+with more to do, and what the factory gives them to read: the attempts' notes, the metrics and the capability gaps. The
+user starts and closes the sprint as today.
 
 ```mermaid
 flowchart LR
@@ -1006,7 +1074,7 @@ flowchart LR
 |---|---|---|---|
 | **Refinement** | the user and the team | members propose each task's profile from their own view: the Architect its impact, the UX Specialist whether it needs UX. Where they differ, the user hears why and decides. Tasks larger than L are broken up, and capability gaps are shown (§3.3) | tasks with a profile and a workflow, ready to start |
 | **Work** | the team | §6.1 to §6.7 | done tasks |
-| **Demo** | a member atm picks at random, and the user | the member shows what the sprint built, by running it. The user comments | comments, which become tasks or inbox items |
+| **Demo** | a member the skill picks at random, and the user | the member shows what the sprint built, by running it. The user comments | comments, which become tasks or inbox items |
 | **Retro** | led by the Process Improver, with the team and the user | what worked, what didn't, and what to improve | improvement tasks, and proposed changes to the team and workflow |
 
 - **What the team brings to the retro.** A subagent remembers nothing once it ends. So each attempt leaves a short note
@@ -1137,6 +1205,10 @@ told and which test commands a session is given. So:
   (§3.4). The profile may be raised by anyone. A lower one, from an agent or a sync, counts only once a person accepts
   it, and until then the higher one holds (§3.1).
 - **A budget may be lowered by a sync, and raised only by a person here** (§6.9).
+- **A task follows one revision of its workflow,** the one it was settled with, recorded on the task as a hash of its
+  text. So two machines never work out different steps for it. A machine that hasn't accepted that revision doesn't
+  work on the task, and shows "waits for you to accept this workflow". Moving a task to a newer revision is a person's
+  (WF-19). An attempt records its member's revision too, so the metrics know which Ava did the work.
 - **Agents may write and change definitions,** which is how they help define them. Accepting one is the user's.
 - **The harness's own permissions still apply** to everything a member does. Accepting a definition allows no command.
 
@@ -1190,14 +1262,17 @@ Each phase ends with something that works and can be used, and the next starts o
 | Phase | What it brings | What it builds on | Done when |
 |---|---|---|---|
 | **0. Prove it** | the spike of §7 on Claude Code and Codex, thrown away after | | each unproven row of §7 has an answer, and the design is changed where the answer is no |
-| **1. Members in reviews** | the team, with levels and capabilities; harness definitions, with model maps and tool sets; accepting a definition; adding a member to a review (§5.3); the executor's first part, which listens for reviews, starts the member and brings it back to follow up; a name for each attempt; several verdicts on a review, the rules it has to satisfy, and a person's override (WF-11, WF-12); the `atm-factory` crate, with its ADR | the agent reviewers design, the team's and the executor's designs | the user adds Ava to a review on atm's page, sees Ava's comments, replies to one and gets an answer, in Claude Code and in Codex; a review needs two approvals, one of them a named member's; a review the user approved first is approved by itself with the last reviewer's approval, and one still waiting for Ava can be overridden |
-| **2. One task, start to done** | the workflow and its grammar (WF-1 to WF-10, WF-13 to WF-19); profiles and parameters, settled by the user on the task; build-verify loops; the loop of §4.3 for one task; suggestions by capability and level; the default workflow; the rest of the executor's skill, and the hook; a task's steps on the board | phase 1, the workflow's design | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents; a project that defines nothing works as before |
-| **3. A sprint** | refinement, which settles profiles and workflows with the team; which priorities go first (WF-20); capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2, the metrics' and the sprint workflow's designs | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |
-| **4. Several tasks at once** | a branch and a worktree for each task (ATM-1149); the merge step, and what runs again after it (WF-6); limits set by the user; the record of steps running | phase 3 | one task is built while another is verified, with no limit exceeded when two steps end together |
+| **1. Members in reviews** | the team, with levels and capabilities; harness definitions, with model maps and tool sets; accepting a definition; adding a member to a review (§5.3); the executor's first part, which listens for reviews, starts the member and brings it back to follow up; attempts, with their IDs and leases; several verdicts on a review, the rules it has to satisfy, and a person's override (WF-11, WF-12); the `atm-factory` crate, with its ADR, which holds the brief and the choice of a model for a level | the agent reviewers design, the team's and the executor's designs | the user adds Ava to a review on atm's page, sees Ava's comments, replies to one and gets an answer, in Claude Code and in Codex; a review needs two approvals, one of them a named member's; a review the user approved first is approved by itself with the last reviewer's approval, and one still waiting for Ava can be overridden |
+| **2a. One task, start to done** | two workflows that atm brings: the default, and a fixed one for flows 1 and 2 of §3.4; profiles, settled by the user on the task; build-verify loops; the loop of §4.3 for one task; the status driven by the steps (§4.4); suggestions by capability and level; the rest of the executor's skill, and the hook; a task's steps on the board | phase 1, the executor's and the broker's designs | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents; a project that defines nothing works as before, on the same code |
+| **2b. The project's own workflow** | the grammar and its checks (WF-1 to WF-10, WF-13 to WF-19); a workflow's own parameters and the project's own vocabularies; accepting a workflow, and its revisions (§8) | phase 2a, the workflow's design | atm's own project defines two workflows with an agent's help, and tasks go through both |
+| **3. A sprint** | refinement, which settles profiles and workflows with the team; which priorities go first (WF-20); capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2b, the metrics' design | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |
+| **4. Several tasks at once** | a branch and a worktree for each task (ATM-1149); the merge's loop; limits set by the user, counted from the leases | phase 3 | one task is built while another is verified, with no limit exceeded when two steps end together |
 | **5. Better plans** | atm works out how much to run at once; early starts; ranking members by their results | phase 4 and its numbers, a design of its own | the same sprint's work takes less time for the same tokens, by the metrics |
 
-**The first version is phases 0 to 4.** Each phase's build tasks come from the detailed designs it builds on, and go into
-sprints of their own: phase 2 is the largest, and is likely to be split when the workflow's design is done.
+**The first version is phases 0 to 4.** Each phase is released when it is done, and nothing waits for phase 4. Its
+build tasks come from the detailed designs it builds on, and go into sprints of their own. Phase 2 comes in two parts,
+as the change for every project is the riskiest: 2a brings it alone, where a mistake is easy to see, and the grammar
+is written once a real task has gone through.
 
 ### 10.2 Phase 5: how much to run at once
 
