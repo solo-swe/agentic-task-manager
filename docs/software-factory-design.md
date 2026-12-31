@@ -260,7 +260,7 @@ task. If it isn't split, atm suggests the member with most of it and says what i
 **When the team lacks a capability,** the user is told, with a recommendation. atm sees a gap when:
 
 - a task needs a capability that no member has, or none at the level the task calls for;
-- only one member has it, so no one else can review the work;
+- only one member has a capability that a design or a build needs, so no one else can review the work;
 - a member's note says something was missing, or steps that need a capability keep failing (§6.8).
 
 | The gap | What is recommended |
@@ -309,6 +309,7 @@ needs = ["architecture"]
 kind = "review"
 verifies = "design"
 needs = ["design review"]
+specialist = true
 
 [steps.build]
 kind = "build"
@@ -342,6 +343,7 @@ verifies = "build"
 after = ["unit-tests"]
 when = [{ capabilities = ["security"] }]
 needs = ["security"]
+specialist = true
 
 [steps.user-approval]
 kind = "user approval"
@@ -357,20 +359,26 @@ run_again = ["unit-tests"]
 
 | Key | Meaning |
 |---|---|
-| `applies_to` | the tasks that use this workflow, by type, label or component. One workflow is the project's default |
+| `applies_to` | the tasks that use this workflow, by label, component or type. One workflow is the project's default |
 | `limits` | when a task stops for the user (§6.2) |
 | `groups` | names for several capabilities, so a step can ask for "the task's coding capabilities" |
 | `paths` | files that add a capability to a task's profile when it changes them (§3.1) |
 | `kind` | one of the kinds in §3, which says what shows the step passed |
 | `after` | the steps that must have passed first. Steps that don't wait for each other can run side by side |
 | `verifies` | the step whose work this one checks. It comes after that step, and sends the work back to it on a failure |
-| `when` | the step applies if **any** entry in the list holds, and an entry holds if **all** its parts do. `Complex+` is Complex or above. Without `when`, it always applies |
-| `needs` | what the member must be able to do. From a group, only those of its capabilities the task's profile has |
+| `when` | the step applies if **any** entry in the list holds, and an entry holds if **all** its parts do, every capability it lists included. `Complex+` is Complex or above. Without `when`, it always applies |
+| `needs` | what the member must be able to do. From a group, only those of its capabilities the task's profile has. When that leaves none, atm goes by all of the task's capabilities and reports a gap (§3.3) |
+| `specialist` | the member works at their own level, whatever the task's complexity (§3.3) |
 | `approvals`, `required` | the approval rule: how many, and which members, people or capabilities must be among them |
 | `command` | what the session runs. atm only passes it on |
 | `heavy`, `uses` | what the step takes of the machine, and the things there is one of (§6.6) |
 | `run_again` | the steps to run again on the merged result, if the shared branch moved |
 
+- **A task keeps the workflow it was settled with.** It is settled with the profile, in refinement. A new type, label or
+  component doesn't change it, and only a person may give a settled task another workflow. A task not settled yet gets
+  every verification of the default workflow and of the one it matches, so a new label takes none away (§3.1).
+- **When several workflows match a task,** a label counts before a component, and a component before a type. If two still
+  match, the user chooses in refinement.
 - **A step that doesn't apply is left out,** and what came after it waits for what it waited for instead. Without a
   design, the build is ready at once. A verification is left out with the step it verifies.
 - **The order in the text means nothing.** `after` and `verifies` make a graph, and §4.3 says which of its steps are next.
@@ -864,7 +872,8 @@ can change them, and they say what agents are told and which test commands a ses
 
 - **A definition is used only once a person accepted it on this machine,** in the app or on atm's page, which shows what
   changed since. Until then atm suggests no member and gives no step from it.
-- **A task's profile is trusted in one direction.** It may be raised by anyone. A lower one, from an agent or a sync,
+- **A task's profile is trusted in one direction,** and the workflow it was settled with is changed by a person only
+  (§3.4). The profile may be raised by anyone. A lower one, from an agent or a sync,
   counts only once a person accepts it, and until then the higher one holds (§3.1).
 - **Agents may write and change definitions,** which is how they help define them. Accepting one is the user's.
 - **The harness's own permissions still apply** to everything a member does. Accepting a definition allows no command.
