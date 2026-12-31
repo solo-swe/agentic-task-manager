@@ -110,8 +110,17 @@ rule name either in the same way: "the API bar raiser and Hakan".
 
 - **User approval is a person's.** The workflow may name whose. If it names no one, it is the user running the factory,
   who needs no definition for that.
-- **A person may be on another machine.** They see the step after `atm sync`, and the run goes on when their answer
-  reaches its machine the same way.
+- **User approval counts only when given on the run's machine,** unless the workflow allows it from elsewhere. A synced
+  approval is a record that says "Hakan", and anyone who can push to the project's data can write one. Allowing it is
+  part of what the user trusts (§8), with that risk said.
+- **A person may be on another machine.** They see the step after `atm sync`, and their review or report reaches the
+  run the same way.
+- **A build's commits come by git instead.** The person builds in the run's own worktree, or pushes to its branch and
+  names the commit. No agent builds in the run meanwhile, so the branch moves on one side only. The executor pulls, and
+  the run goes on once that commit is there. If the branches have diverged all the same, it stops and tells the user.
+- **Waiting for a person doesn't count** toward the loop's time limit (§6.3), or a weekend would stop the run. The
+  supervisor ends while only people are awaited. The run still holds its task, and the executor's next command after
+  the answer starts a new one (§6.1).
 - **The rule that no one verifies what they built** holds for a person's review too. A person may still give the user
   approval of their own work.
 
@@ -243,11 +252,13 @@ A run adds no statuses. The task keeps the ones it has, so the board, the sprint
 **The run holds the task in every one of these states,** or another session looping in the project could take it away:
 
 - `atm loop next` skips a task with an open run.
-- The supervisor keeps the task's heartbeat, not the member, whose session is idle while tests or reviewers run.
+- The supervisor keeps the task's heartbeat, not the member, whose session is idle while tests or reviewers run. While
+  only a person is awaited there is no heartbeat, and the open run alone holds the task.
 - An answer to a blocked task returns it to its run, and changes asked for in a review go to the run.
 - Taking the task by hand is still allowed, as with any claim. It pauses the run and says so, unless the person taking
   it is the member the build step is waiting for.
-- A run whose supervisor and executor are both gone is shown as having no one on it, and any executor on the run's
+- A run waiting for a person is shown as waiting for them.
+- Any other run whose supervisor and executor are both gone is shown as having no one on it, and any executor on the run's
   machine may take it up. If that machine is lost, the run is shown with the way out: take the task by hand, which
   frees it from the run.
 
@@ -352,6 +363,8 @@ What `docs/security-architecture.md` needs when this is built:
 - **Accepted risks:**
   - A trusted test command runs the repository's own code, as an agent running the tests does today.
   - A member with an unrestricted shell could trust a definition or approve a task as the user (§8).
+  - A person's synced review, and a synced approval where a workflow allows one, is as good as the right to push to the
+    project's data (§5.1).
 
 ## 10. Scope and order
 
