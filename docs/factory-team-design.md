@@ -28,7 +28,7 @@ and is what phase 1, *Members in reviews*, is built from.
 | `tools` | no | none beyond what every member has | the tools it works with: abilities, skills, MCP servers and programs (§2.6) | each name is one line of letters, digits, `-`, `_` and `.`; whether a machine has it is checked there |
 | `never` | no | none | what it must not do: tools and commands, such as `git push` (§2.7) | one line each: a tool's name, or a program and plain words after it, of letters, digits, spaces, `-`, `_`, `.`, `/` and `*` |
 | `documents` | no | none | documents of the project it reads first, each with the paths it is for, if not all | the files exist, which is a warning and not an error |
-| `references` | no | none | material from outside the project it looks things up in, such as a specification (§2.8) | each has an ID, a line on what it is for, and a version. An address starts with `https://` |
+| `references` | no | none | material from outside the project it looks things up in, such as a specification (§2.8) | each has an ID, formed as a member's, a line on what it is for, and a version of letters, digits, `.`, `-` and `_`, without `..`. An address starts with `https://` |
 | context | no | empty | what the member should know, as Markdown | at most 8,000 characters |
 | `icon`, `color`, `image` | no | its initials | how it looks (§2.4) | §2.4 |
 
@@ -680,7 +680,7 @@ Each takes `--json`. The page does all of it too, and accepting is the page's al
 - **An agent can't change a harness definition,** which decides which limits are enforced and which models are used.
 - **The address of a reference comes from a definition,** so nothing is downloaded before a person accepted it and
   agreed to the download. `atm team reference add` copies files and runs none, and follows no link out of the folder
-  it is given.
+  it is given. The ID and the version become part of a path, so their form is fixed (§2.1) and checked again there.
 - **Documents are named, never read by atm,** and only paths inside the project are taken. They change without the
   member's revision changing. One that is already in the project is trusted, as its instructions are today. One that the
   change under review edits isn't: the reviewer works by the version before it (§3.1).
