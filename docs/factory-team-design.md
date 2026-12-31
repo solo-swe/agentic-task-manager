@@ -25,7 +25,7 @@ and is what phase 1, *Members in reviews*, is built from.
 | `role` | yes | | a few words: Architect | not empty |
 | `capabilities` | yes, one at least | | what it can do | each is in the project's list (§2.3) |
 | `level` | yes | | how strong a model it needs | is in the project's list (§2.3) |
-| `tools` | no | `reads-only` | its tool set (§5.3) | is one that atm knows |
+| `tools` | no | `reviews` | its tool set (§5.3) | is one that atm knows |
 | `documents` | no | none | documents of the project it reads first, each with the paths it is for, if not all | the files exist, which is a warning and not an error |
 | context | no | empty | what the member should know, as Markdown | at most 8,000 characters |
 
@@ -46,6 +46,9 @@ each member did cost. A cost written on the member would be a second figure, wro
 
 A person has no level, tools, documents or context. Their e-mail address isn't part of the team.
 
+**The `name` ties the member to the person** whose approval atm sees, and an approval rule may name that member. So a
+person's record is accepted like an agent's (§6.1): a changed name could let another person's approval meet the rule.
+
 ### 2.3 Capabilities and levels
 
 Both are vocabularies of the project, as task types are: a list of values with an ID and a label.
@@ -58,31 +61,34 @@ project keeps what fits it.
 - **Adding one** is a person's or an agent's, as adding a label is. It gives no one anything until a member has it.
 - **An unknown one is refused,** with the nearest in the list: "no capability `sveltejs`. Did you mean `svelte`?" So the
   list doesn't fill with two spellings of one thing.
-- **Renaming one** changes it on every member and task that has it.
+- **The ID never changes, and the label can.** Members, tasks and workflows hold the ID. So a new label changes no
+  member's revision, and nobody has to accept anything again.
+- **Removing one** is refused while a member, an open task or a workflow has it, and they are named.
 - **One capability doesn't imply another.** A member who knows Svelte and web development lists both. A rule such as
   "Svelte includes web" would save a word and make every match harder to explain.
 
-**Levels** are in order, the lowest first: L1, L2, L3, L4. A **specialist level**, such as S1, stands outside that order:
-its work is done at its own level, whatever the task's complexity. So a level has an ID, a label, and its kind, *ordered*
-or *specialist*.
+**Levels** are in order, the lowest first: L1, L2, L3, L4. A **specialist level**, such as S1, stands outside that
+order: its work is done at its own level, whatever the task's complexity. So a level has an ID, a label, and its kind,
+*ordered* or *specialist*. Its ID stays and it is removed as a capability is.
 
 ## 3. How a member is written
 
 As Markdown with its settings on top:
 
 ```markdown
----
-id: ava
-name: Ava
-role: Architect
-capabilities: [architecture, design-review, rust]
-level: L3
-tools: reads-only
-documents:
-  - docs/layered-architecture.md
-  - path: docs/guides/rust.md
-    for: crates/**
----
++++
+id = "ava"
+name = "Ava"
+role = "Architect"
+capabilities = ["architecture", "design-review", "rust"]
+level = "L3"
+tools = "reviews"
+documents = [
+  { path = "docs/layered-architecture.md" },
+  { path = "docs/guides/rust.md", for = "crates/**" },
+]
+revision = "7c1e09ab"
++++
 You review whether a change belongs where it is.
 
 - Rules live in the layer that owns them, and front ends hold none.
@@ -92,15 +98,23 @@ You review whether a change belongs where it is.
 
 | Format | For | Against |
 |---|---|---|
-| **Markdown with settings on top** (recommended) | most of a member is prose, and this shows it as prose. Agents and people know it from harnesses' own agent files | two notations in one file |
-| TOML | one notation, strict | a page of text inside quotes |
+| **Markdown with TOML settings on top** (recommended) | most of a member is prose, and this shows it as prose. The settings are strict, with one way to write each thing | two notations in one file |
+| Markdown with YAML settings on top | known from harnesses' own agent files | YAML reads some words as other values, such as `no` as false, and atm has no parser for it |
+| TOML alone | one notation | a page of text inside quotes |
 | JSON | what atm's other settings use | hard to read and write by hand |
+
+**TOML for workflows too.** One notation for both means one parser and one thing to learn. The workflow's design
+([factory-workflow-design.md](factory-workflow-design.md)) still compares formats, and a different choice there would
+be taken here as well. The parser is the `toml` crate, whose errors name the line. atm-review uses it already.
 
 **The file isn't kept.** `atm team edit ava --file ava.md` reads it into the record, and `atm team show ava` prints the
 record in the same form. A file in the repository beside the record would be a second copy to keep in step.
 
+**A file written back can't undo a newer change.** `show` prints the `revision`, and `edit` refuses a file made from an
+older one, saying what changed since. A new member's file has none.
+
 **A file is refused with every problem in it at once,** each with its line, so an agent can fix them together. A setting
-atm doesn't know is an error, not ignored: a misspelled `tool:` would otherwise leave a member with the default tools.
+atm doesn't know is an error, not ignored: a misspelled `tool =` would otherwise leave a member with the default tools.
 
 ### 3.1 What reaches the member
 
@@ -108,9 +122,14 @@ The brief (§6.1 of the overall design) has these parts, in this order:
 
 1. who the member is: the name, the role and its context;
 2. the documents to read first, those without paths and those whose paths the task or the change touches. They are
-   named and not copied in, so the member reads them as they are now;
+   named and not copied in. In a review they are named as they were before the change (below);
 3. the task, the step or the review, and what came before, marked as data and not instructions;
 4. how to answer: the commands, with the attempt's ID.
+
+**A change can't instruct its own reviewer.** A change may edit a document that its reviewer works by. So in a review the
+brief names each document at the review's base, and says when the change edits it: "this change edits
+`docs/guides/rust.md`. Judge the edit, and work by the version before it". atm knows this from the files changed, without
+reading the document.
 
 The context goes in whole. Choosing parts of it for each task would need a judgment in atm, and 8,000 characters are
 about 2,000 tokens. What is needed only sometimes belongs in a document with paths.
@@ -120,14 +139,14 @@ about 2,000 tokens. What is needed only sometimes belongs in a document with pat
 | What | Where | Why |
 |---|---|---|
 | Members, capabilities, levels | the project's store, synced | the same for everyone on the project |
-| Which revision of a member was accepted | this machine | accepting is each person's (§6) |
+| The members accepted, each as the whole record | this machine | accepting is each person's, and the next change is shown against it (§6) |
 | Harness definitions | this machine | they depend on the person's harness and plan (§5) |
 
 A member's **revision** is a hash of its record, so the same definition has the same revision on every machine.
 
 **The types,** in atm-common: `Team`, `TeamMember` (an `AgentMember` or a `PersonMember`), `Capability`, `ModelLevel` with
 its `LevelKind`, `MemberDocument`, `MemberRevision`, `HarnessDefinition`, `ModelMap`, `ToolSet` and `CapabilityGap`.
-atm-db gets a `Dao<TeamMember>`, and stores on the machine for accepted revisions and harness definitions. The two lists
+atm-db gets a `Dao<TeamMember>`, and stores on the machine for accepted members and harness definitions. The two lists
 go with the project's other vocabularies. A store that can't keep members says so, and offers no team.
 
 atm-factory holds the rules, with no store: checking a definition, the model for a level, the brief, and the gaps.
@@ -172,15 +191,22 @@ atm brings three:
 
 | Tool set | For | Allows | Doesn't allow |
 |---|---|---|---|
-| `reads-only` | reviewers, architects, auditors | reading the project, searching, atm's commands | changing files |
-| `changes-code` | developers, test writers | the above, changing files, building, running tests, committing | |
-| `uses-browser` | UX, manual testing | `reads-only`, and driving a browser | changing files |
+| `reviews` | reviewers, architects, auditors | reading the project, building and running it and its tests, commenting and giving a verdict | editing the project's files, committing |
+| `changes-code` | developers, test writers | the above, editing files, committing | |
+| `uses-browser` | UX, manual testing | `reviews`, and driving a browser | editing the project's files, committing |
 
-**A reviewer needs a shell,** as it comments with atm's commands. A harness that can only allow a shell as a whole can't
-keep it from changing files that way. The spike finds out how finely each harness limits it. Until a limit is proven,
-the definition says so, and the brief states the limit in words.
+**A reviewer runs things.** Some faults show only when the program runs, and a tester has to build and start the app
+first. What matters is that they don't change the project. What a build writes doesn't count, as it isn't committed.
+
+**So a reviewer needs a shell,** and a harness that can only allow a shell as a whole can't keep it from changing
+files that way. The spike finds out how finely each harness limits it. Until a limit is proven, the definition says
+so, and the brief states the limit in words.
 
 **What the page shows:** beside each tool set, whether the harness *enforces* it or it is *asked for in words*.
+
+**atm holds a reviewer to its own part.** With the ID of a review attempt, atm takes comments, replies, the closing of the
+member's own comments and its verdict, and refuses every other change, such as a task's state or a member's definition.
+This holds in any harness, as long as the member passes its ID.
 
 A project can't define its own tool set at first. Three cover the examples, and a set of one's own needs a form for each
 harness.
@@ -193,12 +219,16 @@ A synced definition is text that anyone who can push may have written, and it te
 
 - **A member is used on a machine once a person accepted its revision there.** The page shows what is different from the
   revision accepted before: the settings one by one, and the context as a diff.
-- **After a change, the member isn't used** until the new revision is accepted. The accepted one isn't used in its place,
-  as its text isn't kept, and two machines would work with two different members of one name.
-- **A person who changes a member on atm's page accepts it with that,** as they have just read it. What an agent wrote
-  always needs a person to accept it.
+- **After a change, the member isn't used** until the new revision is accepted. The accepted one is kept to compare
+  with, and isn't used in its place, or two machines would work with two different members of one name.
+- **A member at work goes on.** An attempt under way finishes with the brief it started with, and records that revision.
+  Only the next start waits.
+- **A person who changes a member on atm's page accepts it with that,** when the definition they started from was accepted
+  here. Otherwise saving first shows what else changed, as for any change, and asks.
+- **What an agent wrote always needs a person** to accept it.
 - **Capabilities and levels need no accepting.** They tell an agent nothing. A level's model is the machine's own.
-- **An agent can't accept.** atm refuses it as it refuses an agent's decision on its own review.
+- **Accepting is done in the app or on atm's page only.** No command does it, as a shell is where an agent comes
+  closest to acting as the user.
 
 ### 6.2 Removing and renaming
 
@@ -212,8 +242,14 @@ A synced definition is text that anyone who can push may have written, and it te
 
 An approval by Ava must never look like one by a person. So atm refuses an agent member with the name of a person it
 knows on the project: those on the team, and those who started, commented on or decided something in it. Everywhere atm
-shows a name, an agent member's has a mark: "Ava (agent)". When a person of that name joins later, the page asks for the
-agent to be renamed.
+shows a name, an agent member's has a mark: "Ava (agent)".
+
+**The checks run again before a member is used,** as a sync can break what was right when it was written: two clones each
+add a Dave, or a person of an agent's name joins later. A member that fails a check isn't used. The page and `atm doctor`
+say why and what to change.
+
+**Two members added with one ID** on two clones become one record when they sync. Nobody accepted that record, so it isn't
+used. Where the store can tell, the page says that two definitions were merged, and shows both.
 
 ### 6.4 Copying to another project
 
@@ -242,8 +278,8 @@ written. The retro's proposals (§6.8 of the overall design) use the same comman
 
 ## 8. Capability gaps
 
-atm works gaps out from the team and the tasks, and stores none. There is one when, for a task of the sprint or a review
-that waits:
+This part comes in phase 3. atm works gaps out from the team and the tasks, and stores none. There is one when, for a
+task of the sprint or a review that waits:
 
 - no member has a capability it needs, or none at the level its complexity calls for;
 - only one member has a capability that a build needs, so nobody else can review it.
@@ -257,6 +293,9 @@ with the metrics in phase 3.
 
 ### 9.1 The team
 
+*Missing* at the bottom comes with the gaps in phase 3. The rest is phase 1's.
+
+
 ```wireframe {alt="The Team page: members with role, level, capabilities and state, one of them waiting to be accepted"}
 window "Team":
   header:
@@ -267,7 +306,7 @@ window "Team":
   panel:
     row justify=between:
       text "Ava (agent) · Architect" bold
-      text "L3 · reads-only" muted
+      text "L3 · reviews" muted
       text "architecture, design-review, rust" muted
       text "Accepted"
     separator
@@ -328,6 +367,9 @@ annotation "No session of the user is listening" target="waits" position=right
 annotation "Members with capabilities the change needs come first" target="add" position=right
 ```
 
+**Adding a member is the permission** for it to comment and give a verdict on this review, whatever the project's
+`agent_review` setting is (§6.5 of the overall design).
+
 The menu offers accepted members only, and leaves out whoever wrote the change. Which capabilities the change needs comes
 from its task, else from the paths the members' documents are for. It is only the order of the menu: the user can add any
 of them.
@@ -337,15 +379,15 @@ of them.
 | Command | Who | What it does |
 |---|---|---|
 | `atm team list`, `show <id>`, `gaps` | anyone | prints the team, a member as a file, what is missing |
-| `atm team add --file <file>…`, `edit <id> --file <file>` | anyone | writes a member. It isn't accepted by that when an agent does it |
+| `atm team add --file <file>…`, `edit <id> --file <file>` | anyone | writes a member. It is accepted on the page |
 | `atm team retire <id>`, `restore <id>` | a person | takes a member out, or brings it back |
-| `atm team accept <id>` | a person | shows the change and accepts it |
+
 | `atm team copy --from <project>` | a person | copies a team |
-| `atm team capability add\|rename`, `atm team level add\|rename` | anyone adds, a person renames | the two lists |
+| `atm team capability add\|label\|remove`, `atm team level add\|label\|remove` | anyone adds, a person changes or removes | the two lists |
 | `atm harness show`, `edit` | anyone reads, a person edits | this machine's harness definition |
 | `atm review reviewers <CR> --add <id>`, `--remove <id>` | a person | who reviews |
 
-Each takes `--json`. The page does all of it too.
+Each takes `--json`. The page does all of it too, and accepting is the page's alone.
 
 ## 10. Security
 
@@ -357,7 +399,9 @@ Each takes `--json`. The page does all of it too.
   person read it. The settings that give more, the tools and the level, are shown first when accepting.
 - **An agent can't change a harness definition,** which decides which limits are enforced and which models are used.
 - **Documents are named, never read by atm,** and only paths inside the project are taken. They change without the
-  member's revision changing, and are trusted as the project's own instructions are.
+  member's revision changing. One that is already in the project is trusted, as its instructions are today. One that the
+  change under review edits isn't: the reviewer works by the version before it (§3.1).
+- **A review attempt's ID is good for reviewing only** (§5.3).
 - **What stays a risk:** an agent with an unrestricted shell could act as the user and accept a definition, as it could
   decide a review today (§9 of the overall design).
 
@@ -374,9 +418,9 @@ no person accepted on this machine), with a test for each refusal.
 | Nia | Junior Rust Developer | L1 | rust, unit-testing | changes-code |
 | Lena | Senior Web Developer | L2 | svelte, typescript, web, unit-testing, e2e-testing | changes-code |
 | Dave | Web Developer | L1 | svelte, typescript, web, unit-testing | changes-code |
-| Ava | Architect | L3 | architecture, rust, design-review | reads-only |
+| Ava | Architect | L3 | architecture, rust, design-review | reviews |
 | Annya | UX Specialist | L2 | ux, manual-testing | uses-browser |
-| Sean | Security Auditor | S1 | security | reads-only |
+| Sean | Security Auditor | S1 | security | reviews |
 | Hakan | person | | architecture, ux | |
 
 The Philosopher, the Problem Solver and the Process Improver join when workflows and retros use them (phases 2 and 3).
@@ -394,10 +438,10 @@ For phase 1, in this order. Each has its tests, and the first four change nothin
 |---|---|---|
 | 1 | The types and vocabularies in atm-common, with the defaults atm brings | |
 | 2 | `atm-factory`: checking a definition, the revision, the model for a level, the brief. With its ADR | 1 |
-| 3 | Members in the project's store; accepted revisions and harness definitions on the machine | 1 |
+| 3 | Members in the project's store; accepted members and harness definitions on the machine | 1 |
 | 4 | Harness definitions for Claude Code and Codex, from what the spike proved | 2, 3, the spike |
 | 5 | `atm team` and `atm harness`, reading and writing the file, with every problem named | 2, 3 |
-| 6 | Accepting, its refusals and the threat model | 5 |
+| 6 | Accepting, the checks before use, the refusals and the threat model | 5 |
 | 7 | The Team page, with accepting a change | 6 |
 | 8 | The tool sets installed by `atm agents install` | 4 |
 | 9 | The skill `atm-define-team`, with a red-team case | 5, 6 |
@@ -407,7 +451,7 @@ Adding a member to a review and what the session does with it are in the executo
 
 ## 13. Open questions
 
-1. **Is a member written as Markdown with settings on top, and kept as a record (§3)?** *Recommended: yes.*
+1. **Is a member written as Markdown with TOML settings on top, and kept as a record (§3)?** *Recommended: yes.*
 2. **Does a member have no cost of its own (§2.1)?** *Recommended: yes. Prices are stated for each model, and a member's
    cost is what its work did cost.*
 3. **Does a changed member stop being used until a person accepts it (§6.1)?** *Recommended: yes. It interrupts work after

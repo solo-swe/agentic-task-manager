@@ -278,7 +278,7 @@ for a member or committed to the repository:
 
 | | A committed file for each member | **Made for each loop** (this design) |
 |---|---|---|
-| What it knows | the same text every time | what this loop needs: the parts of its context that fit the task |
+| What it knows | the same text every time | what this loop needs: its whole context, and the documents that fit the task |
 | Model | fixed in the file | chosen each time, so a short budget can change it |
 | Changing a member | edit a file for each harness, and keep them the same | edit it once, in atm |
 | A harness's own tool limits | in the file | through a tool set, below |
@@ -659,7 +659,7 @@ use of atm-common, and atm-cli's of atm-api, whose server it starts.
 | **atm-review** | several verdicts on a review, and the rules it has to satisfy, the approval rule among them | useful without a factory, and a review's rules are already there |
 | **atm-vcs** | nothing new at first. A task's changed files, its branch and its merge are there (ATM-1132) | |
 | **atm-lib** | a `factory` module: reads the records, asks git and the reviews for the facts, calls atm-factory, adds the attempt, and moves the task's status through the task table. Its `agents` module installs the tool sets and the hook | it is the one place where stores, git and rules meet |
-| **atm-cli, atm-api, the app** | `atm factory …` commands; routes for the board, for accepting a definition and for limits | they map calls to atm-lib and hold no rule |
+| **atm-cli, atm-api, the app** | `atm team`, `atm harness` and `atm factory` commands; routes for the board, for accepting a definition and for limits | they map calls to atm-lib and hold no rule |
 | **Dashboard** | a task's steps, the team, the workflow as a graph, the budget, the sprint's page | |
 | **`skills/`, `docs/agent/`** | the executor's skill, and its reference | any harness reads them |
 
