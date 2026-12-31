@@ -30,9 +30,9 @@ pub enum ListenCommand {
         #[arg(long)]
         agent: Option<String>,
     },
-    /// What you haven't read about your work in the reviews (ATM-708): each comment by someone else and decision since you
-    /// last read them, as a watch prints them (a JSON object a line with --json), oldest first; read from then on. A
-    /// watch with --once counts as read; one that runs on doesn't (its lines may never be read).
+    /// What you haven't read about your work in the reviews (ATM-708): each comment by someone else and decision since
+    /// you last read them, as a watch prints them (a JSON object a line with --json), oldest first; read from then on.
+    /// A watch with --once counts as read; one that runs on doesn't (its lines may never be read).
     Inbox {
         #[arg(long)]
         peek: bool,

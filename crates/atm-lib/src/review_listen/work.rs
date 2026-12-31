@@ -77,19 +77,34 @@ pub(super) fn touches(files: &[String], path: &str) -> bool {
         .any(|f| f == path || (f.ends_with('/') && path.starts_with(f.as_str())))
 }
 
-pub(super) fn heard_from(me: &Actor, review: &ReviewModel, author: &Actor) -> bool {
-    if author == me {
-        return false;
+pub(super) fn comment_for_me(
+    work: &Work,
+    me: &Actor,
+    review: &ReviewModel,
+    chain: &Chain,
+    comment: &Comment,
+) -> Ownership {
+    let author = &comment.content.author;
+    if author == me || review.data().status.ended() {
+        return Ownership::Never;
     }
+    let about = about_my_work(work, me, review, chain, comment);
     if !author.is_agent() {
-        return true;
+        return about;
     }
     let data = review.data();
-    data.answerable() && data.answered_by() == Some(me)
+    if !(data.answerable() && data.answered_by() == Some(me)) {
+        return Ownership::No;
+    }
+    match about {
+        Ownership::About(task) => Ownership::About(task),
+        Ownership::No | Ownership::Never => Ownership::About(None),
+    }
 }
 
 pub(super) enum Ownership {
     No,
+    Never,
     About(Option<TaskHandle>),
 }
 

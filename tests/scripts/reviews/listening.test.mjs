@@ -142,6 +142,14 @@ describe('agents listening (ATM-567)', () => {
               started_by: 'claude:B',
               files: ['b.txt'],
             },
+            {
+              id: 'T-3',
+              name: 'Three',
+              type: 'feature',
+              status: 'in_progress',
+              started_by: 'claude:C',
+              files: ['c.txt'],
+            },
           ],
         },
         'a.txt': 'a\n',
@@ -150,6 +158,8 @@ describe('agents listening (ATM-567)', () => {
     });
     const A = { ATM_AGENT: 'claude:A' };
     const B = { ATM_AGENT: 'claude:B' };
+    const C = { ATM_AGENT: 'claude:C' };
+    const REVIEWER = { ATM_AGENT: 'claude:R' };
     let heardByA;
     let heardByB;
     try {
@@ -165,13 +175,15 @@ describe('agents listening (ATM-567)', () => {
       ok(['review', 'reply', 'CR-1', 'c1', '--body', 'A answers.'], root, A);
       ok(['review', 'reply', 'CR-1', 'c1', '--body', 'B answers.'], root, B);
       ok(['review', 'reply', 'CR-1', 'c1', '--body', 'A again.'], root, A);
+      ok(['review', 'comment', 'CR-1', '--file', 'b.txt', '--lines', '1', '--body', 'R on b.'], root, REVIEWER);
+      ok(['review', 'comment', 'CR-1', '--body', 'R overall.'], root, REVIEWER);
       fs.writeFileSync(path.join(root, 'c.txt'), 'new\n');
       ok(['review', 'live'], root, B);
       ok(['review', 'comment', 'CR-2', '--file', 'c.txt', '--lines', '1', '--body', 'Live.'], root, HAKAN);
       ok(['review', 'reply', 'CR-2', 'c1', '--body', 'A on live.'], root, A);
       ok(['review', 'reply', 'CR-2', 'c1', '--body', 'B on live.'], root, B);
 
-      await until(() => heardByA.lines.length >= 3 && heardByB.lines.length >= 2, 'what each hears');
+      await until(() => heardByA.lines.length >= 5 && heardByB.lines.length >= 2, 'what each hears');
       await new Promise((resolve) => setTimeout(resolve, 1500));
       const bodies = (w) =>
         w.lines
@@ -181,11 +193,25 @@ describe('agents listening (ATM-567)', () => {
       assert.deepEqual(bodies(heardByA), [
         ['CR-1', 'Hakan Serce', 'T-1 and T-2: both.'],
         ['CR-1', 'claude:B', 'B answers.'],
+        ['CR-1', 'claude:R', 'R on b.'],
+        ['CR-1', 'claude:R', 'R overall.'],
         ['CR-2', 'Hakan Serce', 'Live.'],
       ]);
       assert.deepEqual(bodies(heardByB), [
         ['CR-1', 'Hakan Serce', 'T-1 and T-2: both.'],
         ['CR-2', 'Hakan Serce', 'Live.'],
+      ]);
+
+      // Another agent's comment while someone else answers a review waits for whoever answers it next
+      heardByB.stop();
+      ok(['review', 'create', '--title', 'By C', '--task', 'T-3', '--uncommitted'], root, C);
+      ok(['review', 'comment', 'CR-3', '--body', 'R to C.'], root, REVIEWER);
+      assert.equal(atm(['review', 'watch', '--once', '--timeout', '2s'], root, B).code, 3);
+      ok(['review', 'adopt', 'CR-3'], root, B);
+      const caught = atm(['review', 'watch', '--once', '--json', '--timeout', '10s'], root, B);
+      assert.equal(caught.code, 0, caught.stderr);
+      assert.deepEqual(bodies({ lines: caught.stdout.trim().split('\n').filter(Boolean) }), [
+        ['CR-3', 'claude:R', 'R to C.'],
       ]);
     } finally {
       heardByA?.stop();

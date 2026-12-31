@@ -95,7 +95,7 @@ fn about(review: &ReviewModel, chain: &Chain) -> String {
         chain,
         &chain.first,
     ) {
-        Ownership::No => NOT_MINE.into(),
+        Ownership::No | Ownership::Never => NOT_MINE.into(),
         Ownership::About(task) => task.map_or_else(|| NO_TASK.into(), |t| t.to_string()),
     }
 }

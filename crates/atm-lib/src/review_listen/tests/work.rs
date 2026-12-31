@@ -19,7 +19,7 @@ fn a_decision_is_about_the_agents_work_when_the_review_is_its_own_or_names_its_t
     ] {
         let got = match decision_about_my_work(&work(), &Actor::from("claude:me"), &decided_review)
         {
-            Ownership::No => None,
+            Ownership::No | Ownership::Never => None,
             Ownership::About(task) => Some(task.map(|t| t.to_string())),
         };
         assert_eq!(
@@ -45,7 +45,7 @@ fn a_taken_review_is_its_workers_alone_whatever_tasks_the_agent_held() {
         &Actor::from("claude:me"),
         review,
     ) {
-        Ownership::No => None,
+        Ownership::No | Ownership::Never => None,
         Ownership::About(task) => Some(task.map(|t| t.to_string())),
     };
     assert_eq!(decided(&mine), Some(Some("ATM-3".into())));
@@ -180,79 +180,126 @@ fn in_a_batch_review_a_comment_is_the_agents_by_file_by_task_named_or_by_its_own
     assert_eq!(about(&batch, &own), NOT_MINE);
 }
 
+const MINE: &str = "ATM-1";
+const NOT_NOW: &str = "not mine now";
+const NEVER: &str = "never mine";
+
+fn answered(author: &str, worker: Option<&str>, status: Status) -> ReviewModel {
+    let mut header = review_header(status, &["ATM-1", "ATM-3"]);
+    header.author = Some(Actor::from(author));
+    let mut r = model_of(&header);
+    if let Some(worker) = worker {
+        let take = r.data().taken_by(&Actor::from(worker), r.data().updated);
+        r.data_mut().worker = Some(take);
+    }
+    r
+}
+
+fn my_review() -> ReviewModel {
+    answered("claude:me", None, Status::Waiting)
+}
+
+fn outcome(review: &ReviewModel, author: &str, path: Option<&str>) -> String {
+    let said = chain(path, comment("c1", author, "x"), Vec::new());
+    match comment_for_me(
+        &work(),
+        &Actor::from("claude:me"),
+        review,
+        &said,
+        &said.first,
+    ) {
+        Ownership::No => NOT_NOW.to_string(),
+        Ownership::Never => NEVER.to_string(),
+        Ownership::About(task) => task.map_or_else(|| NO_TASK.into(), |t| t.to_string()),
+    }
+}
+
 #[test]
-fn another_agents_comment_is_heard_only_by_the_one_agent_answering_an_open_review() {
-    let me = Actor::from("claude:me");
-    let by = |author: &str, worker: Option<&str>, status: Status| {
-        let mut header = review_header(status, &["ATM-1", "ATM-3"]);
-        header.author = Some(Actor::from(author));
-        let mut r = model_of(&header);
-        if let Some(worker) = worker {
-            let take = r.data().taken_by(&Actor::from(worker), r.data().updated);
-            r.data_mut().worker = Some(take);
-        }
-        r
-    };
-    for (case, review, author, heard) in [
+fn a_persons_comment_is_mine_by_my_work_and_my_own_or_an_ended_reviews_never() {
+    for (case, review, author, path, expected) in [
+        ("on my file", my_review(), "Hakan", Some("src/a.rs"), MINE),
         (
-            "a person, on my review",
-            by("claude:me", None, Status::Waiting),
+            "on another's file",
+            my_review(),
             "Hakan",
-            true,
+            Some("src/b.rs"),
+            NOT_NOW,
         ),
         (
-            "a person, on another's review",
-            by("claude:other", None, Status::Waiting),
+            "on a live review",
+            answered("claude:me", None, Status::Live),
             "Hakan",
-            true,
+            Some("src/a.rs"),
+            MINE,
         ),
         (
-            "a person, on a live review",
-            by("claude:me", None, Status::Live),
+            "on an ended review",
+            answered("claude:me", None, Status::Approved),
             "Hakan",
-            true,
+            Some("src/a.rs"),
+            NEVER,
         ),
+        ("my own", my_review(), "claude:me", Some("src/a.rs"), NEVER),
+    ] {
+        assert_eq!(outcome(&review, author, path), expected, "{case}");
+    }
+}
+
+#[test]
+fn another_agents_comment_is_the_answering_agents_alone_wherever_it_is_and_waits_otherwise() {
+    let mine = my_review;
+    let by = answered;
+    for (case, review, author, path, expected) in [
         (
-            "myself",
-            by("claude:me", None, Status::Waiting),
-            "claude:me",
-            false,
-        ),
-        (
-            "an agent, on my review",
-            by("claude:me", None, Status::Waiting),
+            "an agent, on my file",
+            mine(),
             "claude:rev",
-            true,
+            Some("src/a.rs"),
+            MINE,
+        ),
+        (
+            "an agent, on another's file of a review I answer",
+            mine(),
+            "claude:rev",
+            Some("src/b.rs"),
+            NO_TASK,
+        ),
+        (
+            "an agent, on the whole review I answer",
+            mine(),
+            "claude:rev",
+            None,
+            NO_TASK,
         ),
         (
             "an agent, on one I work",
             by("claude:other", Some("claude:me"), Status::Waiting),
             "claude:rev",
-            true,
+            Some("src/a.rs"),
+            MINE,
         ),
         (
             "an agent, on one another works",
             by("claude:me", Some("claude:other"), Status::Waiting),
             "claude:rev",
-            false,
+            Some("src/a.rs"),
+            NOT_NOW,
         ),
         (
             "an agent, on another's review",
             by("claude:other", None, Status::Waiting),
-            "claude:other",
-            false,
+            "claude:rev",
+            Some("src/a.rs"),
+            NOT_NOW,
         ),
         (
             "an agent, on a live review",
             by("claude:me", None, Status::Live),
-            "claude:other",
-            false,
+            "claude:rev",
+            Some("src/a.rs"),
+            NOT_NOW,
         ),
     ] {
-        assert_eq!(
-            heard_from(&me, &review, &Actor::from(author)),
-            heard,
-            "{case}"
-        );
+        assert_eq!(outcome(&review, author, path), expected, "{case}");
     }
 }

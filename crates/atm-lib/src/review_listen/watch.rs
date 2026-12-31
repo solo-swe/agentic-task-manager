@@ -8,9 +8,9 @@ use super::upstream::SharedBranch;
 use super::{
     Actor, Arc, Duration, HashMap, HashSet, HeardComment, HeardDecision, HeardTakeover, Lease,
     Ownership, Path, PathBuf, Project, RECHECK, Receiver, Result, ReviewEvent, ReviewFilter,
-    ReviewModel, ReviewStore, Status, about_my_work, channel, decided, decision_about_my_work,
-    heard_from, keyed_now, old_seen_key, reviews, save_cursor, seen_key, starting_point, take_key,
-    watch_key, watches, work_of,
+    ReviewModel, ReviewStore, Status, channel, comment_for_me, decided, decision_about_my_work,
+    keyed_now, old_seen_key, reviews, save_cursor, seen_key, starting_point, take_key, watch_key,
+    watches, work_of,
 };
 use atm_common::review_watch::WatchReader;
 
@@ -77,11 +77,11 @@ pub struct WatchOptions {
     pub since: Option<atm_common::Instant>,
 }
 
-/// The agent's one watch (§3.9): calls `emit` with each comment about the agent's work by a person, or by another agent
-/// on a review the agent answers (not live: two agents never answer each other), and each decision on it, until `timeout`; `ready` once it is listening. It starts where the
-/// agent's last watch on this project stopped (ATM-624), so what came meanwhile is told first; the first watch ever,
-/// or one whose cursor can't be read, from now; `since`, from that time. With `once`, it stops after the first look
-/// that told something. What it told, counted.
+/// The agent's one watch (§3.9): calls `emit` with each comment about the agent's work by a person, and each by
+/// another agent on an open review the agent answers (so two agents never answer each other), and each decision on
+/// it, until `timeout`; `ready` once it is listening. It starts where the agent's last watch on this project stopped
+/// (ATM-624), so what came meanwhile is told first; the first watch ever, or one whose cursor can't be read, from now;
+/// `since`, from that time. With `once`, it stops after the first look that told something. What it told, counted.
 ///
 /// # Errors
 /// The reviews can't be read or watched.
@@ -246,25 +246,26 @@ fn judge(
                 if seen.contains(&key) || seen.contains(&old_seen_key(identity, comment)) {
                     continue;
                 }
-                if !heard_from(me, review, &comment.content.author) || review.data().status.ended()
-                {
-                    seen.insert(key);
-                    continue;
-                }
-                if let Ownership::About(task) = about_my_work(&work, me, review, chain, comment) {
-                    seen.insert(key);
-                    let ordinal = comment
-                        .content
-                        .id
-                        .0
-                        .get(1..)
-                        .and_then(|n| n.parse().ok())
-                        .unwrap_or(0);
-                    news.push((
-                        comment.at,
-                        ordinal,
-                        HeardComment::of(identity, chain, comment, answered, task.as_ref()),
-                    ));
+                match comment_for_me(&work, me, review, chain, comment) {
+                    Ownership::No => {}
+                    Ownership::Never => {
+                        seen.insert(key);
+                    }
+                    Ownership::About(task) => {
+                        seen.insert(key);
+                        let ordinal = comment
+                            .content
+                            .id
+                            .0
+                            .get(1..)
+                            .and_then(|n| n.parse().ok())
+                            .unwrap_or(0);
+                        news.push((
+                            comment.at,
+                            ordinal,
+                            HeardComment::of(identity, chain, comment, answered, task.as_ref()),
+                        ));
+                    }
                 }
             }
         }
