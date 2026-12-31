@@ -78,8 +78,8 @@ commands. **atm runs nothing:** it plans, suggests, records and refuses.
 
 What crosses each boundary:
 
-- **Between the harness and atm,** only atm's commands, which the session runs, and their answers. atm never reaches
-  into the harness.
+- **Between the harness and atm,** only atm's commands and their answers. The session runs them, and the harness runs one
+  as its hook (§4.2). atm never reaches into the harness.
 - **Between people and atm,** its page, the app and its commands. Approvals go this way, never through the session.
 - **Between the user and the harness,** the conversation, and the harness's own permission prompts.
 
@@ -441,10 +441,14 @@ A project that defines nothing gets the workflow that comes with atm. It asks fo
 | **Who works** | the user's session. No team is needed |
 | **The review** | as the review mode says. With `blocker` the task waits for its review, and no other task starts meanwhile. With `async` only the task waits. `batch` leaves it to the end-of-sprint review, and `none` has no review step |
 | **A commit after the approval** | needs a new review, as today, whatever it touches |
+| **The next task** | by sprint, then priority, then number, as today. The rest of §4.3's order is for a workflow of the project's own |
 | **What the user has to fill in** | nothing: no profile, no parameters, no prices, no limits. A task without a settled profile gets nothing extra, as this workflow has no other step to add. So no task starts to wait for an approval when atm is updated |
 | **Branches and merging** | as the project works today, with no merge step |
 | **What is stored** | nothing more: the steps follow from the task's status and its review. So it works in every store |
 | **Accepting it (§8)** | not needed, as it comes with atm |
+
+**One thing changes for everyone:** a review with several reviewers named needs all of them to approve (§5.3), where
+one was enough before.
 
 **A project grows from there,** one part at a time: a team, whose members the user adds to reviews (§5.3), then a workflow
 of its own, for some tasks first or for all.
@@ -465,7 +469,7 @@ and the next step, the hook and the board mean the same everywhere.
 | Who reviews | the workflow's required reviewers, and related members from the profile and the files changed | |
 | Starting a member, running a command | never | always, under its harness's permissions |
 | Whether a review passed | when its rules hold, or a person overrides them (§5.3) | |
-| What happens after a failure | opens the step it verified again, with the failures | |
+| What happens after a failure | opens the build step of its loop again, or of the loop it names, with the failures | |
 | Going on after repeated failures | stops at the workflow's limit, for the user | |
 | Whether the task is done | only when every step has passed | |
 | User approval | takes it from a person only | says it is waiting |
@@ -502,8 +506,8 @@ just ask in the conversation and end its turn. Where the harness gives the hook 
 asks something lets the session stop, and when in doubt it may stop too. The spike tries this (§7), as it decides whether
 the hook gets in people's way.
 
-In any other case it says nothing, also in a project without atm, or when all that is left waits for a person. The user can still interrupt the session at any time,
-and can remove the hook or turn it off for a project.
+In any other case it says nothing, also in a project without atm, or when all that is left waits for a person. The
+user can still interrupt the session at any time, and can remove the hook or turn it off for a project.
 
 **What this gives up,** compared with atm starting the members and running the tests itself:
 
@@ -741,7 +745,7 @@ sequenceDiagram
   time. The author of the change never closes a reviewer's comment.
 - **What it writes carries its name,** such as "Ava (agent)", and not the session's. So the session that wrote the
   change can also start its reviewer, and the review shows the two apart. That they were really different agents is
-  the session's word (§9), so a review that matters keeps the user among its reviewers. atm refuses a verdict on a
+  the session's word (§9), so a review that matters keeps a person among its reviewers. atm refuses a verdict on a
   member's own work.
 - **Only a person adds a member this way.** atm refuses it from an agent, as an agent could otherwise choose who reviews
   its own work. The reviewers of a workflow are added by atm, from a definition a person accepted (§8).
@@ -757,17 +761,19 @@ sequenceDiagram
 When the last of them is met, the review is approved by itself. The page lists the rules with what is missing, such as
 "Ava hasn't approved, 2 comments are open".
 
-- **The user is a reviewer like the others,** and can approve before or after them. Outside a workflow of the project's own, the user is one of the reviewers of every review. Such a workflow names the
-  reviewers of its review steps itself, and may leave the user out, such as for small fixes. So no review passes on
+- **A person is a reviewer like the others,** and can approve before or after them. Outside a workflow of the
+  project's own, every review needs the approval of a person who isn't its author: those named, else any one of them,
+  as today. On the user's own change with nobody else on the project, that is an override. A workflow names the
+  reviewers of its review steps itself, and may leave people out, such as for small fixes. So no review passes on
   agents' word alone unless a person accepted a workflow that says so.
 - **A workflow can set the second rule differently** (WF-12), such as two approvals, one of them the Architect's. That is
   its approval rule.
 - **A person can override the rules** and approve at once, whatever is missing. The review records what was, and members
   still reviewing are told to stop. An override approves this review only: the task's tests and other steps still have to
   pass. An agent can never override.
-- **After a later round,** a member's approval stands unless the round touches what it looked at (§6.2). The user's
-  stands for the fixes the others asked for. When the round changes a file none of their comments since is on, the user
-  is asked again. The user sees what changed since the approval, and can take it back until the review is approved.
+- **After a later round,** a member's approval stands unless the round touches what it looked at (§6.2). A person's
+  stands for the fixes the others asked for. When the round changes a file none of their comments since is on, the
+  person is asked again. They see what changed since the approval, and can take it back until the review is approved.
 
 A workflow's review steps use the same parts. There atm adds the members (§3.3).
 
@@ -835,8 +841,10 @@ members of its own, and gets what this one made in its brief.
 
 - **tests** always run again, and a loop is done only when they passed on its last commit;
 - **reviews and manual tests** stand, unless the fix touches what they looked at or the workflow says otherwise. atm
-  judges that from the files changed. A reviewer asked again gets only what changed;
-- **a user's approval** is asked last in its loop, once everything else passed. Only a refusal sends work back. In a review, the user may approve before the others (§5.3).
+  judges that from the files changed. A reviewer asked again gets what changed, and reads the whole again before its
+  verdict after several rounds (§5.3);
+- **a user's approval** is asked last in its loop, once everything else passed. Only a refusal sends work back. In a
+  review, the user may approve before the others (§5.3).
 
 **Going further back.** A verification can find that an earlier loop's work is wrong: the code review a wrong design, or
 a test run wrong code. That loop opens again with the reason. The loops after it go through their verifications again,
@@ -887,8 +895,8 @@ session takes it over with its steps as they are. `atm loop next` gives such a t
   may hold secrets.
 - **Code reviews** hold the review steps. Several reviewers need a verdict each, and an approval rule over them. The
   approved [agent reviewers design](agent-reviewers-design.md), not built yet, lets an agent's verdict count. The
-  approval rule replaces its `person` setting, so there is one way to say who must approve. A person adding a member to a review
-  allows it to comment and give a verdict there, whatever the project's `agent_review` setting is.
+  approval rule replaces its `person` setting, so there is one way to say who must approve. A person adding a member
+  to a review allows it to comment and give a verdict there, whatever the project's `agent_review` setting is.
 - **An agent's name.** A subagent may share its parent's session, and atm would take a reviewer for the builder. The
   agent reviewers design left this open. Here atm gives each attempt a name of its own when the step starts.
 - **The review mode** (`blocker`, `async`, `batch`, `none`) is what the default workflow goes by (§3.5). A workflow of
@@ -1112,10 +1120,10 @@ way is marked, so the metrics don't compare it with the others.
 
 **To prove first, with a small spike on Claude Code and Codex:** a member made for a loop and kept through several
 rounds of it, with its context, a model chosen then and a tool set, and whether it keeps to its role as well as one
-defined in a file; whether the hook keeps a session going through a whole workflow, and lets it stop when it asked the user something; a build and a long test running at
-once in two worktrees, the session told as each ends; reading a subagent's tokens; whether atm can tell two subagents
-of one session apart; which models a subagent can be given in each harness, for the model maps; and one task taken
-through with no subagents at all.
+defined in a file; whether the hook keeps a session going through a whole workflow, and lets it stop when it asked the
+user something; a build and a long test running at once in two worktrees, the session told as each ends; reading a
+subagent's tokens; whether atm can tell two subagents of one session apart; which models a subagent can be given in
+each harness, for the model maps; and one task taken through with no subagents at all.
 
 ## 8. Where definitions live, and trust
 
@@ -1145,7 +1153,9 @@ told and which test commands a session is given. So:
   gets it. The rest of I35 stays: only on the user's command, only atm's own entry, everything else in the file left as
   it was, and a command that takes it out again. The install says what it wrote. The hook runs atm alone. What it says
   about steps is atm's own text, with task keys and the step names of an accepted workflow, never the text of a task.
-- **I23's rule on open comments changes for a person.** Today a review can't be approved with a comment open, even by an override. A person's override now lifts every rule (§5.3), and the review records what was missing. For agents the rule stays.
+- **I23's rule on open comments changes for a person.** Today a review can't be approved with a comment open, even by
+  an override. A person's override now lifts every rule (§5.3), and the review records what was missing. For agents
+  the rule stays.
 - **What passes between members is data.** A task, a diff, test output, a review or an attempt's note for the retro may
   carry text meant to steer an agent. A brief keeps such text apart from its instructions. A task that must not go
   through on agents' word alone needs user approval in its workflow.
