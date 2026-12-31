@@ -35,6 +35,8 @@ flowchart LR
   workflow[Factory workflow] --> steps[(The task's steps<br/>held by atm)]
   team[Team] --> broker[Broker<br/>atm's suggestion]
   metrics[Metrics] --> broker
+  budget[Token budget<br/>what is spent and left] --> broker
+  steps -- "tokens of each attempt" --> budget
   steps -- "ready steps" --> broker
   broker -- "step and suggested member" --> session
   session -- starts --> agents[Agent members<br/>its subagents]
@@ -51,6 +53,7 @@ flowchart LR
 | **Broker** | suggesting a member for each ready step, and saying why | a rule in atm |
 | **Executor** | starting the members, giving them their brief, recording results, talking to the user | the user's session, with a skill |
 | **Metrics** | how agent members did, by model, type, cost and more | worked out from the steps |
+| **Token budget** | what was spent, what is left, and what the next step is likely to cost (§6.9) | worked out from the steps, with the user's prices and limits |
 
 ## 3. Tasks, steps and other names
 
@@ -98,6 +101,7 @@ a **factory workflow**.
 | `StepAttempt` | one member doing one step once: who, the model, the result, time, tokens. A retry is a new attempt |
 | `MemberSuggestion` | the broker's answer: a ranking of members, and why |
 | `ApprovalRule` | how many approvals, or which ones, a review needs |
+| `TokenUsage`, `ModelPrice`, `TokenBudget` | the tokens of an attempt, what a model's tokens cost, and what may be spent and is left (§6.9) |
 
 ### 3.1 What a task is like
 
@@ -543,6 +547,42 @@ flowchart LR
 - **It builds on what is there.** `/atm-plan-sprint` gets the refinement, and `/atm-close-sprint` the demo and the retro.
   Each can be left out, and a sprint without a factory stays as it is.
 
+### 6.9 Token economics
+
+The **token budget** is one place that answers three questions. The metrics look back at how members did. The budget
+looks ahead at what can still be spent.
+
+| Question | From |
+|---|---|
+| What was spent, by task, sprint, member and model? | the tokens each attempt recorded, and the session's own, which would otherwise go unseen |
+| What is left? | the user's limits, less what was spent, and what the session reports of the provider's limits |
+| What will this step cost? | earlier attempts at such steps, by kind, complexity, size and model |
+
+**Who uses it:**
+
+- **the broker,** to choose a level's next model when the first is short: Opus in place of Fable (§3.2);
+- **the loop,** to pass over a step that no longer fits the budget, and, right after the first version, to weigh how much
+  to run at once and whether an early start pays (§6.7, §10);
+- **the workflow's limits,** to stop a task that has spent its share (§6.2);
+- **the user,** on the sprint's page: spent, left, and where it went. The retro reads the same.
+
+**Two ways of paying** need two kinds of limit:
+
+- **By the token:** the user states each model's price, for input, cached input and output, and a budget in money for a
+  task, a sprint or a day.
+- **A subscription:** a token has no price, and what is scarce is the allowance until it resets. The user states how much
+  of it the factory may use. When a harness says a limit is reached, the session reports it, and atm leaves that model
+  out until the reset.
+
+**What isn't known is said.** Not every harness reports tokens (§7). Spending is then shown as "at least" what was
+recorded, with the number of attempts that reported nothing, and rounds and time are the limits that hold.
+
+**Only a person sets or raises a limit.** An agent may say one is too low.
+
+What is stored apart is the prices, the user's limits, and a provider's limit the session reported. Everything else is
+worked out from the attempts, so there is no second record to keep in step. A price is kept with each attempt as it was then, so a new price doesn't change old costs.
+ATM-1472 has the detail, with the metrics.
+
 ## 7. Any harness
 
 A harness drives the factory with atm's commands and a skill. What the public documentation says of three of them (read
@@ -635,7 +675,7 @@ broker's suggestions, the skill and hook for Claude Code and Codex, and a report
 3. **The team,** its model maps, its acceptance, and writing it as the harness's subagents.
 4. **Task profiles, workflows and steps,** with the skill, the hook and the sprint's refinement. Members are matched by
    capability and level.
-5. **Metrics,** recorded from step 4 on and reported here.
+5. **Metrics and the token budget** (§6.9), recorded from step 4 on, reported and applied here.
 6. **Steps of several tasks at once** (§6.6), within the user's limits. It needs a branch per task (ATM-1149, in the
    backlog, its rules and git operations already built) and the merge step. Until then a task's own verifications run
    side by side, one task at a time.
@@ -647,9 +687,9 @@ each time a step ends. It weighs:
 
 - **the graph:** which steps hold up the most work, and how long each is likely to take, from the metrics;
 - **the machine:** the processors and memory the user allots to the project, against what each step says it needs;
-- **the tokens,** where the harness reports them: budgets, rate limits, and what parallel work costs in conflicts and
-  repeated verifications. Two tasks changing the same files may cost more tokens than the time saved is worth, and the
-  user says what an hour is worth.
+- **the tokens,** from the token budget (§6.9), and what parallel work costs in conflicts and repeated verifications.
+  Two tasks changing the same files may cost more tokens than the time saved is worth, and the user says what an hour
+  is worth.
 
 **Early starts (§6.7) come with it,** as the same weighing decides them.
 
