@@ -6,8 +6,8 @@ and is what phase 1, *Members in reviews*, is built from.
 ## 1. In short
 
 1. **A team is a list of members,** agents and people, kept in the project's store and synced with it (§2, §4).
-2. **A member is written as a short Markdown file** (§3): a few settings on top, and what the member should know as text.
-   The file is how it is written and read. What is kept is a record.
+2. **A member is a record** (§2, §3): a few fields, and what the member should know as text. How it is stored is the
+   store's own matter.
 3. **Capabilities and levels are lists of the project,** as its task types are (§2.3).
 4. **What a harness can do, and which model it uses for a level, is kept on each machine** (§5), as it depends on the
    person's harness and plan.
@@ -179,59 +179,35 @@ Linguist where there is one:
 - **Only an entry's name and number are used.** No text is copied from either vocabulary, and atm works the same without
   them.
 
-## 3. How a member is written
+## 3. Writing and reading a member
 
-**A member is a record in the project's store, beside its tasks** (§4). There is no folder of member files, in
-`.agentic-task-manager/` or elsewhere in the repository. The file below is the form it is written and read in:
-`atm team edit ava --file ava.md` reads it into the record, and `atm team show ava` prints the record in the same form.
+**A member is a record in the project's store, beside its tasks** (§4). §2 is its schema. How a store writes it down is the
+store's own matter, so this design has no file format, and there is no folder of member files in the repository.
 
-| Where a member could be kept | For | Against |
-|---|---|---|
-| **The project's store** (recommended) | one team in every branch and worktree, reaching everyone with `atm sync`, as tasks do | not seen in a pull request |
-| Files in the repository, such as `.agentic-task-manager/members/` | opened in any editor, reviewed in a pull request | each branch has its own version of the team, and a change needs a commit and a merge to reach the others |
+An example, with the fields of §2.1:
 
-It is Markdown with its settings on top:
+| Field | Value |
+|---|---|
+| `id`, `name`, `role` | `ava`, Ava, Architect |
+| `capabilities` | `architecture`, `design-review`, `rust` |
+| `level`, `tools` | L3, `reviews` |
+| `documents` | `docs/layered-architecture.md`; `docs/guides/rust.md` for `crates/**` |
+| `icon`, `color` | `landmark`, purple |
+| context | You review whether a change belongs where it is. Rules live in the layer that owns them, and front ends hold none. Propose the smallest change that solves it. |
 
-```markdown
-+++
-id = "ava"
-name = "Ava"
-role = "Architect"
-capabilities = ["architecture", "design-review", "rust"]
-level = "L3"
-tools = "reviews"
-icon = "landmark"
-color = "purple"
-documents = [
-  { path = "docs/layered-architecture.md" },
-  { path = "docs/guides/rust.md", for = "crates/**" },
-]
-revision = "7c1e09ab"
-+++
-You review whether a change belongs where it is.
+**It is written as a task is:**
 
-- Rules live in the layer that owns them, and front ends hold none.
-- Ask what a new trait or type names in the real world. If nothing, say so.
-- Propose the smallest change that solves it.
-```
+- **On the Team page,** in a form, with the context in a Markdown editor.
+- **With a command that names the fields to change:** `atm team edit ava --level L2 --add-capability svelte`. A longer
+  context comes from a file, with `--context-file`, as a task's description does.
+- **Several members at once** with `atm team add --json-file`, as an agent adds tasks.
 
-| Format | For | Against |
-|---|---|---|
-| **Markdown with TOML settings on top** (recommended) | most of a member is prose, and this shows it as prose. The settings are strict, with one way to write each thing | two notations in one file |
-| Markdown with YAML settings on top | known from harnesses' own agent files | YAML reads some words as other values, such as `no` as false, and atm has no parser for it |
-| TOML alone | one notation | a page of text inside quotes |
-| JSON | what atm's other settings use | hard to read and write by hand |
+**Only the fields that were changed are written,** by the page too. So two people who change different fields don't undo each
+other's work. When both change the same one, such as the context, the second is refused and shown what changed. The page
+knows the revision it started from, and a command gives it with `--revision`.
 
-**TOML for workflows too.** One notation for both means one parser and one thing to learn. The workflow's design
-([factory-workflow-design.md](factory-workflow-design.md)) still compares formats, and a different choice there would
-be taken here as well. The parser is the `toml` crate, whose errors name the line. atm-review uses it already.
-
-**A file written back can't undo a newer change.** `show` prints the `revision`, and `edit` refuses a file made from an
-older one, saying what changed since. A new member's file has none. Only an avatar changed since isn't noticed, as it is
-not part of the revision.
-
-**A file is refused with every problem in it at once,** each with its line, so an agent can fix them together. A setting
-atm doesn't know is an error, not ignored: a misspelled `tool =` would otherwise leave a member with the default tools.
+**Every problem is named at once,** each with its field, so an agent can fix them together. A field atm doesn't know is an
+error, not ignored: a misspelled `tool` would otherwise leave a member with the default tools.
 
 ### 3.1 What reaches the member
 
@@ -376,27 +352,38 @@ used. Where the store can tell, the page says that two definitions were merged, 
 project's own, and a later change isn't carried over. Documents that aren't there are named. A copied member is accepted
 as any other is.
 
-**To share a member with other people,** `atm team export <id>` writes it to a file, and `atm team add --file` reads it
-elsewhere. The file is the one of §3, with the definition of every capability the member has. Those of atm are in it too,
-as an older atm may not know one that a newer atm brings:
+**To share a member with other people,** `atm team export <id>` writes it to a file, and `atm team add --json-file` reads
+it elsewhere. The file holds the fields of §2 as JSON, as atm's commands print and read it with `--json`. With them
+comes the definition of every capability the member has. Those of atm are in it too, as an older atm may not know one that
+a newer atm brings:
 
-```toml
-capabilities = ["documentation", "house-style"]
-
-[[capability]]
-id = "documentation"
-label = "Documentation"
-covers = "Writing and correcting a project's documents"
-identity = "atm:documentation"
-entry = "oasf 1.2.0: 608"
-
-[[capability]]
-id = "house-style"
-label = "House style"
-covers = "Wording, headings and names as the project's style guide asks"
-identity = "k7m2x9qd4t1c"
+```json
+{
+  "format": 1,
+  "id": "mia",
+  "name": "Mia",
+  "role": "Editor",
+  "level": "L2",
+  "capabilities": ["documentation", "house-style"],
+  "capability_definitions": [
+    {
+      "id": "documentation",
+      "label": "Documentation",
+      "covers": "Writing and correcting a project's documents",
+      "identity": "atm:documentation",
+      "entry": "oasf 1.2.0: 608"
+    },
+    {
+      "id": "house-style",
+      "label": "House style",
+      "covers": "Wording, headings and names as the project's style guide asks",
+      "identity": "k7m2x9qd4t1c"
+    }
+  ]
+}
 ```
 
+- **The file has a format number,** as it leaves the store and a later atm must still read it.
 - **Its capabilities keep their meaning** (§2.5), copied or shared.
 - **What belongs to the project stays there:** the documents and the image are named and not carried, and the reader is told
   which are missing.
@@ -534,8 +521,8 @@ of them.
 
 | Command | Who | What it does |
 |---|---|---|
-| `atm team list`, `show <id>`, `gaps` | anyone | prints the team, a member as a file, what is missing |
-| `atm team add --file <file>…`, `edit <id> --file <file>` | anyone | writes a member. It is accepted on the page |
+| `atm team list`, `show <id>`, `gaps` | anyone | prints the team, a member, what is missing |
+| `atm team add`, `edit <id>`, with an option for each field, or `add --json-file <file>` | anyone | writes a member. It is accepted on the page |
 | `atm team retire <id>`, `restore <id>` | a person | takes a member out, or brings it back |
 | `atm team copy --from <project>` | a person | copies a team |
 | `atm team export <id>…` | a person | writes members to files that other people can add |
@@ -604,7 +591,7 @@ For phase 1, in this order. Each has its tests, and those up to 4 change nothing
 | 2 | `atm-factory`: checking a definition, the revision, the model for a level, the brief. With its ADR | 1 |
 | 3 | Members in the project's store; accepted members and harness definitions on the machine | 1 |
 | 4 | Harness definitions for Claude Code and Codex, from what the spike proved | 2, 3, the spike |
-| 5 | `atm team` and `atm harness`, reading and writing the file, with every problem named | 2, 3 |
+| 5 | `atm team` and `atm harness`, writing and reading members, with every problem named | 2, 3 |
 | 6 | Accepting, the checks before use, the refusals and the threat model | 5 |
 | 7 | The Team page, with accepting a change, and the avatars there and in reviews | 6 |
 | 8 | The tool sets installed by `atm agents install` | 4 |
@@ -615,15 +602,14 @@ Adding a member to a review and what the session does with it are in the executo
 
 ## 13. Open questions
 
-1. **Is a member written as Markdown with TOML settings on top, and kept as a record (§3)?** *Recommended: yes.*
-2. **Does a member have no cost of its own (§2.1)?** *Recommended: yes. Prices are stated for each model, and a member's
+1. **Does a member have no cost of its own (§2.1)?** *Recommended: yes. Prices are stated for each model, and a member's
    cost is what its work did cost.*
-3. **Does a changed member stop being used until a person accepts it (§6.1)?** *Recommended: yes. It interrupts work after
+2. **Does a changed member stop being used until a person accepts it (§6.1)?** *Recommended: yes. It interrupts work after
    a sync, and no agent acts on text nobody here has read.*
-4. **Are harness definitions kept on each machine, and not in the project (§4)?** *Recommended: yes, as people on one
+3. **Are harness definitions kept on each machine, and not in the project (§4)?** *Recommended: yes, as people on one
    project have different harnesses and plans.*
-5. **Does atm bring example teams, or only the skill that proposes one (§7)?** *Recommended: only the skill. A ready team
+4. **Does atm bring example teams, or only the skill that proposes one (§7)?** *Recommended: only the skill. A ready team
    would be taken as it is, and wouldn't know the project.*
-6. **Does a capability get an identity that travels with it, whether atm brought it or a project added it (§2.5)?**
+5. **Does a capability get an identity that travels with it, whether atm brought it or a project added it (§2.5)?**
    *Recommended: yes. Anyone adds what they need at once, and a member keeps its meaning in any project. The identity has
    to be there from the first version, as members shared without one couldn't be matched later.*
