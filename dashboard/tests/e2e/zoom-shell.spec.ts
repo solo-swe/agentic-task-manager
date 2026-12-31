@@ -687,6 +687,15 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
       await page.locator('#tab-strip-new').click();
       await expect.poll(() => tabNames(page)).toHaveLength(2);
       await expect.poll(gap).toBeLessThanOrEqual(8);
+      await expect(page.getByRole('tablist', { name: 'Tabs' }).getByRole('button', { name: 'New tab' })).toHaveCount(0);
+
+      for (let opened = 3; opened <= 16; opened++) {
+        await page.locator('#tab-strip-new').click();
+        await expect.poll(() => tabNames(page)).toHaveLength(opened);
+      }
+      const strip = page.locator('#tab-strip .tab-strip');
+      expect(await strip.evaluate((s) => s.scrollWidth > s.clientWidth)).toBe(true);
+      await expect.poll(gap, { message: 'the tab just opened, shown in full: not under +' }).toBeGreaterThanOrEqual(0);
     },
   );
 

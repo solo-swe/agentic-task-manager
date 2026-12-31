@@ -129,7 +129,9 @@ what atm serves.
 
 - **The tab strip's + sits right after the last tab** (ATM-1461): in the macOS app a tab with a long title left a gap
   before +, the strip sized by the title's whole width. + is the strip's last item now, kept at its right edge when
-  the tabs overflow, and a tab is at most 200 px wide.
+  the tabs overflow without covering the tab just shown, and a tab is at most 200 px wide.
+- **The app's open tabs come back after a restart** (ATM-1461): every tab, in order, the one shown shown, where the
+  open ones closed on quit before.
 - **A review's new comments can be found** (ATM-1477): "8 new" on the Threads toggle covered its count, did nothing
   when clicked, and stayed when the new comments were replies in folded (resolved) threads or in threads the filter
   hid, as they were never drawn to be seen. It is a button of its own now, over the toggle's corner as before, saying

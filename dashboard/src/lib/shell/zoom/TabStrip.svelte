@@ -97,45 +97,47 @@
      nothing of any screen's. The pinned first, as their icons; each tab its place's icon and name, its crumbs on hover;
      a drag reorders them within their group, a middle click closes one; its menu is the right-click's -->
 <div class="tab-strip-row" id="tab-strip">
-  <div class="tab-strip" role="tablist" aria-label="Tabs" bind:this={strip}>
-    {#each all as tab, index (tab.id)}
-      {@const shown = shownOf(tab)}
-      {@const current = tab.id === appTabs.active}
-      <div
-        class="strip-tab"
-        class:current
-        class:pinned={tab.pinned}
-        class:dragging={dragged === tab.id}
-        class:drop-before={over === index}
-        class:drop-after={over === all.length && index === all.length - 1}
-        data-tab={tab.id}
-        title={shown.crumbs}
-        role="presentation"
-      >
-        <button
-          class="strip-tab-select"
-          id="{TAB_ID_PREFIX}{tab.id}"
-          role="tab"
-          aria-selected={current}
-          aria-label={shown.title}
-          tabindex={current ? 0 : -1}
-          onclick={() => onclick(tab)}
-          onauxclick={(e) => onauxclick(e, tab)}
-          onpointerdown={(e) => onpointerdown(e, tab)}
-          ><Icon name={shown.icon} size={14} />{#if !tab.pinned}<span class="strip-tab-title">{shown.title}</span
-            >{/if}</button
+  <div class="tab-strip" bind:this={strip}>
+    <div class="tab-strip-tabs" role="tablist" aria-label="Tabs">
+      {#each all as tab, index (tab.id)}
+        {@const shown = shownOf(tab)}
+        {@const current = tab.id === appTabs.active}
+        <div
+          class="strip-tab"
+          class:current
+          class:pinned={tab.pinned}
+          class:dragging={dragged === tab.id}
+          class:drop-before={over === index}
+          class:drop-after={over === all.length && index === all.length - 1}
+          data-tab={tab.id}
+          title={shown.crumbs}
+          role="presentation"
         >
-        {#if !tab.pinned}
           <button
-            class="strip-tab-close"
-            aria-label="Close {shown.title}"
-            title="Close"
-            tabindex="-1"
-            onclick={() => tabs.close(tab.id)}><Icon name="x" size={12} /></button
+            class="strip-tab-select"
+            id="{TAB_ID_PREFIX}{tab.id}"
+            role="tab"
+            aria-selected={current}
+            aria-label={shown.title}
+            tabindex={current ? 0 : -1}
+            onclick={() => onclick(tab)}
+            onauxclick={(e) => onauxclick(e, tab)}
+            onpointerdown={(e) => onpointerdown(e, tab)}
+            ><Icon name={shown.icon} size={14} />{#if !tab.pinned}<span class="strip-tab-title">{shown.title}</span
+              >{/if}</button
           >
-        {/if}
-      </div>
-    {/each}
+          {#if !tab.pinned}
+            <button
+              class="strip-tab-close"
+              aria-label="Close {shown.title}"
+              title="Close"
+              tabindex="-1"
+              onclick={() => tabs.close(tab.id)}><Icon name="x" size={12} /></button
+            >
+          {/if}
+        </div>
+      {/each}
+    </div>
     <button class="strip-button strip-new" id="tab-strip-new" title="New tab" aria-label="New tab" onclick={newTab}
       ><Icon name="plus" size={14} /></button
     >
@@ -205,7 +207,11 @@
     gap: var(--space-1);
     min-width: 0;
     overflow-x: auto;
+    scroll-padding-inline-end: calc(14px + 2 * var(--space-2) + var(--space-1));
     scrollbar-width: none;
+  }
+  .tab-strip-tabs {
+    display: contents;
   }
   .tab-strip::-webkit-scrollbar {
     display: none;
