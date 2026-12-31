@@ -41,8 +41,9 @@ sequenceDiagram
   R->>A: closes its comments, verdict: approved
 ```
 
-**A job is what one member has to do on one review now.** Everything that is new for Ava on CR-7 is one job, however many
-comments and rounds it holds. **An attempt is one go at a job,** as an attempt at a step is in the overall design.
+**A job is what one member has to do on one review now.** Everything that is new for Ava on CR-7 is one job, however
+many comments and rounds it holds. **An attempt is one go at a job.** In phase 2 a workflow's review step is such a
+job, and its attempts are the same records.
 
 ### 2.1 Where a reviewer stands
 
@@ -66,6 +67,9 @@ stateDiagram-v2
 
 **None of these is stored.** atm works them out from the reviewers, the verdicts, the comments, the rounds and the leases,
 as it works out a task's steps. So nothing has to be corrected after a sync.
+
+**A question doesn't take an approval back.** When a person replies to Ava or names it after its approval, Ava has a
+job, and the approval counts meanwhile. The page shows both: "Approved, has a question to answer".
 
 ## 3. When a member has a job
 
@@ -95,8 +99,11 @@ tell. It gets one more kind of line, and nothing else has to be started:
 {"review": "CR-7", "kind": "job", "member": "ava", "name": "Ava", "why": ["round 2", "2 replies"]}
 ```
 
-1. **Only on the machine of the person who added the member.** Adding Ava spends that person's tokens. A request that came
-   with a sync must not start work on another's machine. There the page shows it, with *Run it here*.
+1. **Only on the machine where the member was added.** Adding Ava spends tokens there, and a request that came with a
+   sync must not start work on any machine. So the machine keeps a note of its own when a person adds a member on it,
+   and only that note starts jobs by themselves. The synced record says who the reviewers are and starts nothing, as
+   anyone who can push could have written it. Everywhere else, the person's other machines included, the page has *Run
+   it here*, which makes such a note.
 2. **First the session that answers the review,** as it is at work on it. After two minutes, every other session that
    listens on the project here is told too.
 3. **The first to start the job has it.** Starting takes the lease (§5), and a second session is told who has it.
@@ -106,7 +113,8 @@ builder's. That it was really a subagent is the session's word (§9 of the overa
 person's approval stays among the rules.
 
 **atm's hook tells it as well,** for a session that forgot its watch, as it tells unread comments today. It holds a
-session's turn only for a job on a review that session answers.
+session's turn only for a job on a review that session answers. It reads only the open reviews that have a note on
+this machine, never all reviews, as it runs at the end of every turn.
 
 ## 5. An attempt
 
@@ -135,14 +143,15 @@ job is taken, or there is no job. The same command starts a workflow's step in p
 | `atm review submit --approve` or `--request-changes` | its verdict, which ends its part |
 
 - **With `--attempt`, atm writes the member's name:** "Ava (agent)". It takes the session from the environment as
-  today, and refuses an ID that isn't that session's, or whose lease is over.
+  today, and refuses an ID that isn't that session's, or whose job
+  another session took (§5.4).
 - **These are all it can do.** Any other change with a review attempt's ID is refused.
 - **On an open review every job ends with a verdict,** a job of one reply too. After a reply alone the verdict often
   stays what it was, and giving it again says that the member considered it. On a decided review the job ends with the
   reply.
 - **After several rounds it reads the whole change again** before it approves, and not only what is new.
-- **The author hears of its comments once it gave its verdict,** all together. Otherwise the author's session would
-  start fixing the first while the member still writes the second.
+- **The author hears of its comments when the attempt ends,** all together, with a verdict or without. Otherwise the
+  author's session would start fixing the first while the member still writes the second.
 - **What is the session's stays the session's.** A subagent runs in its session's name, so atm would show it the
   session's unread comments and count them as read. With `--attempt`, atm prints no reminder and leaves the inbox
   alone. The hook does the same where the harness tells it that a subagent is at work, which the spike checks.
@@ -150,6 +159,12 @@ job is taken, or there is no job. The same command starts a workflow's step in p
 **It works on the round's commit,** never on the files as they lie there, as the author may be changing them. The
 brief names the commit. To build or run something, the member uses a worktree at that commit. The session makes one
 where the harness doesn't. Without one it reads through git and runs nothing.
+
+- **One worktree for each member and review,** moved to the new commit with each round. `atm factory end` says when it
+  can go: once the review is decided, or the member taken off. atm's lists of worktrees show it as a reviewer's, and
+  not as somebody's work.
+- **A round of uncommitted changes has no commit.** There the member reads the change through atm and runs nothing.
+  The page says so when a member is added.
 
 ### 5.3 Going on, or starting anew
 
@@ -167,9 +182,12 @@ When the session was told to go on and the subagent is gone, `atm factory brief 
 - **The session ends it** with `atm factory end a1`, with the tokens where the harness tells them. The attempt is then
   stored and synced: the member and its revision, the review and round, the model, the times and the outcome.
 - **The lease lasts ten minutes** and is renewed by every command with the attempt's ID, and by the session's watch
-  while it runs. So a member that reads for half an hour keeps it, and a session that died loses it.
-- **An attempt without a verdict is stopped.** The job is there again, and the next brief says what was already
-  written. Its comments stay.
+  while it runs. A session that died loses it.
+- **A lease that ran out isn't the end of the attempt.** It goes on with the member's next command, as long as nobody
+  else took the job, as a task's lapsed claim is given back today. So Ava can read or test for an hour, and its
+  verdict still counts. Only when the job was taken is it refused.
+- **An attempt that ends without a verdict,** or whose job was taken, is stopped. The job is there again, and the next
+  brief says what was already written. Its comments stay.
 - **After two stopped attempts in a row** the job isn't offered by itself any more. The review says so, and a person
   can start it again.
 
@@ -186,18 +204,32 @@ own, these are:
 | **Reviewers** | everyone added as a reviewer has approved, and the approval still stands (§6.3) |
 | **A person** | a person who isn't the author has approved. When people are named as reviewers, it is one of them |
 
-**For a review with no member the rules come to what holds today:** a person approves it, and with no comment open it
-is approved at once. In phase 2 a workflow brings rules of its own, such as two approvals of which one is the
-Architect's, in place of the last two.
+In phase 2 a workflow brings rules of its own, such as two approvals of which one is the Architect's, in place of the
+last two.
+
+**Naming members leaves people's part as it is.** Today, once somebody is named as a reviewer, only those named decide
+and resolve others' comments. That stays so for the people named. With only members named, any person but the author
+decides and resolves, as if nobody were named.
+
+**What changes for everyone,** also in a project without a team:
+
+| | Today | With the rules |
+|---|---|---|
+| Several people are named | one of them decides | all of them approve |
+| Nobody is named | anyone but the author and the worker decides, and the rule doesn't ask whether that is an agent | a person does |
+| A comment is open | approving is refused | the approval is kept, and counts once the comment is resolved (§6.2) |
+| A person overrides | only who may decide. Open comments still stand in the way | every rule (§6.4) |
+
+The usual case feels the same: one person approves a review without open comments, and it is approved.
 
 ### 6.2 Verdicts
 
 **Each reviewer has one verdict that counts,** the last they gave: *approved* or *asks for changes*, with the round it
 was given on. Earlier ones stay in the review's history.
 
-**A person can approve at any time,** also while comments are open or Ava hasn't finished. Today atm refuses that. Now
-the approval is kept, and the page says what is still missing: "Approved by you. It waits for Ava and 2 open
-comments". When the last of these is met, the review is approved with nobody having to come back.
+**A person can approve at any time,** also while comments are open or Ava hasn't finished. The approval is kept, and
+the page says what is still missing: "Approved by you. It waits for Ava and 2 open comments". When the last of these
+is met, the review is approved with nobody having to come back.
 
 **Changes asked for go back together.** When Ava asks for changes while Sean still reviews, the author isn't sent off
 yet. The review becomes *changes requested* once nobody is reviewing or has a job, so one round answers everybody. A
@@ -210,15 +242,19 @@ person's request for changes goes back at once.
 | a member's | never without a scope: it looks again, which is cheap for one that knows the change |
 | a person's | the round changes only files that a comment since their approval is on. Else they are asked again, and shown what changed |
 
+**That is for a review still open.** Once it was approved, a round starts afresh for everybody: the review waits
+again, and no earlier approval counts, as today. Otherwise a fix made after the approval could pass without anyone
+being asked.
+
 A person can take their approval back until the review is approved. **A comment on the review as a whole** is on no
 file, so a fix for it asks the person again. That errs on the safe side, and a comment that should not do so can be
 made on a file.
 
 ### 6.4 Overriding
 
-A person can approve whatever is missing, with a reason, as today. The review records which rules didn't hold. A
-member still reviewing is told with its next command, and atm refuses what it writes after. An agent can never
-override.
+A person can approve whatever is missing, with a reason. Today an override lifts only who may decide. This one lifts
+every rule, and leaves comments open as they are. The review records which rules didn't hold. A member still reviewing
+is told with its next command, and atm refuses what it writes after. An agent can never override.
 
 ### 6.5 The task
 
@@ -246,7 +282,7 @@ rules' own. The note on the task then says so: "Approved: by the rules of CR-7 (
 | The harness has no subagents | a session that didn't write the change takes the part of Ava itself. The one that wrote it is refused | "Waits for another session" |
 | The harness can't listen in the background | the session asks at its next turn, or when told to look | as without a session |
 | The attempt takes over an hour | nothing is stopped | "Reviewing for 1 h 10 min", and one notification |
-| Two machines ran the same job | both verdicts are kept, and the later one counts | both, in the history |
+| Two machines ran the same job, as *Run it here* was used on both | both verdicts are kept, and the later one counts | both, in the history |
 
 ## 9. What the user sees
 
@@ -330,13 +366,22 @@ waiting only for members isn't counted as waiting for the user.
 |---|---|
 | `ReviewerRecord`, `ReviewerVerdict`, `ReviewRule`, and whether the rules hold | atm-review |
 | `MemberJob`, when there is one, and the brief | atm-factory |
+| `JobNote`: a member was added on this machine | atm-db, on the machine |
 | `StepAttempt`, `AttemptId`, `AttemptOutcome` | atm-common; stored by atm-db with the project |
 | `AttemptLease` | atm-db, on the machine, beside the watches' leases |
 | Starting, ending, and the jobs of this machine's sessions | atm-lib, its `factory` module |
 
 **Verdicts are added and never changed,** each a record of its own, so two that come together from two clones don't
-undo each other. The review's decision is written once, by the call that made the last rule hold. When two calls find
-that together, the second finds the review approved already, and does nothing.
+undo each other. The review's decision is written by the call that made the last rule hold. When two calls find that
+together, the second finds the review approved already, and does nothing.
+
+**A sync can make the last rule hold with no call that did.** Hakan approves on one clone and Ava on another, and only
+together is it enough. So whoever syncs, `atm sync` or the service, asks the rules again for the reviews the sync
+changed. The decision's time is that of the last verdict or resolved comment it rests on, and not the time of writing.
+So two clones that find it at once write the same decision, and it stays one.
+
+**An attempt's ID is unique across clones.** `a1` is only what a person reads, as `CR-7` is for a review. The record
+holds the unique one, and a command takes either.
 
 **A review from an older atm** has names as reviewers and no verdicts. They count as people, and a decided review
 stays decided.
@@ -345,8 +390,9 @@ stays decided.
 
 - **A person's approval is always needed** in phase 1. So a change that talks Ava into approving gains nothing by it
   alone.
-- **Adding a member is a person's,** and starts work only on their own machine (§4).
-- **An attempt's ID is good for one review,** from one session, while its lease lasts. It isn't synced before the
+- **Adding a member is a person's.** It starts work only on a machine that has its own note of it, never by a synced
+  record (§4).
+- **An attempt's ID is good for one review,** from one session, until the attempt ends. It isn't synced before the
   attempt ended, and never stands for a person.
 - **What a member reads is data:** the change, the task and the comments, its own earlier ones too. The brief says so.
 - **A change from outside** is only read, by a member without web, browser and servers (§5.3 and §10 of the team's
@@ -355,9 +401,9 @@ stays decided.
   can push could have written; and a person's early approval, which stands for fixes they haven't seen in files with
   comments.
 
-The threat model gets an entry point (a request for a member that came with a sync) and two invariants: no agent's
-verdict approves a review alone, and none counts without an attempt. I23 changes: an agent may give a verdict as a
-member, by an attempt.
+The threat model gets an entry point (a request for a member that came with a sync) and invariants. No agent's verdict
+approves a review alone, and none counts without an attempt. A third says that a synced record starts no job. I23
+changes twice: an agent may give a verdict as a member, by an attempt, and a person's override lifts every rule.
 
 ## 13. What it splits into
 
@@ -365,7 +411,7 @@ These go with the team's tasks (§12 there, T1 to T11) into phase 1:
 
 | | Task | Builds on |
 |---|---|---|
-| R1 | Reviewers and verdicts as records, and the rules, with today's reviews unchanged | |
+| R1 | Reviewers and verdicts as records, and the rules, asked again after a sync, with the changes for everyone of §6.1 | |
 | R2 | Approving early, being asked again after a round, and overriding the rules | R1 |
 | R3 | Attempts and their leases | T1 |
 | R4 | When a member has a job, and the brief for a review | R1, R3, T2 |
@@ -381,8 +427,8 @@ R1 and R2 are useful without any member: two people can review one change.
 
 1. **Can a person approve while comments are open, with the approval kept until the rest is done (§6.2)?**
    *Recommended: yes, for every review. Today they have to come back for it.*
-2. **Does a job start only on the machine of the person who added the member (§4)?** *Recommended: yes, as it spends their
-   tokens.*
+2. **Does a job start by itself only on the machine where the member was added (§4)?** *Recommended: yes, as it spends
+   tokens there.*
 3. **Is the session that answers the review asked first, and any other after two minutes (§4)?** *Recommended: yes.
    The reviewer is a subagent with a context of its own either way.*
 4. **Does the app notify the user when a review waited ten minutes for a session (§8)?** *Recommended: yes, once for

@@ -178,6 +178,7 @@ a **factory workflow**.
 | `Team`, `TeamMember` | the team, and one member of it: an agent (Omar, a Rust Developer) or a person (Hakan) |
 | `Capability` | something a member can do that a task or a step can need |
 | `TaskProfile` | a task's complexity, impact, size and needed capabilities (§3.1) |
+| `MemberJob` | what a member has to do on a review now. In a workflow it is a review step ([members in reviews](factory-reviews-design.md)) |
 | `ModelLevel`, `ModelMap` | how strong a model a member needs, and each harness's models for each level (§3.2) |
 | `HarnessDefinition` | what atm knows of a harness: its features, its model map and how it gives a member its tools (§3.2, §7) |
 | `MemberTool` | a tool a member works with: an ability, a skill, an MCP server or a program (§3.2) |
@@ -456,8 +457,8 @@ A project that defines nothing gets the workflow that comes with atm. It asks fo
 | **What is stored** | nothing more: its attempts are the status changes and the reviews atm already keeps (§6.5). So it works in every store |
 | **Accepting it (§8)** | not needed, as it comes with atm |
 
-**One thing changes for everyone:** a review with several reviewers named needs all of them to approve (§5.3), where
-one was enough before.
+**A few things change for everyone,** in reviews: with several reviewers named all of them have to approve (§5.3),
+where one was enough before. [Members in reviews](factory-reviews-design.md#61-the-rules) lists the others.
 
 **A project grows from there,** one part at a time: a team, whose members the user adds to reviews (§5.3), then a workflow
 of its own, for some tasks first or for all.
