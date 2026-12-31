@@ -725,6 +725,121 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     expect(pathOf(page)).toBe('/workspaces');
   });
 
+  test('a tab opened by ⌘-click after the one shown, closed by ⌘W and reopened with its history (ATM-1455)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    const tabs = page.locator('#tab-strip [role="tab"]');
+    await expect(tabs).toHaveCount(1);
+    await page
+      .locator('.kanban-card[data-id="T-001"] a')
+      .first()
+      .click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
+
+    await tabs.nth(1).click();
+    await expect.poll(() => addressOf(page)).toContain('T-001');
+    const opened = addressOf(page);
+    await crumb(page, 'project').click();
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await tasksServer.chooseMenu({ kind: 'close_tab' });
+    await expect(tabs).toHaveCount(1);
+    await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+    await expect(tabs).toHaveCount(2);
+    await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
+    await page.locator('#app-back').click();
+    await expect.poll(() => addressOf(page)).toBe(opened);
+  });
+
+  test('a tab pinned and unpinned from its menu (ATM-1455): an icon at the strip’s start, then a tab with its title and × again', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/kanban`);
+    await page.locator('#tab-strip-new').click();
+    const last = page.locator('#tab-strip .strip-tab').last();
+    await last.click({ button: 'right' });
+    await page.locator('#app-context-menu [data-item="pin"]').click();
+    const first = page.locator('#tab-strip .strip-tab').first();
+    await expect(first).toHaveClass(/pinned/);
+    await expect(first.locator('.strip-tab-title, .strip-tab-close')).toHaveCount(0);
+
+    await first.click({ button: 'right' });
+    await page.locator('#app-context-menu [data-item="unpin"]').click();
+    await expect(page.locator('#tab-strip .strip-tab.pinned')).toHaveCount(0);
+    await expect(page.locator('#tab-strip .strip-tab .strip-tab-title')).toHaveCount(2);
+  });
+
+  test(
+    'tabs reordered by dragging (ATM-1455): a tab dropped before another moves there, and a click after it still shows it',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await inTheApp(tasksServer);
+      tasksServer.addProject('second', 'minimal', 'Second Project');
+      const id = tasksServer.projectId;
+      await page.goto(`/projects/${id}/kanban`);
+      await page.locator('#tab-strip-new').click();
+      const names = () => page.locator('#tab-strip [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.ariaLabel));
+      await expect.poll(names).toEqual(['Kanban · Standard Project', 'Workspaces']);
+      const [from, to] = [page.locator('#tab-strip .strip-tab').nth(1), page.locator('#tab-strip .strip-tab').first()];
+      const [a, b] = [(await from.boundingBox())!, (await to.boundingBox())!];
+      await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(b.x + 4, b.y + b.height / 2, { steps: 8 });
+      await page.mouse.up();
+      await expect.poll(names).toEqual(['Workspaces', 'Kanban · Standard Project']);
+      await page.locator('#tab-strip [role="tab"]').nth(1).click();
+      await expect.poll(() => pathOf(page)).toBe(`/projects/${id}/kanban`);
+    },
+  );
+
+  test('nothing of a screen’s in row 1 (ATM-1455): on every screen, the menus, the tabs and the window’s buttons alone', async ({
+    page,
+    tasksServer,
+  }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nOne part.\n'));
+    const screens = [
+      '/workspaces',
+      '/projects',
+      `/projects/${id}`,
+      `/projects/${id}/kanban`,
+      `/projects/${id}/list`,
+      `/projects/${id}/reviews`,
+      `/projects/${id}/reviews/CR-2`,
+      `/projects/${id}/tasks/T-001`,
+      `/projects/${id}/documents`,
+      `/projects/${id}/documents/docs/design.md`,
+      '/settings',
+    ];
+    const row = () =>
+      page.locator('#app-titlebar').evaluate((bar) => [...bar.children].map((part) => part.id || part.className));
+    const platforms = [
+      { name: 'macOS', shell: tasksServer.windowShell, parts: ['tab-strip'] },
+      {
+        name: 'Linux',
+        shell: { system_menu_bar: false, system_window_buttons: false, system_title_bar: false },
+        parts: ['app-menus', 'tab-strip', 'window-buttons'],
+      },
+    ];
+    for (const { name, shell, parts } of platforms) {
+      tasksServer.windowShell = shell;
+      for (const screen of screens) {
+        await page.goto(screen);
+        await expect(page.locator('#tab-strip')).toBeVisible();
+        await expect.poll(row, { message: `${screen} on ${name}` }).toEqual(parts);
+      }
+    }
+  });
+
   test('with the switch off: the sidebar and the tabs as before, no crumbs', async ({ page, tasksServer }) => {
     await inTheApp(tasksServer, false);
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);

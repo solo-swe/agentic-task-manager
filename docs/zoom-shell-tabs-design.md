@@ -295,7 +295,7 @@ already, a frozen tab shows as pinned.
 |---|---|
 | macOS | the traffic lights at its left, then the tabs; its free space drags the window |
 | Windows, atm's own title bar | the menus (≡) at its left, the tabs, the window's buttons at its right |
-| Windows, the system's title bar (ATM-1026) | the system's bar above; row 1 is the tabs alone |
+| Windows, the system's title bar (ATM-1026) | the system's bar above; row 1 is the menus (≡), which have no other place there, and the tabs; no window buttons, and the system's bar drags the window (Hakan, CR-666) |
 | Linux | as Windows |
 | A browser (the webapp) | none, nor rows 2 and 3: the webapp has no zoom shell (its layout is the app's only), the browser's own tabs are the tabs |
 
