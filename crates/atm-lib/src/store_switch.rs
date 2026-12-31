@@ -1,74 +1,120 @@
 use std::sync::Arc;
 
-use atm_common::project_config::{DataLocation, ProjectStores};
-use atm_common::{ConfigValues, ProjectConfig, ProjectPath, Result, TASK_DIR};
+use atm_common::project_config::{
+    DataLocation, ProjectStores, REVIEWS_KEY, ReviewStoreKey, TaskStoreKey,
+};
+use atm_common::{CommitSha, ConfigValues, ObjectId, ProjectConfig, ProjectPath, Result, TASK_DIR};
 use atm_db::LocalRecord;
-use atm_vcs::Rev;
+use atm_review::ReviewStore as _;
+use atm_review::open::DEFAULT_REVIEW_STORE;
+use atm_vcs::{Rev, VersionControl};
 
-use crate::convert::{carry_reviews, carry_tasks, everything};
+use crate::convert::{carry_reviews, carry_tasks, everything, refuse_unreadable};
 use crate::project::{Project, ProjectRuntime};
 
-/// The stores `config` names: its `store` and `reviews`, each's default when it names none.
-///
-/// # Errors
-/// A review store `config` names that atm doesn't have.
-pub fn named_stores(config: &ProjectConfig) -> Result<ProjectStores> {
-    Ok(ProjectStores {
-        store: crate::stores::store_key(config).to_owned(),
-        reviews: atm_review::open::review_store_key(config)?.to_owned(),
-    })
+/// The stores `config` names: its `store` and `reviews`, each's default when it names none, known to this atm or not.
+#[must_use]
+pub fn named_stores(config: &ProjectConfig) -> ProjectStores {
+    ProjectStores {
+        store: TaskStoreKey::new(crate::stores::store_key(config)),
+        reviews: ReviewStoreKey::new(config.get(REVIEWS_KEY).unwrap_or(DEFAULT_REVIEW_STORE)),
+    }
 }
 
 fn has_store(runtime: &dyn ProjectRuntime, stores: &ProjectStores) -> bool {
-    runtime.stores().keys().any(|key| key == stores.store)
+    runtime.stores().keys().any(|key| stores.store == *key)
         && atm_review::open::review_store_keys().contains(&stores.reviews.as_str())
 }
 
-fn location(stores: ProjectStores, until_pulled: Option<ProjectStores>) -> DataLocation {
-    DataLocation {
-        stores,
-        until_pulled,
-    }
+/// What a project opens on (ADR-022 §8), from where the clone's record says its data is and the stores its
+/// checked-out configuration names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpeningStep {
+    /// The stores the configuration names: the data is there, or has never left git.
+    Named,
+    /// The record's stores: the configuration is older than the clone's move there (an older branch checked out, a
+    /// followed switch not pulled yet), or names stores this atm hasn't.
+    Recorded(ProjectStores),
+    /// The configuration is newer: the clone follows it, its data carried from the record's stores into its.
+    Follow(ProjectStores),
 }
 
-/// The configuration a project opens with (ADR-022 §8): `config`, as checked out, on the stores the clone's data is in,
-/// as its local record says. A record that names none (the clone's data has never synced, so it is all in git) takes
-/// `config`'s; one naming `config`'s keeps them; one naming others while `config` still names the stores the clone
-/// left, following a switch it hasn't pulled, keeps its own. Otherwise the clone follows `config`: its data carried
-/// into `config`'s stores by the merge rule, under the record's lock, the record changed last; unless this atm hasn't
-/// `config`'s stores, when the clone stays on its own.
+/// [`OpeningStep`]'s rule: `newer` says whether the commit the record names is in the checked-out history.
+#[must_use]
+pub fn opening_step(
+    recorded: Option<&DataLocation>,
+    named: &ProjectStores,
+    newer: &dyn Fn(&CommitSha) -> bool,
+    available: bool,
+) -> OpeningStep {
+    let Some(recorded) = recorded else {
+        return OpeningStep::Named;
+    };
+    if recorded.stores == *named {
+        return OpeningStep::Named;
+    }
+    if !available || recorded.since.as_ref().is_some_and(|since| !newer(since)) {
+        return OpeningStep::Recorded(recorded.stores.clone());
+    }
+    OpeningStep::Follow(recorded.stores.clone())
+}
+
+fn head_of(vcs: Option<&dyn VersionControl>) -> Option<CommitSha> {
+    vcs.and_then(VersionControl::head)
+        .and_then(|head| sha_of(&head))
+}
+
+fn sha_of(id: &ObjectId) -> Option<CommitSha> {
+    CommitSha::parse(id.as_str()).ok()
+}
+
+fn has_commit(vcs: Option<&dyn VersionControl>, since: &CommitSha) -> bool {
+    let Some(vcs) = vcs else {
+        return true;
+    };
+    Rev::new(since.as_str())
+        .is_ok_and(|since| vcs.is_ancestor(&since, &Rev::head()).unwrap_or(false))
+}
+
+/// The configuration a project opens with (ADR-022 §8): `config`, as checked out, on the stores [`opening_step`]
+/// says. Following a newer configuration carries the clone's data into its stores by the merge rule, decided again
+/// under the record's lock, the record changed last.
 ///
 /// # Errors
-/// A store `config` or the record names that can't be opened; the record's lock; what the carrying refuses.
-pub fn followed(
+/// A store that can't be opened; the record's lock; what the carrying refuses.
+pub fn follow_checked_out(
     config: ProjectConfig,
     runtime: &dyn ProjectRuntime,
     local: &dyn LocalRecord,
+    vcs: Option<&dyn VersionControl>,
 ) -> Result<ProjectConfig> {
-    let named = named_stores(&config)?;
-    let Some(recorded) = local.read().data().cloned() else {
-        return Ok(config);
-    };
-    if recorded.stores == named {
-        if recorded.until_pulled.is_some() {
-            record(local, location(named, None))?;
-        }
-        return Ok(config);
-    }
-    if recorded.until_pulled.as_ref() == Some(&named) || !has_store(runtime, &named) {
-        return Ok(recorded.stores.applied_to(&config));
+    let named = named_stores(&config);
+    let available = has_store(runtime, &named);
+    let newer = |since: &CommitSha| has_commit(vcs, since);
+    let step = |recorded: Option<&DataLocation>| opening_step(recorded, &named, &newer, available);
+    let unlocked = step(local.read().data());
+    if !matches!(unlocked, OpeningStep::Follow(_)) {
+        return Ok(opened_on(unlocked, config));
     }
     let mut held = local.hold()?;
-    let from = held
-        .record
-        .data()
-        .map_or(recorded.stores, |at| at.stores.clone());
-    if from != named {
-        carried(&config, runtime, &from, &named)?;
-    }
-    held.record.set_data(location(named, None));
+    let decided = step(held.record.data());
+    let OpeningStep::Follow(from) = decided else {
+        return Ok(opened_on(decided, config));
+    };
+    carry_data(&config, runtime, &from, &named)?;
+    held.record.set_data(DataLocation {
+        stores: named,
+        since: head_of(vcs),
+    });
     local.write(held)?;
     Ok(config)
+}
+
+fn opened_on(step: OpeningStep, config: ProjectConfig) -> ProjectConfig {
+    match step {
+        OpeningStep::Recorded(stores) => stores.applied_to(&config),
+        OpeningStep::Named | OpeningStep::Follow(_) => config,
+    }
 }
 
 fn record(local: &dyn LocalRecord, at: DataLocation) -> Result<()> {
@@ -77,12 +123,22 @@ fn record(local: &dyn LocalRecord, at: DataLocation) -> Result<()> {
     local.write(held)
 }
 
-/// The clone's data is in `stores` now, as a conversion made it (`atm db convert`).
+/// The clone's data is in `stores` now, as a conversion committed at `head` made it (`atm db convert`).
 ///
 /// # Errors
 /// The record's lock, or the record can't be written.
-pub fn converted_to(local: &dyn LocalRecord, stores: ProjectStores) -> Result<()> {
-    record(local, location(stores, None))
+pub fn record_conversion(
+    local: &dyn LocalRecord,
+    stores: ProjectStores,
+    head: Option<&ObjectId>,
+) -> Result<()> {
+    record(
+        local,
+        DataLocation {
+            stores,
+            since: head.and_then(sha_of),
+        },
+    )
 }
 
 /// `project`'s data, which just synced with its remote, recorded where it is, when the clone's record says nothing yet:
@@ -90,94 +146,129 @@ pub fn converted_to(local: &dyn LocalRecord, stores: ProjectStores) -> Result<()
 ///
 /// # Errors
 /// The record's lock, or the record can't be written.
-pub fn synced_in(project: &Project) -> Result<()> {
+pub fn record_first_sync(project: &Project) -> Result<()> {
     let local = project.local_record();
     if local.read().data().is_some() {
         return Ok(());
     }
-    record(local, location(named_stores(project.config())?, None))
+    let vcs = project.vcs();
+    record(
+        local,
+        DataLocation {
+            stores: named_stores(project.config()),
+            since: head_of(vcs.as_deref()),
+        },
+    )
 }
 
-fn carried(
+fn carry_data(
     config: &ProjectConfig,
     runtime: &dyn ProjectRuntime,
     from: &ProjectStores,
     to: &ProjectStores,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let (source, target) = (from.applied_to(config), to.applied_to(config));
     let stores = runtime.stores();
+    let mut left = Vec::new();
+    let open = |config: &ProjectConfig| {
+        atm_review::open::open(config, Arc::clone(runtime.clock()), runtime.git().clone())
+    };
+    let source_reviews = if from.reviews == to.reviews {
+        None
+    } else {
+        let reviews = open(&source)?;
+        refuse_unreadable(&reviews.unreadable()?)?;
+        Some(reviews)
+    };
     if from.store != to.store {
-        let source_store = stores.open_store(&from.store, &source, None)?;
+        let source_store = stores.open_store(from.store.as_str(), &source, None)?;
+        left.extend(source_store.data_files());
         if source_store.store().exists() {
             let record = everything(&source_store, &source)?;
             drop(source_store);
-            let mut target_store = stores.open_store(&to.store, &target, None)?;
+            let mut target_store = stores.open_store(to.store.as_str(), &target, None)?;
             carry_tasks(&record, (&mut target_store, &target), &mut |_| {})?;
         }
     }
-    if from.reviews != to.reviews {
-        let open = |config: &ProjectConfig| {
-            atm_review::open::open(config, Arc::clone(runtime.clock()), runtime.git().clone())
-        };
-        let source_reviews = open(&source)?;
+    if let Some(source_reviews) = source_reviews {
+        left.extend(source_reviews.data_files());
         let mut target_reviews = open(&target)?;
         carry_reviews(&source_reviews, &mut target_reviews, &mut |_| {})?;
     }
-    Ok(())
+    Ok(left)
 }
 
-/// What `atm sync` does first (ADR-022 §8): when the upstream of the branch checked out names other stores than the
-/// clone's data is in, the clone follows it before the pull, without touching git: its data carried into those stores
-/// by the merge rule, the old stores' files put back as `HEAD` has them so the pull goes in cleanly, its record
-/// naming the new stores until the pull brings their configuration. The stores it followed into; none when there was
-/// nothing to follow, or no upstream to read (offline, no branch, no origin), or the upstream names stores this atm
-/// hasn't.
+/// Whether the clone, its data in `here`, follows the upstream's configuration naming `upstream` (ADR-022 §8): only a
+/// switch the upstream made that `HEAD` hasn't (its configuration at the two's merge base, `base`, named other
+/// stores), to stores the data isn't in already and this atm has. A switch only `HEAD` has is the clone's own newer
+/// decision, waiting to be pushed.
+#[must_use]
+pub fn follows_upstream(
+    here: &ProjectStores,
+    upstream: &ProjectStores,
+    base: Option<&ProjectStores>,
+    available: bool,
+) -> bool {
+    available && upstream != here && base != Some(upstream)
+}
+
+/// What `atm sync` does first: when the upstream of the branch checked out switched stores ([`follows_upstream`]), the
+/// clone follows it before the pull, without touching git's history: its data carried into those stores by the merge
+/// rule, the files of the stores it left put back as `HEAD` has them so the pull goes in cleanly, its record naming
+/// the new stores since the upstream's commit, decided again under the record's lock. The stores it followed into;
+/// none when there was nothing to follow, or no upstream to read (offline, no branch, no origin).
 ///
 /// # Errors
 /// The record's lock; what the carrying refuses; git refusing to put the files back.
 pub fn follow_upstream(project: &Project) -> Result<Option<ProjectStores>> {
-    let (Some(root), Some(vcs), Some(branch)) =
-        (project.root(), project.vcs(), project.here().branch)
-    else {
+    let (Some(vcs), Some(branch)) = (project.vcs(), project.here().branch) else {
         return Ok(None);
     };
     if vcs.fetch_branch(&branch).is_err() {
         return Ok(None);
     }
+    let remote = Rev::remote_branch(&branch);
     let config_path = format!("{TASK_DIR}/{}", atm_db::open::CONFIG_FILE);
-    let Some(text) = vcs.file_in(&Rev::remote_branch(&branch), &config_path) else {
+    let stores_at = |rev: &Rev| -> Result<ProjectStores> {
+        let text = vcs.file_in(rev, &config_path).unwrap_or_default();
+        Ok(named_stores(&ProjectConfig::of(ConfigValues::parse(
+            &text,
+        )?)))
+    };
+    let Some(upstream_commit) = vcs.resolve(&remote) else {
         return Ok(None);
     };
-    let upstream = named_stores(&ProjectConfig::of(ConfigValues::parse(&text)?))?;
-    let checked_out = named_stores(&atm_db::open::project_config(root)?)?;
-    let here = named_stores(project.config())?;
-    if upstream == here || upstream == checked_out || !has_store(project.runtime(), &upstream) {
+    let upstream = stores_at(&remote)?;
+    let base = match vcs.merge_base(&Rev::head(), &remote) {
+        Some(base) => Some(stores_at(&Rev::new(base.as_str())?)?),
+        None => None,
+    };
+    let runtime = project.runtime();
+    let available = has_store(runtime, &upstream);
+    let follows =
+        |here: &ProjectStores| follows_upstream(here, &upstream, base.as_ref(), available);
+    if !follows(&named_stores(project.config())) {
         return Ok(None);
     }
-    let runtime = project.runtime();
     let local = project.local_record();
     let mut held = local.hold()?;
-    carried(project.config(), runtime, &here, &upstream)?;
-    let old_store = runtime
-        .stores()
-        .open_store(&here.store, project.config(), None)?;
-    let old_files = [
-        old_store.data_files(),
-        project
-            .review_store()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .data_files(),
-    ]
-    .concat();
-    let tracked: Vec<ProjectPath> = old_files
+    let here = held
+        .record
+        .data()
+        .map_or_else(|| named_stores(project.config()), |at| at.stores.clone());
+    if !follows(&here) {
+        return Ok(None);
+    }
+    let left = carry_data(project.config(), runtime, &here, &upstream)?;
+    let paths: Vec<ProjectPath> = left
         .iter()
         .filter_map(|path| ProjectPath::parse(path).ok())
-        .filter(|path| vcs.tracked(path) == Some(true))
         .collect();
-    vcs.restore_from_head(&tracked)?;
-    held.record
-        .set_data(location(upstream.clone(), Some(checked_out)));
+    vcs.put_back_as_head(&paths)?;
+    held.record.set_data(DataLocation {
+        stores: upstream.clone(),
+        since: sha_of(&upstream_commit),
+    });
     local.write(held)?;
     Ok(Some(upstream))
 }

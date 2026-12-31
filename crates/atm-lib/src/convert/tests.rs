@@ -86,7 +86,7 @@ fn a_target_is_a_task_stores_key_with_the_review_store_of_that_key_or_the_defaul
         (items.store.as_str(), items.reviews.as_str()),
         ("items", DEFAULT_REVIEW_STORE)
     );
-    assert_eq!(target_of(shared, &tasks).unwrap().reviews, shared);
+    assert_eq!(target_of(shared, &tasks).unwrap().reviews.as_str(), shared);
     let refused = target_of("cloud", &tasks).unwrap_err().to_string();
     assert!(refused.contains("atm converts to items or"), "{refused}");
 }

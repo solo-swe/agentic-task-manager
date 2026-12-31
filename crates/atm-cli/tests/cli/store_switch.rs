@@ -178,6 +178,132 @@ mod a_clone_following_a_store_switch_another_clone_pushed {
     }
 }
 
+mod a_switch_told_from_a_mere_difference {
+    use super::*;
+
+    const TASKS: &str = ".agentic-task-manager/tasks.json";
+    const CONFIG: &str = ".agentic-task-manager/config";
+
+    fn with_store_line(clone: &ProjectClone, store: &str) -> String {
+        let mut lines: Vec<String> = clone
+            .read(CONFIG)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| !line.starts_with("store ="))
+            .map(str::to_owned)
+            .collect();
+        lines.push(format!("store = {store}\n"));
+        lines.join("\n")
+    }
+
+    #[test]
+    fn syncing_a_conversion_not_pushed_yet_should_keep_the_clone_on_its_new_store() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        let synced = a.atm(&["sync"]);
+        assert!(!synced.contains("moved to"), "{synced}");
+        assert_eq!(a.read(TASKS), None, "the task files stay gone");
+        assert!(
+            !a.has_uncommitted_changes(),
+            "{}",
+            a.git(&["status", "--porcelain"])
+        );
+        a.atm(&["task", "state", "SWI-2", "in_progress"]);
+        a.atm(&["sync"]);
+        a.push();
+        b.pull();
+        b.atm(&["sync"]);
+        assert_eq!(
+            b.status_of_task_named("Beta").as_deref(),
+            Some("in_progress")
+        );
+    }
+
+    #[test]
+    fn a_switch_back_upstream_before_the_pull_should_bring_the_clone_back_to_the_task_files_after_it()
+     {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        b.atm(&["task", "state", "SWI-2", "in_progress"]);
+        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        a.atm(&["sync"]);
+        a.atm(&["db", "convert", "--to", "json-git"]);
+        a.push();
+        b.atm(&["sync"]);
+        b.pull();
+        assert_eq!(
+            b.status_of_task_named("Beta").as_deref(),
+            Some("in_progress")
+        );
+        let tasks = b.read(TASKS).expect("on the task files again");
+        assert!(
+            tasks.contains("in_progress"),
+            "the change carried into them"
+        );
+    }
+
+    #[test]
+    fn a_switch_of_the_task_store_alone_should_keep_an_uncommitted_review_comment() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.write(CONFIG, &with_store_line(a, "sidedb"));
+        a.commit_everything("the tasks move to sidedb, the reviews stay in the folder");
+        a.push();
+        b.atm(&["review", "comment", "CR-1", "--body", "uncommitted comment"]);
+        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        let comments = b.atm(&["review", "comments", "CR-1"]);
+        assert!(comments.contains("uncommitted comment"), "{comments}");
+    }
+
+    #[test]
+    fn checking_out_a_branch_from_before_the_conversion_should_leave_it_clean_and_free_to_leave() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let a = &clones.a;
+        a.git(&["branch", "old"]);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["task", "state", "SWI-2", "in_progress"]);
+        a.git(&["switch", "-q", "old"]);
+        a.atm(&["task", "list"]);
+        assert!(
+            !a.has_uncommitted_changes(),
+            "{}",
+            a.git(&["status", "--porcelain"])
+        );
+        a.git(&["switch", "-q", "main"]);
+        assert_eq!(
+            a.status_of_task_named("Beta").as_deref(),
+            Some("in_progress")
+        );
+    }
+
+    #[test]
+    fn a_new_review_staged_before_following_a_switch_should_not_block_the_pull() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        b.write("notes.txt", "a change to review\n");
+        b.atm(&["review", "create", "--title", "B's own", "--uncommitted"]);
+        b.git(&["add", "-A"]);
+        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        b.pull();
+        assert_eq!(b.status_of_review("CR-2"), Some(Status::Waiting));
+    }
+}
+
 mod a_clone_seeing_a_switch_to_a_store_this_atm_doesnt_have {
     use super::*;
 

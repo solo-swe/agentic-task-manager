@@ -152,18 +152,55 @@ impl GitVcs {
         atm_common::ObjectId::parse(&self.step(&["rev-parse", "HEAD"], false)?)
     }
 
-    /// `files`, each tracked, put back as `HEAD` has them, in the index and the working copy: what a clone following a
-    /// store switch it hasn't pulled leaves of the old store's files, so the pull goes in cleanly (ADR-022 §8).
+    /// Each of `paths`, a file or a folder, exactly as `HEAD` has it, in the index and the working copy: what it has
+    /// put back, and what it hasn't (a new file, staged or not) gone. What a clone following a store switch it hasn't
+    /// pulled leaves of the stores it left, so the pull goes in cleanly (ADR-022 §8).
     ///
     /// # Errors
-    /// What git says when it refuses (a file `HEAD` doesn't have).
-    pub fn restore_from_head(&self, files: &[ProjectPath]) -> Result<()> {
-        if files.is_empty() {
+    /// What git says when it refuses; a file that can't be removed.
+    pub fn put_back_as_head(&self, paths: &[ProjectPath]) -> Result<()> {
+        if paths.is_empty() {
             return Ok(());
         }
-        let mut args = vec![LITERAL, "checkout", "HEAD", "--"];
-        args.extend(files.iter().map(ProjectPath::as_str));
-        self.step(&args, false).map(|_| ())
+        let names: Vec<&str> = paths.iter().map(ProjectPath::as_str).collect();
+        let mut unstage = vec![
+            LITERAL,
+            "rm",
+            "-r",
+            "-q",
+            "--cached",
+            "--ignore-unmatch",
+            "--",
+        ];
+        unstage.extend(&names);
+        self.step(&unstage, false)?;
+        for name in &names {
+            let full = self.root.join(name);
+            let removed = if full.is_dir() {
+                std::fs::remove_dir_all(&full)
+            } else {
+                std::fs::remove_file(&full)
+            };
+            match removed {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(Error::failed(format!("{name}: {e}")));
+                }
+                _ => {}
+            }
+        }
+        let in_head: Vec<&str> = names
+            .into_iter()
+            .filter(|name| {
+                self.ask(&[LITERAL, "ls-tree", "--name-only", "HEAD", "--", name])
+                    .is_some_and(|listed| !listed.trim().is_empty())
+            })
+            .collect();
+        if in_head.is_empty() {
+            return Ok(());
+        }
+        let mut checkout = vec![LITERAL, "checkout", "HEAD", "--"];
+        checkout.extend(in_head);
+        self.step(&checkout, false).map(|_| ())
     }
 }
 

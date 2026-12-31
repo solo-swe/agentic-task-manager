@@ -3,7 +3,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use atm_common::merge_rule::resolve;
-use atm_common::project_config::{ProjectStores, REVIEWS_KEY, STORE_KEY};
+use atm_common::project_config::{
+    ProjectStores, REVIEWS_KEY, ReviewStoreKey, STORE_KEY, TaskStoreKey,
+};
 use atm_common::sync_status::SyncOutcome;
 use atm_common::timings::phase;
 use atm_common::{
@@ -37,8 +39,8 @@ pub fn target_of(key: &str, tasks: &StoreRegistry) -> Result<ProjectStores> {
         .find(|known| *known == key)
         .unwrap_or(DEFAULT_REVIEW_STORE);
     Ok(ProjectStores {
-        store: key.to_owned(),
-        reviews: reviews.to_owned(),
+        store: TaskStoreKey::new(key),
+        reviews: ReviewStoreKey::new(reviews),
     })
 }
 
@@ -314,7 +316,7 @@ fn left_over_source(
     let stores = project.runtime().stores();
     let tasks = stores
         .keys()
-        .filter(|key| *key != target.store)
+        .filter(|key| target.store != **key)
         .find(|key| {
             stores
                 .open_store(key, &config.clone().with(STORE_KEY, key), None)
@@ -322,7 +324,7 @@ fn left_over_source(
         });
     let reviews = review_store_keys()
         .into_iter()
-        .filter(|key| *key != target.reviews)
+        .filter(|key| target.reviews != **key)
         .find(|key| {
             open_reviews(&config.clone().with(REVIEWS_KEY, key))
                 .is_ok_and(|store| !present(root, store.data_files()).is_empty())
@@ -365,8 +367,8 @@ pub fn convert(
     let open_reviews = |config: &ProjectConfig| {
         atm_review::open::open(config, Arc::clone(runtime.clock()), runtime.git().clone())
     };
-    let on_target = crate::stores::store_key(&config) == target.store
-        && review_store_key(&config)? == target.reviews;
+    let on_target = target.store == *crate::stores::store_key(&config)
+        && target.reviews == *review_store_key(&config)?;
     let source = if on_target {
         left_over_source(project, &root, &target, &open_reviews).ok_or_else(|| {
             Error::Invalid(format!(
@@ -386,7 +388,8 @@ pub fn convert(
     drop((source_store, reading));
     let target_config = target.applied_to(&config);
     let carrying = phase("convert: the tasks carried");
-    let mut target_store = stores.open_store(&target.store, &target_config, project.actor())?;
+    let mut target_store =
+        stores.open_store(target.store.as_str(), &target_config, project.actor())?;
     let (tasks, inbox) = carry_tasks(&record, (&mut target_store, &target_config), told)?;
     drop(carrying);
     let carrying = phase("convert: the reviews carried");
@@ -395,9 +398,11 @@ pub fn convert(
     drop(carrying);
     let config_changed = atm_db::open::write_config_values(
         &root,
-        &[(STORE_KEY, &target.store), (REVIEWS_KEY, &target.reviews)],
+        &[
+            (STORE_KEY, target.store.as_str()),
+            (REVIEWS_KEY, target.reviews.as_str()),
+        ],
     )?;
-    crate::store_switch::converted_to(project.local_record(), target.clone())?;
     let sync_failed = {
         let _syncing = phase("convert: synced");
         sync_both(target_store.store(), &target_reviews)
@@ -423,7 +428,12 @@ pub fn convert(
     }
     paths.extend(removed_tracked);
     paths.extend(target_files);
-    let commit = committed(&vcs, &paths, &target.store)?;
+    let commit = committed(&vcs, &paths, target.store.as_str())?;
+    crate::store_switch::record_conversion(
+        project.local_record(),
+        target.clone(),
+        vcs.head().as_ref(),
+    )?;
     let can = target_store.store().capabilities();
     let archive_kept = can.archive == ArchiveSupport::Kept;
     Ok(Conversion {

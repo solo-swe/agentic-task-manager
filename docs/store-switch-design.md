@@ -101,12 +101,26 @@ pull will meet their deletion: take the remote's.
 **The old store's local copy** stays, read-only, until the new store has synced once, then is cleaned up.
 
 **As built (ATM-1439).** The clone's record is a `data` entry of its local record (`DataLocation`: the stores its data
-is in, and `until_pulled`, the stores its checked-out config still names while it follows a switch it hasn't
-pulled). It is written when the clone's data first syncs with a remote (until then it is all in git, and the config
-says where), by `atm db convert`, and by following. `Project::open` follows (atm-lib's `store_switch::followed`);
-`atm sync` follows the upstream first (`follow_upstream`), its old files put back with `git checkout HEAD --`, then
-syncs the new stores. While it waits for the pull, the old store's leftover files are no problem. The old local copy
-is left where it is; its clean-up is still to come.
+is in, and `since`, the commit whose config named them when the clone moved there: a conversion's commit, the
+upstream commit it followed, `HEAD` at its first sync). It is written when the clone's data first syncs with a remote
+(until then it is all in git, and the config says where), by `atm db convert`, and by following. A switch is told
+from a mere difference by history:
+- **Opening** (`store_switch::follow_checked_out`, its rule `opening_step`): a config naming other stores than the
+  record is followed only when `since` is in `HEAD`'s history, so the config is newer. An older branch or worktree, or
+  a followed switch not pulled yet, opens on the record's stores, writing nothing; a config naming stores this atm
+  hasn't too.
+- **`atm sync`** (atm-lib's `sync::sync_with_upstream`, its rule `follows_upstream`): it fetches the branch and follows
+  the upstream's config only when it changed since the merge base of `HEAD` and the upstream, so a switch only `HEAD`
+  has (the clone's own conversion, not pushed yet) stays. Following carries only the parts whose store changes,
+  refusing unreadable reviews as a conversion does, and puts back exactly the files of the stores it left as `HEAD`
+  has them (`put_back_as_head`: new files, staged or not, gone), so the pull goes in cleanly. `--json` says what it
+  followed (`followed`).
+- Each decision is made again under the record's lock before anything is carried.
+- While the project is open on other stores than its checked-out config names, another store's leftover files
+  (`Problems::left_over`) are no problem; the store's other problems still are.
+
+The old local copy is left where it is; its clean-up is still to come. A clone on an older format is carried as its
+store reads it (the task files' reader reads every format atm wrote).
 
 **`atm db convert`** is the decision: the clone where it runs converts and commits the config, and every other clone
 follows. Run in a clone already following, it does nothing more than following did.

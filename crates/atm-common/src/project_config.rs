@@ -36,11 +36,49 @@ pub const FILE_KEYS: [&str; 8] = [
     REVIEWS_SYNC_INTERVAL_KEY,
 ];
 
+macro_rules! store_key {
+    ($key:ident, $what:literal) => {
+        #[doc = concat!("The key of ", $what, " a project's configuration names (`json-git`, `sidedb`, …).")]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[serde(transparent)]
+        pub struct $key(String);
+
+        impl $key {
+            /// The key `text` says, known to this atm or not.
+            #[must_use]
+            pub fn new(text: &str) -> Self {
+                Self(text.to_owned())
+            }
+
+            /// Its text.
+            #[must_use]
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl std::fmt::Display for $key {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+
+        impl PartialEq<str> for $key {
+            fn eq(&self, other: &str) -> bool {
+                self.0 == other
+            }
+        }
+    };
+}
+
+store_key!(TaskStoreKey, "the task store");
+store_key!(ReviewStoreKey, "the review store");
+
 /// The two stores a project's data is kept in, by their keys: its task store's and its review store's.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProjectStores {
-    pub store: String,
-    pub reviews: String,
+    pub store: TaskStoreKey,
+    pub reviews: ReviewStoreKey,
 }
 
 impl ProjectStores {
@@ -49,18 +87,20 @@ impl ProjectStores {
     pub fn applied_to(&self, config: &ProjectConfig) -> ProjectConfig {
         config
             .clone()
-            .with(STORE_KEY, &self.store)
-            .with(REVIEWS_KEY, &self.reviews)
+            .with(STORE_KEY, self.store.as_str())
+            .with(REVIEWS_KEY, self.reviews.as_str())
     }
 }
 
-/// Where a clone's data is (ADR-022 §8), kept on its machine alone: the stores it is in, and while the clone follows a
-/// switch it hasn't pulled yet, the stores its checked-out configuration still names.
+/// Where a clone's data is (ADR-022 §8), kept on its machine alone: the stores it is in, and the commit whose
+/// configuration named them when the clone moved there (a conversion's commit, the upstream's it followed, `HEAD` at
+/// its first sync). Only a configuration of a commit that has that one is newer: an older branch checked out, or a
+/// pull not made yet, leaves the clone where it is.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DataLocation {
     pub stores: ProjectStores,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub until_pulled: Option<ProjectStores>,
+    pub since: Option<crate::CommitSha>,
 }
 
 /// A project's configuration: keys and their values.

@@ -136,29 +136,35 @@ fn a_commit_git_refuses_says_what_git_said() {
 }
 
 #[test]
-fn files_restored_from_head_are_as_head_has_them_and_one_head_hasnt_is_refused() {
+fn paths_put_back_as_head_have_what_head_has_and_nothing_new_staged_or_not() {
     let dir = scratch();
     let vcs = init(&dir.0);
     write(&vcs, "a.txt", "a");
     write(&vcs, "b.txt", "b");
+    write(&vcs, "kept/one.txt", "1");
     commit_all(&vcs, "first");
     write(&vcs, "a.txt", "changed");
     git(&dir.0, &["add", "a.txt"]);
     std::fs::remove_file(dir.0.join("b.txt")).unwrap();
-    vcs.restore_from_head(&project_paths(&["a.txt", "b.txt"]))
+    write(&vcs, "kept/one.txt", "changed");
+    write(&vcs, "kept/staged.txt", "s");
+    git(&dir.0, &["add", "kept/staged.txt"]);
+    write(&vcs, "kept/untracked.txt", "u");
+    write(&vcs, "new.txt", "n");
+    git(&dir.0, &["add", "new.txt"]);
+    vcs.put_back_as_head(&project_paths(&["a.txt", "b.txt", "kept", "new.txt"]))
         .unwrap();
     assert_eq!(std::fs::read_to_string(dir.0.join("a.txt")).unwrap(), "a");
     assert_eq!(std::fs::read_to_string(dir.0.join("b.txt")).unwrap(), "b");
-    assert_eq!(git(&dir.0, &["status", "--porcelain"]), "");
-    vcs.restore_from_head(&[]).unwrap();
-    write(&vcs, "new.txt", "n");
-    let refused = vcs
-        .restore_from_head(&project_paths(&["new.txt"]))
-        .unwrap_err();
-    assert!(
-        refused.to_string().starts_with("git checkout failed: "),
-        "{refused}"
+    assert_eq!(
+        std::fs::read_to_string(dir.0.join("kept/one.txt")).unwrap(),
+        "1"
     );
+    assert!(!dir.0.join("kept/staged.txt").exists());
+    assert!(!dir.0.join("kept/untracked.txt").exists());
+    assert!(!dir.0.join("new.txt").exists());
+    assert_eq!(git(&dir.0, &["status", "--porcelain"]), "");
+    vcs.put_back_as_head(&[]).unwrap();
 }
 
 #[test]

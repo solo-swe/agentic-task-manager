@@ -230,8 +230,18 @@ impl HeldValue {
 pub struct Problems {
     /// About the file as a whole: entries left out, vocabularies that fell back to their defaults.
     pub file: Vec<String>,
+    /// Another store's data files left in the working copy, which this store doesn't read.
+    pub left_over: Vec<String>,
     /// About single tasks, by ID: each one's, in the order found.
     pub tasks: HashMap<String, Vec<String>>,
+}
+
+impl Problems {
+    /// What is wrong with the data as a whole: [`Problems::file`], then [`Problems::left_over`].
+    #[must_use]
+    pub fn whole_data(&self) -> Vec<String> {
+        [self.file.as_slice(), self.left_over.as_slice()].concat()
+    }
 }
 
 /// [`Store::stored_size`]: the working tasks' part and the archive's, apart, as archiving moves tasks from one to the

@@ -608,7 +608,8 @@ impl<R: Repository> Store for SidedbStore<R> {
             .map(|root| root.join(TASK_DIR).join(atm_common::TASKS_FILE))
             .filter(|file| file.is_file());
         Ok(crate::interface::Problems {
-            file: left
+            file: Vec::new(),
+            left_over: left
                 .map(|file| {
                     vec![format!(
                         "{} is left from before this project moved to sidedb (atm db convert): its changes aren't read; atm db convert --to sidedb carries them over and removes it",

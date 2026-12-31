@@ -1,13 +1,16 @@
 use std::sync::Arc;
 
-use atm_common::project_config::{DataLocation, ProjectStores};
-use atm_common::{CoordinationRecord, ProjectConfig, StatusId, Task};
+use atm_common::project_config::{DataLocation, ProjectStores, ReviewStoreKey, TaskStoreKey};
+use atm_common::{CommitSha, CoordinationRecord, ObjectId, ProjectConfig, StatusId, Task};
 use atm_db::{
     LocalRecord, MemoryLocalRecord, MemoryStore, Query, SharedMemoryStore, StoreRegistry, TaskStore,
 };
 use serde_json::{Map, Value, json};
 
-use super::{converted_to, follow_upstream, followed, named_stores, synced_in};
+use super::{
+    OpeningStep, follow_checked_out, follow_upstream, follows_upstream, named_stores, opening_step,
+    record_conversion, record_first_sync,
+};
 use crate::AtmRuntime;
 use crate::runtime::MemoryRuntime;
 
@@ -32,6 +35,10 @@ fn meta() -> Map<String, Value> {
 
 fn shared(tasks: Vec<Task>) -> SharedMemoryStore {
     SharedMemoryStore::new(MemoryStore::new(tasks, Vec::new(), &meta()).unwrap())
+}
+
+fn sha(c: char) -> CommitSha {
+    CommitSha::parse(&c.to_string().repeat(40)).unwrap()
 }
 
 struct Clone {
@@ -59,18 +66,15 @@ impl Clone {
         }
     }
 
-    fn recording(self, stores: &str, until_pulled: Option<&str>) -> Self {
+    fn recording(self, stores: &str) -> Self {
         let mut held = self.local.hold().unwrap();
-        held.record.set_data(DataLocation {
-            stores: on(stores),
-            until_pulled: until_pulled.map(on),
-        });
+        held.record.set_data(at(stores, None));
         self.local.write(held).unwrap();
         self
     }
 
-    fn followed(&self, store: &str) -> ProjectConfig {
-        followed(config(store), &self.runtime, &self.local).unwrap()
+    fn opened(&self, store: &str) -> ProjectConfig {
+        follow_checked_out(config(store), &self.runtime, &self.local, None).unwrap()
     }
 
     fn recorded(&self) -> Option<DataLocation> {
@@ -80,8 +84,15 @@ impl Clone {
 
 fn on(store: &str) -> ProjectStores {
     ProjectStores {
-        store: store.to_owned(),
-        reviews: REVIEWS.to_owned(),
+        store: TaskStoreKey::new(store),
+        reviews: ReviewStoreKey::new(REVIEWS),
+    }
+}
+
+fn at(store: &str, since: Option<CommitSha>) -> DataLocation {
+    DataLocation {
+        stores: on(store),
+        since,
     }
 }
 
@@ -98,73 +109,164 @@ fn statuses(store: &TaskStore) -> Vec<String> {
 }
 
 #[test]
-fn the_stores_a_config_names_should_be_its_own_else_the_defaults() {
-    let named = named_stores(&ProjectConfig::default()).unwrap();
+fn the_stores_a_config_names_should_be_its_own_else_the_defaults_known_to_this_atm_or_not() {
+    let named = named_stores(&ProjectConfig::default());
     assert_eq!(
         (named.store.as_str(), named.reviews.as_str()),
         (atm_db::DEFAULT_STORE, REVIEWS)
     );
-    assert_eq!(named_stores(&config("items")).unwrap(), on("items"));
+    assert_eq!(named_stores(&config("items")), on("items"));
+    let later = ProjectConfig::default()
+        .with("store", "laterdb")
+        .with("reviews", "laterdb");
+    assert_eq!(named_stores(&later).reviews.as_str(), "laterdb");
+}
+
+#[test]
+fn a_project_should_open_on_its_configs_stores_its_records_or_follow_a_newer_config() {
+    let older_commit = sha('a');
+    let in_history = |since: &CommitSha| *since != older_commit;
+    let never_in_history = |_: &CommitSha| false;
+    for (case, recorded, named, newer, available, expected) in [
+        (
+            "no record: never synced",
+            None,
+            "items",
+            &in_history as &dyn Fn(&CommitSha) -> bool,
+            true,
+            OpeningStep::Named,
+        ),
+        (
+            "the record names the config's",
+            Some(at("items", None)),
+            "items",
+            &in_history,
+            true,
+            OpeningStep::Named,
+        ),
+        (
+            "a config naming stores this atm hasn't",
+            Some(at("files", None)),
+            "laterdb",
+            &in_history,
+            false,
+            OpeningStep::Recorded(on("files")),
+        ),
+        (
+            "an older branch, or a followed switch not pulled",
+            Some(at("files", Some(sha('b')))),
+            "items",
+            &never_in_history,
+            true,
+            OpeningStep::Recorded(on("files")),
+        ),
+        (
+            "a newer config, the record's commit in its history",
+            Some(at("files", Some(sha('b')))),
+            "items",
+            &in_history,
+            true,
+            OpeningStep::Follow(on("files")),
+        ),
+        (
+            "a record of no commit",
+            Some(at("files", None)),
+            "items",
+            &never_in_history,
+            true,
+            OpeningStep::Follow(on("files")),
+        ),
+    ] {
+        assert_eq!(
+            opening_step(recorded.as_ref(), &on(named), newer, available),
+            expected,
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_clone_should_follow_only_a_switch_the_upstream_made_that_head_hasnt() {
+    let (json, side, later) = (on("json-git"), on("sidedb"), on("laterdb"));
+    for (case, here, upstream, base, available, follows) in [
+        (
+            "the upstream switched since the merge base",
+            &json,
+            &side,
+            Some(&json),
+            true,
+            true,
+        ),
+        ("no merge base", &json, &side, None, true, true),
+        (
+            "only HEAD switched: its own switch waiting to be pushed",
+            &side,
+            &json,
+            Some(&json),
+            true,
+            false,
+        ),
+        (
+            "the data is on the upstream's stores already",
+            &side,
+            &side,
+            Some(&json),
+            true,
+            false,
+        ),
+        (
+            "the upstream names stores this atm hasn't",
+            &json,
+            &later,
+            Some(&json),
+            false,
+            false,
+        ),
+        (
+            "a switch back upstream while this clone waits for its pull",
+            &side,
+            &json,
+            Some(&side),
+            true,
+            true,
+        ),
+    ] {
+        assert_eq!(
+            follows_upstream(here, upstream, base, available),
+            follows,
+            "{case}"
+        );
+    }
 }
 
 #[test]
 fn a_clone_that_never_synced_should_open_on_its_configs_stores_and_record_nothing() {
     let clone = Clone::with(vec![task("todo", "1000.0@aa")], Vec::new());
-    assert_eq!(clone.followed("items"), config("items"));
+    assert_eq!(clone.opened("items"), config("items"));
     assert_eq!(clone.recorded(), None);
     assert!(statuses(&clone.items.open()).is_empty(), "nothing carried");
 }
 
 #[test]
-fn a_record_naming_the_configs_stores_should_keep_them_and_end_a_wait_for_the_pull() {
-    let clone = Clone::with(Vec::new(), Vec::new()).recording("items", None);
-    assert_eq!(clone.followed("items"), config("items"));
-    let waiting = Clone::with(Vec::new(), Vec::new()).recording("items", Some("files"));
-    assert_eq!(waiting.followed("items"), config("items"));
-    assert_eq!(
-        waiting.recorded(),
-        Some(DataLocation {
-            stores: on("items"),
-            until_pulled: None
-        }),
-        "the pull came"
-    );
-}
-
-#[test]
-fn a_clone_waiting_for_the_pull_of_a_switch_should_open_on_the_stores_it_followed_into() {
-    let clone = Clone::with(Vec::new(), Vec::new()).recording("items", Some("files"));
-    let opened = clone.followed("files");
-    assert_eq!(opened.get("store"), Some("items"));
-    assert_eq!(clone.recorded().unwrap().until_pulled, Some(on("files")));
-}
-
-#[test]
-fn a_pulled_switch_should_carry_the_clones_data_by_the_merge_rule_and_record_it_last() {
+fn a_newer_config_should_carry_the_clones_data_by_the_merge_rule_and_record_it_last() {
     let clone = Clone::with(
         vec![task("done", "2000.0@aa")],
         vec![task("todo", "1000.0@bb")],
     )
-    .recording("files", None);
-    assert_eq!(clone.followed("items"), config("items"));
+    .recording("files");
+    assert_eq!(clone.opened("items"), config("items"));
     assert_eq!(
         statuses(&clone.items.open()),
         ["done"],
         "the later clock kept"
     );
-    assert_eq!(
-        clone.recorded(),
-        Some(DataLocation {
-            stores: on("items"),
-            until_pulled: None
-        })
-    );
+    assert_eq!(clone.recorded(), Some(at("items", None)));
     let older = Clone::with(
         vec![task("done", "1000.0@aa")],
         vec![task("todo", "2000.0@bb")],
     )
-    .recording("files", None);
-    older.followed("items");
+    .recording("files");
+    older.opened("items");
     assert_eq!(
         statuses(&older.items.open()),
         ["todo"],
@@ -173,66 +275,39 @@ fn a_pulled_switch_should_carry_the_clones_data_by_the_merge_rule_and_record_it_
 }
 
 #[test]
-fn a_switch_to_a_store_this_atm_hasnt_should_leave_the_clone_on_its_own() {
-    let clone = Clone::with(vec![task("done", "2000.0@aa")], Vec::new()).recording("files", None);
-    assert_eq!(clone.followed("laterdb").get("store"), Some("files"));
+fn a_config_this_atm_hasnt_the_stores_of_should_leave_the_clone_on_its_own() {
+    let clone = Clone::with(vec![task("done", "2000.0@aa")], Vec::new()).recording("files");
+    assert_eq!(clone.opened("laterdb").get("store"), Some("files"));
     assert_eq!(clone.recorded().unwrap().stores, on("files"));
     assert_eq!(statuses(&clone.files.open()), ["done"]);
 }
 
 #[test]
-fn a_conversion_should_record_its_stores_and_end_any_wait() {
-    let clone = Clone::with(Vec::new(), Vec::new()).recording("items", Some("files"));
-    converted_to(&clone.local, on("files")).unwrap();
-    assert_eq!(
-        clone.recorded(),
-        Some(DataLocation {
-            stores: on("files"),
-            until_pulled: None
-        })
-    );
+fn a_conversion_should_record_its_stores_since_its_commit() {
+    let clone = Clone::with(Vec::new(), Vec::new()).recording("items");
+    let commit = ObjectId::parse(&"c".repeat(40)).unwrap();
+    record_conversion(&clone.local, on("files"), Some(&commit)).unwrap();
+    assert_eq!(clone.recorded(), Some(at("files", Some(sha('c')))));
+    record_conversion(&clone.local, on("items"), None).unwrap();
+    assert_eq!(clone.recorded(), Some(at("items", None)), "no commit known");
 }
 
 #[test]
 fn data_that_synced_should_be_recorded_where_it_is_once() {
     let runtime = MemoryRuntime::of(MemoryStore::new(Vec::new(), Vec::new(), &meta()).unwrap());
     let project = runtime.open("p1");
-    synced_in(&project).unwrap();
+    record_first_sync(&project).unwrap();
     let recorded = project.local_record().read().data().cloned().unwrap();
-    assert_eq!(recorded.stores, named_stores(project.config()).unwrap());
+    assert_eq!(recorded.stores, named_stores(project.config()));
     let mut held = project.local_record().hold().unwrap();
-    held.record.set_data(DataLocation {
-        stores: on("items"),
-        until_pulled: None,
-    });
+    held.record.set_data(at("items", None));
     project.local_record().write(held).unwrap();
-    synced_in(&project).unwrap();
+    record_first_sync(&project).unwrap();
     assert_eq!(
         project.local_record().read().data().unwrap().stores,
         on("items"),
         "kept"
     );
-}
-
-#[test]
-fn a_clone_waiting_for_the_pull_of_a_switch_should_not_be_refused_for_the_old_stores_files() {
-    let dir = atm_common::test_dir::TestDir::new();
-    dir.with_file(
-        ".agentic-task-manager/tasks.json",
-        r#"{"meta": {"project": "P"}, "tasks": []}"#,
-    );
-    dir.with_file(".agentic-task-manager/inbox.json", r#"{"items": []}"#);
-    let project = MemoryRuntime::default()
-        .listing_folder("default", "p1", dir.path())
-        .open("p1");
-    assert_eq!(project.problems().unwrap().file.len(), 1);
-    let mut held = project.local_record().hold().unwrap();
-    held.record.set_data(DataLocation {
-        stores: named_stores(project.config()).unwrap(),
-        until_pulled: Some(on("items")),
-    });
-    project.local_record().write(held).unwrap();
-    assert_eq!(project.problems().unwrap().file, Vec::<String>::new());
 }
 
 #[test]

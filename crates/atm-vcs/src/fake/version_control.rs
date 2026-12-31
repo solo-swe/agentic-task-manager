@@ -357,18 +357,19 @@ impl VersionControl for FakeGit {
         }
         Ok(picked)
     }
-    fn restore_from_head(&self, files: &[ProjectPath]) -> Result<()> {
+    fn put_back_as_head(&self, paths: &[ProjectPath]) -> Result<()> {
         let mut repo = self.repo();
         let head = repo.head_files();
-        for path in files {
-            let Some(data) = head.get(path.as_str()) else {
-                return Err(Error::failed(format!(
-                    "error: pathspec '{path}' did not match any file(s) known to git"
-                )));
-            };
-            let file = repo.working.entry(path.to_string()).or_default();
-            file.data.clone_from(data);
-            file.tracked = true;
+        let under = |name: &str, path: &ProjectPath| {
+            name == path.as_str() || name.starts_with(&format!("{path}/"))
+        };
+        for path in paths {
+            repo.working.retain(|name, _| !under(name, path));
+            for (name, data) in head.iter().filter(|(name, _)| under(name, path)) {
+                let file = repo.working.entry(name.clone()).or_default();
+                file.data.clone_from(data);
+                file.tracked = true;
+            }
         }
         Ok(())
     }

@@ -99,12 +99,14 @@ impl Project {
         address: Option<ProjectAddress>,
     ) -> Result<Self> {
         let local = runtime.stores().open_local_record(&config)?;
-        let config = crate::store_switch::followed(config, &*runtime, &*local)?;
+        let vcs = atm_vcs::open(&config, runtime.git().clone())?;
+        let config =
+            crate::store_switch::follow_checked_out(config, &*runtime, &*local, Some(&*vcs))?;
         let parts = ProjectParts {
             store: open_store(&config, runtime.stores())?,
             other: Some(Collection::Inbox),
             local,
-            vcs: Some(atm_vcs::open(&config, runtime.git().clone())?),
+            vcs: Some(vcs),
             reviews: atm_review::open::open(
                 &config,
                 Arc::clone(runtime.clock()),
@@ -373,20 +375,21 @@ impl Project {
         self.parts.store.store_mut()
     }
 
-    /// What its store finds wrong with its data ([`Store::problems`]), but the files of the stores its checked-out
-    /// configuration still names while the clone follows a switch it hasn't pulled (ADR-022 §8): the pull removes them.
+    /// What its store finds wrong with its data ([`Store::problems`]), but another store's files left in the working
+    /// copy while the project is open on other stores than its checked-out configuration names (ADR-022 §8: an older
+    /// branch, a followed switch not pulled yet), whose files are that configuration's.
     ///
     /// # Errors
     /// When the task data can't be read.
     pub fn problems(&self) -> Result<atm_db::Problems> {
         let mut problems = self.store().problems()?;
-        let following = self
-            .local_record()
-            .read()
-            .data()
-            .is_some_and(|at| at.until_pulled.is_some());
-        if following {
-            problems.file.clear();
+        let named = crate::store_switch::named_stores;
+        let apart = self
+            .root()
+            .and_then(|root| atm_db::open::project_config(root).ok())
+            .is_some_and(|file| named(&file) != named(&self.config));
+        if apart {
+            problems.left_over.clear();
         }
         Ok(problems)
     }

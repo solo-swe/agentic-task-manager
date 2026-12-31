@@ -2492,20 +2492,24 @@ store, removes the old store's files and commits. It takes no path or URL: only 
 
 **A clone follows a store switch (ATM-1439, ADR-022 §8).** Two new things a clone reads, neither a path or URL:
 - **Where its data is:** a `data` entry in the clone's local record (`<git common dir>/atm/claims.json`, the machine's
-  own): the stores its data is in, and while it follows a switch it hasn't pulled, the stores its checked-out config
-  still names. A value that can't be read is none. When it differs from the config, any command carries the clone's
-  data into the config's stores by the merge rule (nothing deleted, clocks as recorded) under the record's lock; a
-  store this atm hasn't is never followed. It names only store keys atm knows; nothing in it is run or opened as a
-  path.
+  own): the stores its data is in, and the commit whose config named them when the clone moved there. A value that
+  can't be read is none. A checked-out config naming other stores is followed only when that commit is in `HEAD`'s
+  history (so an older branch never pulls the data back into its files); following carries the clone's data into the
+  config's stores by the merge rule (nothing deleted, clocks as recorded), decided again under the record's lock; a
+  store this atm hasn't is never followed. It names only store keys and a commit ID, checked as a SHA; nothing in it
+  is run or opened as a path.
 - **The upstream's config:** `atm sync` fetches the branch checked out from `origin` (no tags, no merge, no prompt for
-  a password) and reads the task folder's config file there, parsed as the config file is (`key = value`), only its
-  store keys used. When they name other stores, the clone follows before the pull and puts the old store's files the
-  index tracks back as `HEAD` has them (`git checkout HEAD -- <the store's fixed list>`), its changes carried into
-  the new store first. Anyone who can push to the branch could already switch the store with a commit the pull
-  brings; reading it before the pull adds nothing they couldn't do.
-- **The leftover refusal waits for the pull:** while the clone follows a switch it hasn't pulled, the old store's
-  files the pull removes are no problem (`Project::problems`).
-- **Tests:** atm-lib `store_switch/tests.rs`, atm-vcs `files_restored_from_head_…` (git and the fake), atm-cli's
+  a password) and reads the task folder's config file there and at the merge base, parsed as the config file is
+  (`key = value`), only its store keys used. When the upstream changed them since the merge base, the clone follows
+  before the pull: the parts whose store changes carried (unreadable reviews refused first), then the data files of
+  the stores it left put back exactly as `HEAD` has them (`git rm -r --cached --ignore-unmatch`, the files removed,
+  `git checkout HEAD --` for those `HEAD` has; each path from the store's fixed list, after `--`). Anyone who can push
+  to the branch could already switch the store with a commit the pull brings; reading it before the pull adds nothing
+  they couldn't do.
+- **Leftover files wait for the pull:** while the project is open on other stores than its checked-out config names,
+  another store's files left in the working copy are no problem (`Problems::left_over`); the store's other problems
+  still are.
+- **Tests:** atm-lib `store_switch/tests.rs`, atm-vcs `paths_put_back_as_head_…` (git and the fake), atm-cli's
   scenarios `tests/cli/store_switch.rs`.
 
 **Release 0.53.0 (the sprint atm on sidedb, released by ATM-1404).** The sprint's changes record their invariants in

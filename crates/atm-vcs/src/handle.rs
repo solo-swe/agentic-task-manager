@@ -44,7 +44,7 @@ pub trait VersionControl: Send + Sync + fmt::Debug {
         cwd: Option<&'a Path>,
     ) -> Result<Vec<ProjectPath>>;
     fn commit(&self, files: &[ProjectPath], message: &str) -> Result<ObjectId>;
-    fn restore_from_head(&self, files: &[ProjectPath]) -> Result<()>;
+    fn put_back_as_head(&self, paths: &[ProjectPath]) -> Result<()>;
     fn remote_url(&self) -> Option<String>;
     fn fetch_branch(&self, branch: &BranchName) -> Result<()>;
     fn default_base(&self) -> atm_common::BranchName;
@@ -221,8 +221,8 @@ impl VersionControl for GitVcs {
     fn commit(&self, files: &[ProjectPath], message: &str) -> Result<ObjectId> {
         GitVcs::commit(self, files, message)
     }
-    fn restore_from_head(&self, files: &[ProjectPath]) -> Result<()> {
-        GitVcs::restore_from_head(self, files)
+    fn put_back_as_head(&self, paths: &[ProjectPath]) -> Result<()> {
+        GitVcs::put_back_as_head(self, paths)
     }
     fn remote_url(&self) -> Option<String> {
         GitVcs::remote_url(self)

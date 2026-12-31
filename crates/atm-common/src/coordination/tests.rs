@@ -311,16 +311,16 @@ fn a_hint_is_read_as_written_and_set_as_text() {
 
 #[test]
 fn where_the_clones_data_is_should_be_read_as_written_and_one_it_cant_read_as_none() {
-    let at = json!({"stores": {"store": "sidedb", "reviews": "sidedb"},
-        "until_pulled": {"store": "json-git", "reviews": "folder"}});
+    let since = "a".repeat(40);
+    let at = json!({"stores": {"store": "sidedb", "reviews": "sidedb"}, "since": since});
     let s = store(&json!({"data": at}));
     let data = s.data().unwrap();
     assert_eq!(
         (
             data.stores.store.as_str(),
-            data.until_pulled.as_ref().map(|u| u.store.as_str())
+            data.since.as_ref().map(crate::CommitSha::as_str)
         ),
-        ("sidedb", Some("json-git"))
+        ("sidedb", Some(since.as_str()))
     );
     assert_eq!(stored(&s)["data"], at);
     assert_eq!(store(&json!({"data": "sidedb"})).data(), None);
@@ -328,10 +328,10 @@ fn where_the_clones_data_is_should_be_read_as_written_and_one_it_cant_read_as_no
     let mut s = store(&json!({}));
     s.set_data(crate::project_config::DataLocation {
         stores: crate::project_config::ProjectStores {
-            store: "items".into(),
-            reviews: "folder".into(),
+            store: crate::project_config::TaskStoreKey::new("items"),
+            reviews: crate::project_config::ReviewStoreKey::new("folder"),
         },
-        until_pulled: None,
+        since: None,
     });
     assert_eq!(
         stored(&s)["data"],

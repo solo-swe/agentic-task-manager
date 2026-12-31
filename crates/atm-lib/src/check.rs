@@ -251,7 +251,7 @@ pub fn check_project(project: &Project, files: bool) -> Result<DoctorReport> {
     }
     if found.is_empty() {
         match project.problems() {
-            Ok(problems) => found.extend(problems.file),
+            Ok(problems) => found.extend(problems.whole_data()),
             Err(e) => found.push(e.to_string()),
         }
     }

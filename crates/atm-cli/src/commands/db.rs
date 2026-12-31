@@ -679,23 +679,18 @@ pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
         );
         return Ok(());
     }
-    if let Some(followed) = atm_lib::store_switch::follow_upstream(folder.project()?)? {
-        say!(
-            folder,
-            "The project moved to {} upstream: this clone follows it, its changes carried there. Pull when you can.",
-            followed.store
-        );
-        let mut afresh = folder.elsewhere(folder.path());
-        return synced(ctx, afresh.project()?);
-    }
-    synced(ctx, folder.project()?)
-}
-
-fn synced(ctx: Context, project: &atm_lib::Project) -> Result<()> {
-    let report = atm_lib::sync::sync(project, atm_common::sync_status::SyncUrgency::Now)?;
+    let project = folder.project()?;
+    let report = atm_lib::sync::sync_with_upstream(project)?;
     if ctx.json {
         print_json(&report);
         return Ok(());
+    }
+    if let Some(followed) = &report.followed {
+        say!(
+            project,
+            "The project moved to {} upstream: this clone follows it, its changes carried there. Pull when you can.",
+            followed.store
+        );
     }
     for (what, outcome) in [("Tasks", report.tasks), ("Reviews", report.reviews)] {
         say!(project, "{}", sync_line(what, outcome));

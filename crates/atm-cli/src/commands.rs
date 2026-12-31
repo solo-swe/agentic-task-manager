@@ -62,7 +62,7 @@ fn refused_for_problems(
             .min_by(|a, b| a.0.cmp(b.0))
             .map(|(id, own)| format!("task {}: {}", atm_common::quote::quoted(id), own.join("; ")))
     };
-    match problems.file.first().cloned().or_else(of_a_task) {
+    match problems.whole_data().first().cloned().or_else(of_a_task) {
         Some(first) => Err(atm_common::Error::failed(format!(
             "{first}; run atm doctor"
         ))),
