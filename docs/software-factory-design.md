@@ -283,115 +283,67 @@ a member of a higher level, such as the Problem Solver.
 limits it to complex or high-impact ones. The metrics help: they show how often the user's approval changed anything,
 by complexity and impact. atm never narrows it by itself.
 
-### 3.4 How a workflow is written
+### 3.4 What a workflow must be able to say
 
-A workflow is text in **TOML**, which atm already reads elsewhere. A person can read it, an agent can write it, and atm
-checks it. This one has most of the steps in the table above:
+This section lists what a workflow has to express. How it is written, its grammar and exactly what each part means are
+defined in `docs/factory-workflow-design.md` (task ATM-1471).
 
-```toml
-name = "Standard"
-applies_to = { types = ["feature", "bugfix", "refactor"] }
-limits = { rounds = 5, hours = 8, tokens = 2_000_000 }
+**Steps**
 
-[groups]
-coding = ["Rust", "Svelte", "web"]
-
-[paths]
-"docs/security-architecture.md" = ["security"]
-"dashboard/src/**" = ["UX"]
-
-[steps.design]
-kind = "design"
-when = [{ complexity = "Complex+" }, { impact = "Layer+" }]
-needs = ["architecture"]
-
-[steps.design-review]
-kind = "review"
-verifies = "design"
-needs = ["design review"]
-specialist = true
-
-[steps.build]
-kind = "build"
-after = ["design-review"]
-needs = ["coding"]
-
-[steps.unit-tests]
-kind = "test"
-verifies = "build"
-command = "cargo make unit"
-
-[steps.e2e-tests]
-kind = "test"
-verifies = "build"
-after = ["unit-tests"]
-when = [{ capabilities = ["e2e testing"] }]
-command = "cargo make e2e"
-heavy = true
-uses = ["test port"]
-
-[steps.code-review]
-kind = "review"
-verifies = "build"
-after = ["unit-tests"]
-needs = ["coding"]
-approvals = 1
-
-[steps.security-audit]
-kind = "review"
-verifies = "build"
-after = ["unit-tests"]
-when = [{ capabilities = ["security"] }]
-needs = ["security"]
-specialist = true
-
-[steps.user-approval]
-kind = "user approval"
-after = ["e2e-tests", "code-review", "security-audit"]
-
-[steps.merge]
-kind = "merge"
-after = ["user-approval"]
-run_again = ["unit-tests"]
-```
-
-**What it means:**
-
-| Key | Meaning |
+| | A workflow can say |
 |---|---|
-| `applies_to` | the tasks that use this workflow, by label, component or type. One workflow is the project's default |
-| `limits` | when a task stops for the user (§6.2) |
-| `groups` | names for several capabilities, so a step can ask for "the task's coding capabilities" |
-| `paths` | files that add a capability to a task's profile when it changes them (§3.1) |
-| `kind` | one of the kinds in §3, which says what shows the step passed |
-| `after` | the steps that must have passed first. Steps that don't wait for each other can run side by side |
-| `verifies` | the step whose work this one checks. It comes after that step, and sends the work back to it on a failure |
-| `when` | the step applies if **any** entry in the list holds, and an entry holds if **all** its parts do, every capability it lists included. `Complex+` is Complex or above. Without `when`, it always applies |
-| `needs` | what the member must be able to do. From a group, only those of its capabilities the task's profile has. When that leaves none, atm goes by all of the task's capabilities and reports a gap (§3.3) |
-| `specialist` | the member works at their own level, whatever the task's complexity (§3.3) |
-| `approvals`, `required` | the approval rule: how many, and which members, people or capabilities must be among them |
-| `command` | what the session runs. atm only passes it on |
-| `heavy`, `uses` | what the step takes of the machine, and the things there is one of (§6.6) |
-| `run_again` | the steps to run again on the merged result, if the shared branch moved |
+| WF-1 | which steps there are, each of a kind in §3, with a name of its own. Two steps may be of the same kind |
+| WF-2 | what each step needs: the member's capabilities, whether a specialist does it at their own level, a command to run, a VM or another thing there is one of |
 
-- **A task keeps the workflow it was settled with.** It is settled with the profile, in refinement. A new type, label or
-  component doesn't change it, and only a person may give a settled task another workflow. A task not settled yet gets
-  every verification of the default workflow and of the one it matches, so a new label takes none away (§3.1).
-- **When several workflows match a task,** a label counts before a component, and a component before a type. If two still
-  match, the user chooses in refinement.
-- **A step that doesn't apply is left out,** and what came after it waits for what it waited for instead. Without a
-  design, the build is ready at once. A verification is left out with the step it verifies.
-- **The order in the text means nothing.** `after` and `verifies` make a graph, and §4.3 says which of its steps are next.
-- **There are no expressions, variables or scripts.** The conditions above cover the cases in §3.3, anyone can read
-  them, and atm can check them all before a task starts. If a project needs more, CEL, which sidedb uses, is the
-  candidate.
+**Order**
 
-**atm refuses a workflow** with an unknown key, a step that doesn't exist, a circle, a build no verification follows,
-or an approval rule its team can't meet, and says which line. It also shows which steps a given task would get.
+| | A workflow can say |
+|---|---|
+| WF-3 | **what comes after what:** a step waits for one or several others |
+| WF-4 | **what may run side by side:** steps that don't wait for each other, and where they come together again |
+| WF-5 | what each verification verifies, and so where the work goes back to when it fails |
+| WF-6 | **loops:** what runs again after a fix and what still stands, and the limits of rounds, time and tokens at which it stops for the user |
 
-**Where it is kept:** in the project's store, not as a file in the repository (§8). atm prints it as TOML and takes it
-back the same way, and the app draws it as a graph. Usually the user describes what they want, an agent writes the TOML,
-and the user accepts it after seeing the graph. ATM-1471 has the full format.
+**Conditions**
+
+| | A workflow can say |
+|---|---|
+| WF-7 | **what always applies, and what only under a condition:** on the task's complexity, impact, size, capabilities, type, label or component, or on the files changed. Conditions combine with *and* and *or* |
+| WF-8 | **what is optional:** a step the workflow doesn't require, which the team or the user may add to a task |
+| WF-9 | what follows when a step is left out: the steps after it wait for what it waited for, and its verifications are left out with it |
+| WF-10 | steps that a result brings in, such as a security audit when the change touches certain files |
+
+**Reviews and approval**
+
+| | A workflow can say |
+|---|---|
+| WF-11 | who reviews: how many, which members, people or capabilities, and whether related members may be added |
+| WF-12 | the approval rule: how many approvals, which ones, or both |
+| WF-13 | whether a person approves, who, under which condition and at which points: the prototype, the design or the finished work |
+
+**The workflow as a whole**
+
+| | |
+|---|---|
+| WF-14 | A project can have several workflows, and says which tasks each is for, with one as the default. It is always clear which one a task gets |
+| WF-15 | A task keeps the workflow it was settled with in refinement. A new type, label or component doesn't change it, and only a person may give it another. Until it is settled, it gets the verifications of the default workflow and of each one it matches |
+| WF-16 | It is text a person can read and an agent can write, and atm can draw it as a graph |
+| WF-17 | It holds no scripts. atm can check all of it before a task starts: every step exists, nothing goes in circles, every build is verified, and the team can meet every approval rule |
+| WF-18 | atm can show, before a task starts, which steps it would get and why |
+| WF-19 | A changed workflow says what happens to tasks part way through the old one |
+
+**Flows it has to support.** `→` is "then", `( … | … )` is side by side, and `[ … ]` is only under a condition:
+
+1. **A small fix:** build → unit tests → code review → merge.
+2. **A feature:** [prototype → prototype review] → [design → design review] → build → unit tests →
+   ( e2e tests | code review | [UI review] | [security audit] ) → user approval → merge.
+3. **A change with high impact:** design → ( design review by two | the user's approval of the design ) → build →
+   unit tests → ( integration tests | code review with two approvals, one of them the Architect's ) → manual test on a
+   VM → user approval → merge.
+4. **A document or a design as the whole task:** design → ( design review | [UX review] ) → user approval → merge.
+5. **A question to answer:** prototype → prototype review → user approval, with nothing merged.
+6. **A failure on the way:** build → unit tests → ( e2e tests | code review ), where the review asks for changes → build
+   again → unit tests and e2e tests again → the review again only if the fix touched what it looked at.
 
 ## 4. atm plans, the session does
 
@@ -958,8 +910,6 @@ projects.
 12. **Is user approval asked on every task at first, and narrowed by the user later?** *Recommended: yes (§3.3).*
 13. **Are members kept in atm, and their subagents made when a step starts?** *Recommended: yes, with a few installed
     tool profiles (§3.2).*
-14. **Is a workflow written in TOML, with simple conditions and no expression language?** *Recommended: yes (§3.4).*
-
 ## Sources
 
 - Claude Code: [subagents](https://code.claude.com/docs/en/sub-agents), [hooks](https://code.claude.com/docs/en/hooks),
