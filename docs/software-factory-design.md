@@ -5,19 +5,21 @@ ATM-1468, 2026-12-31. A draft to review with Hakan. The detailed designs follow 
 
 ## 1. In short
 
-The user defines a **team** of agents and a **factory workflow**. An **executor** takes each task through its workflow:
-at each step it asks the **broker** for the best team member, that member does the step, and what it made is verified
-and sent back until it passes. **Metrics** record how each member did, and the broker reads them for its next choice.
+The user defines a **team** of agents and people, and a **factory workflow**. An **executor** takes each task through
+its workflow: at each step it asks the **broker** for the best team member, that member does the step, and what they
+made is verified and sent back until it passes. **Metrics** record how the agents did, and the broker reads them for
+its next choice.
 
 What this design proposes, each explained below:
 
 1. **atm holds the run, agents use judgment in it** (§4). Which step is next, whether a verification passed, whether
    enough reviewers approved and when a loop has gone on too long are atm's rules. An agent can't skip a step by
    forgetting it.
-2. **The executor is the user's own interactive session** (§5). The user keeps talking to one agent, in the harness
+2. **The executor is the user's own interactive session** (§5.2). The user keeps talking to one agent, in the harness
    they like, while members do the work in sessions of their own.
-3. **atm starts the members, from one process per run** (§6.1), and only from a short list of harnesses it knows. This
-   changes invariant I24 (atm runs no command it is given) and needs an ADR.
+3. **atm starts the agent members, from one process per run** (§6.1), and only from a short list of harnesses it knows.
+   It asks the people and waits for them (§5.1). Starting agents changes invariant I24 (atm runs no command it is
+   given) and needs an ADR.
 4. **Nothing in a team or a workflow runs until it is trusted on the user's machine** (§8).
 5. **The first version works on one task at a time**, with several reviewers side by side (§10).
 
@@ -32,18 +34,20 @@ flowchart LR
   team[Team] --> broker
   metrics[Metrics] --> broker
   broker -- choice --> run
-  run -- atm starts --> members[Team members<br/>agent sessions]
-  members -- "work, reviews, results" --> run
+  run -- atm starts --> agents[Agent members<br/>sessions]
+  run -- atm asks --> people([People on the team])
+  agents -- "work, reviews, results" --> run
+  people -- "work, reviews, approvals" --> run
   run --> metrics
 ```
 
 | Part | Responsible for | Reads | Writes |
 |---|---|---|---|
-| **Team** | who can work: each member's context, tools, model, cost and capabilities | nothing | nothing: it is a definition |
+| **Team** | who can work: each member's capabilities, and an agent's context, tools, model and cost | nothing | nothing: it is a definition |
 | **Factory workflow** | what a task goes through: its steps, loops, verifications and approval rules | nothing | nothing: it is a definition |
 | **Executor** | taking a task to completion: asking what is next, briefing members, adding reviewers, telling the user | the run, the task, results | the run, through atm's commands |
 | **Broker** | choosing the member or members for a step | the team, metrics, the step's needs | the choice and its reason, on the run |
-| **Metrics** | how members did, by model, type, cost and more | finished runs | nothing: worked out from the runs |
+| **Metrics** | how agent members did, by model, type, cost and more | finished runs | nothing: worked out from the runs |
 
 ## 3. The concepts and their names
 
@@ -52,14 +56,14 @@ The detailed designs use these. `atm project workflow` already means how a proje
 
 | Name | What it is |
 |---|---|
-| `Team`, `TeamMember` | the team, and one agent definition in it ("Rust developer") |
+| `Team`, `TeamMember` | the team, and one member of it: an agent definition ("Rust developer") or a person ("Hakan") |
 | `Capability` | something a member can do that a step can need |
 | `FactoryWorkflow`, `WorkflowStep` | the workflow, and one step: a **build** step or a **verification** step |
 | `VerificationKind` | review, unit test, integration test, e2e test, UI automation test, manual VM test or user approval |
 | `ApprovalRule` | how many approvals, or which ones, a review needs |
 | `BuildLoop` | a build step with the verifications that send work back to it, and its limits |
 | `TaskRun` | one task going through a factory workflow |
-| `Assignment` | one member doing one step once, in one agent session. A retry is a new assignment |
+| `Assignment` | one member doing one step once, an agent in one session. A retry is a new assignment |
 | `MemberChoice` | the broker's answer: the member or members, and why |
 | `VerificationResult` | the outcome of a verification and its evidence |
 | `RunSupervisor` | the process that starts and follows a run's members and test commands |
@@ -85,9 +89,33 @@ says about itself.**
 
 **The broker is a rule first and an agent second.** atm ranks the members who may do the step. With one candidate, or
 a member the workflow names, no agent is asked. Otherwise the broker agent chooses from the ranking and gives its
-reason. So the broker costs tokens only where there is a real choice (question 3).
+reason. So the broker costs tokens only where there is a real choice (question 3). It ranks agents. A person gets a step
+when the workflow or the user names them, or when no agent on the team has the capability (question 8).
 
-## 5. The user's place
+## 5. The people's place
+
+### 5.1 People on the team
+
+A team member is an agent or a person. Both have a name and capabilities, so a workflow step, a review and an approval
+rule name either in the same way: "the API bar raiser and Hakan".
+
+| | An agent | A person |
+|---|---|---|
+| Defined by | context, tools, model, cost, capabilities | who they are in atm, capabilities |
+| Given a step | atm starts a session | atm shows it as waiting on them, on the board and to the executor |
+| Can do | build, review, test | the same, and give user approval |
+| Finishes by | ending its session's work | committing and saying so, giving a verdict, or reporting a result |
+| Limits | rounds, time and tokens | none: the run waits, and shows how long it has |
+| Trust (§8) | needed before atm starts it | not needed, as nothing is started |
+
+- **User approval is a person's.** The workflow may name whose. If it names no one, it is the user running the factory,
+  who needs no definition for that.
+- **A person may be on another machine.** They see the step after `atm sync`, and the run goes on when their answer
+  reaches its machine the same way.
+- **The rule that no one verifies what they built** holds for a person's review too. A person may still give the user
+  approval of their own work.
+
+### 5.2 The user and the agents
 
 ATM-740, a fresh headless session per task, was skipped because it lost the interaction with the agent. It also
 [measured](fresh-session-loop.md) why fresh sessions are worth having: an estimated four to five times fewer tokens
@@ -189,9 +217,9 @@ and ATM-1473 work it out.
 |---|---|---|
 | Unit, integration and e2e test | atm runs the workflow's command | exit code and output |
 | UI automation test | atm, when it is a command; a member, when it drives the UI itself | output, or a report with screenshots |
-| Manual VM test | a member driving the VM, or the user | a report with screenshots |
-| Review | one or more members, the user, or both | comments and verdicts, in a code review |
-| User approval | the user | their decision |
+| Manual VM test | a member driving the VM, agent or person | a report with screenshots |
+| Review | one or more members, agents, people or both | comments and verdicts, in a code review |
+| User approval | a person: the one the workflow names, else the user | their decision |
 
 atm runs the test commands so that a builder can't report a pass it didn't get, and no tokens are spent on it. It is
 also the second change to I24 (question 2).
@@ -208,7 +236,7 @@ A run adds no statuses. The task keeps the ones it has, so the board, the sprint
 | The run is | The task is | It waits on |
 |---|---|---|
 | building, or running tests | in progress | the member, or the command |
-| in review, or waiting for the user's approval | in review | the reviewers, or the user |
+| in review, or waiting for a person's approval | in review | the reviewers, or that person |
 | waiting for an answer, or stopped at a limit | blocked, on the user | the user |
 | complete | done | |
 
@@ -217,7 +245,8 @@ A run adds no statuses. The task keeps the ones it has, so the board, the sprint
 - `atm loop next` skips a task with an open run.
 - The supervisor keeps the task's heartbeat, not the member, whose session is idle while tests or reviewers run.
 - An answer to a blocked task returns it to its run, and changes asked for in a review go to the run.
-- Taking the task by hand is still allowed, as with any claim. It pauses the run and says so.
+- Taking the task by hand is still allowed, as with any claim. It pauses the run and says so, unless the person taking
+  it is the member the build step is waiting for.
 - A run whose supervisor and executor are both gone is shown as having no one on it, and any executor on the run's
   machine may take it up. If that machine is lost, the run is shown with the way out: take the task by hand, which
   frees it from the run.
@@ -276,7 +305,7 @@ What follows from the differences:
 - **A harness atm can't start can still take part.** atm offers the step, and the user starts that agent by hand to
   pick it up.
 
-**To prove first, with a spike on Claude Code and Codex:** the user opening a member's session (§5); then starting,
+**To prove first, with a spike on Claude Code and Codex:** the user opening a member's session (§5.2); then starting,
 resuming and stopping a member; reading its usage; and whether each harness's terms allow this use with the user's own
 subscription.
 
@@ -326,7 +355,7 @@ What `docs/security-architecture.md` needs when this is built:
 
 ## 10. Scope and order
 
-**The first version** is all seven steps below: a team, factory workflows, one task at a time in one worktree,
+**The first version** is all seven steps below: a team of agents and people, factory workflows, one task at a time in one worktree,
 build-verify loops, several reviewers side by side, the broker, Claude Code and Codex, and a report by member, model,
 task type and cost.
 
@@ -355,12 +384,15 @@ shared between projects; the terminal in the app (ATM-1154).
    and a pass is an agent's word and costs tokens.
 3. **Is the broker an agent every time?** *Recommended: no, only when the ranking leaves a real choice.*
 4. **Is the executor your interactive session?** *Recommended: yes, for the first version,* knowing that how you reach
-   a member's own session depends on the spike (§5). An executor running in the background could come later, as the run
+   a member's own session depends on the spike (§5.2). An executor running in the background could come later, as the run
    doesn't depend on who drives it.
 5. **Are teams per project only at first?** *Recommended: yes, with copying between projects.*
 6. **One task at a time at first?** *Recommended: yes.* Several at once wait for a branch per task.
 7. **Does the approval rule replace the agent reviewers design's `person` setting?** *Recommended: yes, so there is one
    way to say who must approve.*
+8. **Does the broker give steps to people on its own?** *Recommended: no. It ranks agents, and a person gets a step when
+   the workflow or you name them, or when no agent has the capability (§5.1).* The metrics then compare agents only. For
+   a person, the run keeps who did the step and how long it waited, with no score.
 
 ## Sources
 
