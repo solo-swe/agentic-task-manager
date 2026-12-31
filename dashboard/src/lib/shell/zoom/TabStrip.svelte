@@ -136,10 +136,10 @@
         {/if}
       </div>
     {/each}
+    <button class="strip-button strip-new" id="tab-strip-new" title="New tab" aria-label="New tab" onclick={newTab}
+      ><Icon name="plus" size={14} /></button
+    >
   </div>
-  <button class="strip-button" id="tab-strip-new" title="New tab" aria-label="New tab" onclick={newTab}
-    ><Icon name="plus" size={14} /></button
-  >
   <DropdownMenu.Root bind:open={dashboard.openTabsOpen}>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
@@ -217,6 +217,7 @@
     display: flex;
     flex: 0 1 200px;
     height: calc(100% - var(--space-2));
+    max-width: 200px;
     min-width: 96px;
     position: relative;
   }
@@ -291,6 +292,12 @@
     display: inline-flex;
     flex: none;
     padding: var(--space-2);
+  }
+  .strip-new {
+    align-self: center;
+    background: var(--surface2);
+    position: sticky;
+    right: 0;
   }
   .strip-button:hover,
   .strip-button[data-state='open'] {

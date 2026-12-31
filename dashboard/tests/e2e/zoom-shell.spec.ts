@@ -670,6 +670,26 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await expect(page.locator('#app-titlebar #app-titlebar-page')).toHaveCount(0);
   });
 
+  test(
+    '+ sits right after the last tab, however long its title (ATM-1461)',
+    { tag: '@webkit' },
+    async ({ page, tasksServer }) => {
+      await inTheApp(tasksServer);
+      tasksServer.addProject('long', 'minimal', 'A Project Whose Name Runs Far Longer Than Any Tab Is Wide');
+      await page.goto('/projects/long/kanban');
+      await expect.poll(() => tabNames(page)).toHaveLength(1);
+      const gap = async () => {
+        const tab = (await page.locator('#tab-strip .strip-tab').last().boundingBox())!;
+        const plus = (await page.locator('#tab-strip-new').boundingBox())!;
+        return plus.x - (tab.x + tab.width);
+      };
+      await expect.poll(gap).toBeLessThanOrEqual(8);
+      await page.locator('#tab-strip-new').click();
+      await expect.poll(() => tabNames(page)).toHaveLength(2);
+      await expect.poll(gap).toBeLessThanOrEqual(8);
+    },
+  );
+
   test('every tab is kept over a restart (ATM-1461): the app told not to close them on quit; they come back in order, the one shown shown', async ({
     page,
     tasksServer,
