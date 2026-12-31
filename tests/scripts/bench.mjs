@@ -316,13 +316,15 @@ async function benchPage(n) {
       const load = await timed('limit=0');
       const graph = await timed('', 'graph');
       const tally = await timed('', 'tally');
+      const detail = await timed('', `tasks/${first.body.tasks[0].task.key}`);
       results[store] = {
         first: first.ms,
         page: median(again.map((r) => r.ms)),
         load: load.ms,
         graph: graph.ms,
         tally: tally.ms,
-        everyItem: [first, ...again, load, graph, tally].some((r) => r.everyItem),
+        detail: detail.ms,
+        everyItem: [first, ...again, load, graph, tally, detail].some((r) => r.everyItem),
         // A page's full reads after the first: how many, and their time together
         reads: again.at(-1).reads,
         keys: first.body.tasks.map((v) => v.task.key),
@@ -345,13 +347,15 @@ if (args.includes('--page')) {
       console.log(
         `${n} tasks on ${store}: the board's page ${seconds(r.first)} s first, ${seconds(r.page)} s after; ` +
           `the project's load ${seconds(r.load)} s; the graph ${seconds(r.graph)} s, the tally ` +
-          `${seconds(r.tally)} s; every task read: ` +
+          `${seconds(r.tally)} s, a task's details ${seconds(r.detail)} s; every task read: ` +
           (r.reads.length
             ? `${r.reads.length} times a page, ${seconds(r.reads.reduce((a, b) => a + b, 0))} s of it`
             : 'no'),
       );
     if (sidedb.everyItem) {
-      console.error(`bench: ${n} tasks: the sidedb store read every task for a page, the graph or the tally`);
+      console.error(
+        `bench: ${n} tasks: the sidedb store read every task for a page, the graph, the tally or a task's details`,
+      );
       wrong = true;
     }
     if (JSON.stringify([sidedb.keys, sidedb.total]) !== JSON.stringify([files.keys, files.total])) {
