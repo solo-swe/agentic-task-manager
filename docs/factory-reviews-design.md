@@ -143,8 +143,7 @@ job is taken, or there is no job. The same command starts a workflow's step in p
 | `atm review submit --approve` or `--request-changes` | its verdict, which ends its part |
 
 - **With `--attempt`, atm writes the member's name:** "Ava (agent)". It takes the session from the environment as
-  today, and refuses an ID that isn't that session's, or whose job
-  another session took (§5.4).
+  today, and refuses an ID that isn't that session's, or whose job another session took (§5.4).
 - **These are all it can do.** Any other change with a review attempt's ID is refused.
 - **On an open review every job ends with a verdict,** a job of one reply too. After a reply alone the verdict often
   stays what it was, and giving it again says that the member considered it. On a decided review the job ends with the
@@ -186,6 +185,9 @@ When the session was told to go on and the subagent is gone, `atm factory brief 
 - **A lease that ran out isn't the end of the attempt.** It goes on with the member's next command, as long as nobody
   else took the job, as a task's lapsed claim is given back today. So Ava can read or test for an hour, and its
   verdict still counts. Only when the job was taken is it refused.
+- **Another session is offered the job after an hour without a word,** and not when the lease runs out. atm can't tell
+  a session that is gone from one that waits for its member's test suite. A person who knows better starts it again at
+  once, on the page.
 - **An attempt that ends without a verdict,** or whose job was taken, is stopped. The job is there again, and the next
   brief says what was already written. Its comments stay.
 - **After two stopped attempts in a row** the job isn't offered by itself any more. The review says so, and a person
@@ -281,7 +283,8 @@ rules' own. The note on the task then says so: "Approved: by the rules of CR-7 (
 | The member isn't accepted here, or a tool is missing | no job is offered | "Can't start: Ava changed", with a link to accept |
 | The harness has no subagents | a session that didn't write the change takes the part of Ava itself. The one that wrote it is refused | "Waits for another session" |
 | The harness can't listen in the background | the session asks at its next turn, or when told to look | as without a session |
-| The attempt takes over an hour | nothing is stopped | "Reviewing for 1 h 10 min", and one notification |
+| The lease ran out | nothing yet, and after an hour the job is offered again (§5.4) | "No word from Ava for 12 min", with *Start again* |
+| The attempt takes over an hour and still gives signs of life | nothing is stopped | "Reviewing for 1 h 10 min", and one notification |
 | Two machines ran the same job, as *Run it here* was used on both | both verdicts are kept, and the later one counts | both, in the history |
 
 ## 9. What the user sees
