@@ -18,6 +18,9 @@ which steps are ready and suggests a team member for each. The user's own agent 
 subagents and records what came of each step. atm updates the steps, and sends work back until every verification
 passes. **Metrics** record how the agents did, and improve the suggestions.
 
+**Every project has a factory.** One that defines no team and no workflow uses the default, which is how atm works today
+(§3.5).
+
 What to do next works like a priority queue of ready steps, from all the sprint's tasks. atm doesn't store it: it works
 it out again each time a step ends. §4.3 shows the loop, with an example.
 
@@ -399,10 +402,10 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 
 | | |
 |---|---|
-| WF-14 | A project can have several workflows, and says which tasks each is for, with one as the default. It is always clear which one a task gets |
+| WF-14 | A project can have several workflows, and says which tasks each is for, with one as the default. Without one of its own, the default is atm's (§3.5). It is always clear which one a task gets |
 | WF-15 | A task keeps the workflow it was settled with in refinement. A new type, label or component doesn't change it, and only a person may give it another. Until it is settled, it gets the verifications of the default workflow and of each one it matches |
 | WF-16 | It is text a person can read and an agent can write, and atm can draw it as a graph |
-| WF-17 | It holds no scripts. atm can check all of it before a task starts: every step exists, nothing goes in circles, every build is verified, every verification has a loop to open when it fails, and the team can meet every approval rule |
+| WF-17 | It holds no scripts. atm can check all of it before a task starts: every step exists, nothing goes in circles, every build is verified (atm's own default may leave it out, §3.5), every verification has a loop to open when it fails, and the team can meet every approval rule |
 | WF-18 | atm can show, before a task starts, which steps it would get and why |
 | WF-19 | A changed workflow says what happens to tasks part way through the old one |
 | WF-20 | It says which priorities go before tasks already open, if any (§4.3) |
@@ -425,6 +428,28 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
    { code ⇄ … } again, with what still stands kept (§6.2).
 8. **Something of the project's own:** { translation ⇄ review by a native speaker } → { recording ⇄ sound check } →
    user approval.
+9. **The default, as atm works today:** { build ⇄ [the review its review mode asks for] } (§3.5).
+
+### 3.5 The default workflow
+
+A project that defines nothing gets the workflow that comes with atm. It asks for nothing beyond how atm works today:
+
+> { build ⇄ [the review its review mode asks for] }
+
+| | In the default workflow |
+|---|---|
+| **Who works** | the user's session. No team is needed |
+| **The review** | as the review mode says: `blocker` and `async` hold the task until its review passes, `batch` leaves it to the end-of-sprint review, and `none` has no review step |
+| **What the user has to fill in** | nothing: no profile, no parameters, no prices, no limits. A task without a settled profile gets nothing extra, as this workflow has no other step to add. So no task starts to wait for an approval when atm is updated |
+| **Branches and merging** | as the project works today, with no merge step |
+| **What is stored** | nothing more: the steps follow from the task's status and its review. So it works in every store |
+| **Accepting it (§8)** | not needed, as it comes with atm |
+
+**A project grows from there,** one part at a time: a team, whose members the user adds to reviews (§5.3), then a workflow
+of its own, for some tasks first or for all.
+
+**So there is one way to work and not two.** `/atm-do-task` and `/atm-loop-tasks` go through the factory in every project,
+and the next step, the hook and the board mean the same everywhere.
 
 ## 4. atm plans, the session does
 
@@ -456,10 +481,23 @@ The session is an agent, so it can forget, stop early or take a shortcut. Three 
 2. **atm refuses shortcuts.** A step can't start before the steps of its task it depends on. The task can't be done
    with a step open. An agent can't add, skip or remove a step. It can only raise a value in the task's profile. These
    are rules on facts atm holds, as in [agent enforcement](agent-enforcement-design.md).
-3. **The harness keeps it going.** Claude Code and Codex let a hook refuse the end of a turn and say why. atm's hook,
-   installed only when the user asks, would answer "ATM-5 has two steps ready" until none is. It lets the session stop
-   when what is left waits on a person or a limit. Claude Code gives in after eight refusals in a row without a tool
-   call, so it is a strong push and not a guarantee.
+3. **The harness keeps it going.** Claude Code and Codex let a hook refuse the end of a turn and say why. atm's hook
+   answers "ATM-5 has two steps ready" until none is. `atm agents install` installs it with the skills, for everyone.
+   For Claude Code it is the hook atm already has for unread review comments, with one more question to answer.
+
+**What is certain, and what isn't.** Which step is next, and that none is skipped, is certain, as atm works it out and
+refuses the rest. That the session takes the next step is not: the skill asks for it and the hook insists. Claude Code
+gives in after eight refusals in a row without a tool call. The board then shows the task with a step nobody took.
+
+**When the hook holds a session.** As everyone has it, it must never get in the way of an ordinary conversation. It
+refuses the end of a turn only when all of these hold:
+
+- the session works on a task it claimed, or on a sprint it was asked to loop through;
+- a step it could take is ready, within the limits. After a single task, the next one doesn't count;
+- nothing the session asked the user is waiting for an answer.
+
+In any other case it says nothing, also in a project without atm. The user can still interrupt the session at any time,
+and can remove the hook or turn it off for a project.
 
 **What this gives up,** compared with atm starting the members and running the tests itself:
 
@@ -597,7 +635,7 @@ use of atm-common, and atm-cli's of atm-api, whose server it starts.
 |---|---|---|
 | **atm-common** | the records: `TaskProfile`, `Team`, `TeamMember`, `FactoryWorkflow`, `TaskStep`, `StepAttempt`, `HarnessDefinition`, `TokenUsage` and the rest of §3's names | every record's type is there, and the dashboard's TypeScript is made from them |
 | **atm-factory** (new) | reading and checking a workflow; which steps a task gets; the loop (§4.3); the broker's ranking; capability gaps; the token budget and its estimates | rules only, tested without a store, git or a clock |
-| **atm-db** | a `Dao` for each new record in the project's store; stores for what stays on the machine: limits, the steps running, allowances, accepted definitions, harness definitions | data access is its job. A store that can't keep the records says so, and the factory isn't offered there |
+| **atm-db** | a `Dao` for each new record in the project's store; stores for what stays on the machine: limits, the steps running, allowances, accepted definitions, harness definitions | data access is its job. A store that can't keep the records says so, and only the default workflow (§3.5) is offered there |
 | **atm-review** | several verdicts on a review, and the approval rule over them | useful without a factory, and a review's rules are already there |
 | **atm-vcs** | nothing new at first. A task's changed files, its branch and its merge are there (ATM-1132) | |
 | **atm-lib** | a `factory` module: reads the records, asks git and the reviews for the facts, calls atm-factory, writes the result. Its `agents` module installs the tool sets and the hook | it is the one place where stores, git and rules meet |
@@ -844,8 +882,10 @@ session takes it over with its steps as they are. `atm loop next` gives such a t
   allows it to comment and give a verdict there, whatever the project's `agent_review` setting is.
 - **An agent's name.** A subagent may share its parent's session, and atm would take a reviewer for the builder. The
   agent reviewers design left this open. Here atm gives each attempt a name of its own when the step starts.
-- **The review mode** (`blocker`, `async`, `batch`, `none`) stays for tasks without a factory workflow.
-- **`/atm-do-task` and `/atm-loop-tasks`** stay as they are for a project without a team.
+- **The review mode** (`blocker`, `async`, `batch`, `none`) is what the default workflow goes by (§3.5). A workflow of
+  the project's own says itself what is reviewed.
+- **`/atm-do-task` and `/atm-loop-tasks`** stay the commands the user gives, and do the same as today in a project with
+  the default workflow.
 
 ### 6.6 Several steps at once
 
@@ -930,7 +970,7 @@ reworked if ATM-5 changes.
   atm learns whether starting early pays.
 
 At first a task starts early on one unfinished task only, not on a chain of them. The user can turn early starts off for
-a project or a task. The rule that a task waits for its dependencies stays as it is outside the factory.
+a project or a task. The rule that a task waits for its dependencies stays as it is in the default workflow.
 
 ### 6.8 The sprint's own workflow
 
@@ -959,7 +999,7 @@ flowchart LR
   changed team or workflow has to be accepted like any other (§8). So a process can't loosen its own rules.
 - **The next retro starts with the last one's improvements:** whether each did what it was meant to, by the metrics.
 - **It builds on what is there.** `/atm-plan-sprint` gets the refinement, and `/atm-close-sprint` the demo and the
-  retro. Each can be left out, and a sprint without a factory stays as it is.
+  retro. Each can be left out, and a sprint of a project with the default workflow stays as it is.
 
 ### 6.9 Token economics
 
@@ -1092,6 +1132,10 @@ told and which test commands a session is given. So:
   different agents is the session's word, unless the harness lets atm see it. The spike says how much of it can be a
   fact (§7). Until then, a task that matters needs a person's approval in its workflow. That no agent gives the user's
   approval stays as it is.
+- **I35 changes.** Today `atm agents install` never writes a harness's settings. Now it adds atm's hook, so every user
+  gets it. The rest of I35 stays: only on the user's command, only atm's own entry, everything else in the file left as
+  it was, and a command that takes it out again. The install says what it wrote. The hook runs atm alone. What it says
+  about steps is atm's own text, with task keys and the step names of an accepted workflow, never the text of a task.
 - **I23's rule on open comments changes for a person.** Today a review can't be approved with a comment open. A person who
   approves now (§5.3) passes over them, and the review records which. For agents the rule stays.
 - **What passes between members is data.** A task, a diff, test output, a review or an attempt's note for the retro may
@@ -1118,7 +1162,8 @@ told and which test commands a session is given. So:
 - the loop and the broker's suggestions, with steps of several tasks at once within the user's limits;
 - the token budget, and a report by member, model, task type and cost;
 - the sprint's refinement, demo and retro;
-- the skill for any harness, and the hook for Claude Code and Codex.
+- the default workflow, for every project that defines none;
+- the skill for any harness, and the hook for Claude Code and Codex, installed with it.
 
 ### 10.1 The plan, in phases
 
@@ -1128,8 +1173,8 @@ Each phase ends with something that works and can be used, and the next starts o
 |---|---|---|---|
 | **0. Prove it** | the spike of §7 on Claude Code and Codex, thrown away after | | each unproven row of §7 has an answer, and the design is changed where the answer is no |
 | **1. Members in reviews** | the team, with levels and capabilities; harness definitions, with model maps and tool sets; accepting a definition; adding a member to a review (§5.3); the executor's first part, which listens for reviews, starts the member and brings it back to follow up; a name for each attempt; several verdicts and an approval rule on a review (WF-11, WF-12); the user's approval, now or once all others have; the `atm-factory` crate, with its ADR | the agent reviewers design, the team's and the executor's designs | the user adds Ava to a review on atm's page, sees Ava's comments, replies to one and gets an answer, in Claude Code and in Codex; a review needs two approvals, one of them a named member's; a review the user approved on condition completes with the last reviewer's approval |
-| **2. One task, start to done** | the workflow and its grammar (WF-1 to WF-10, WF-13 to WF-19); profiles and parameters, settled by the user on the task; build-verify loops; the loop of §4.3 for one task; suggestions by capability and level; the rest of the executor's skill; a task's steps on the board | phase 1, the workflow's design | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents |
-| **3. A sprint** | refinement, which settles profiles and workflows with the team; which priorities go first (WF-20); the hook; capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2, the metrics' and the sprint workflow's designs | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |
+| **2. One task, start to done** | the workflow and its grammar (WF-1 to WF-10, WF-13 to WF-19); profiles and parameters, settled by the user on the task; build-verify loops; the loop of §4.3 for one task; suggestions by capability and level; the default workflow; the rest of the executor's skill, and the hook; a task's steps on the board | phase 1, the workflow's design | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents; a project that defines nothing works as before |
+| **3. A sprint** | refinement, which settles profiles and workflows with the team; which priorities go first (WF-20); capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2, the metrics' and the sprint workflow's designs | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |
 | **4. Several tasks at once** | a branch and a worktree for each task (ATM-1149); the merge step, and what runs again after it (WF-6); limits set by the user; the record of steps running | phase 3 | one task is built while another is verified, with no limit exceeded when two steps end together |
 | **5. Better plans** | atm works out how much to run at once; early starts; ranking members by their results | phase 4 and its numbers, a design of its own | the same sprint's work takes less time for the same tokens, by the metrics |
 
@@ -1155,13 +1200,11 @@ starts with real numbers. As atm runs nothing, what a step needs of the machine 
 **Left for later:** early starts on a chain of unfinished tasks, a program as the driver (§4.2), teams shared between
 projects.
 
-## 11. Open questions
+## 11. Open question
 
-1. **May atm's hook keep a session going while steps are ready (§4.2)?** *Recommended: yes, installed only when the user
-   asks for it.*
-2. **Is the first version phases 0 to 4 (§10.1), with steps of several tasks at once as its last?** *Recommended: yes.*
-   Most of the time saved comes from building one task while another is verified, and that needs no weighing of
-   resources or tokens.
+**Is the first version phases 0 to 4 (§10.1), with steps of several tasks at once as its last?** *Recommended: yes.*
+Most of the time saved comes from building one task while another is verified, and that needs no weighing of resources
+or tokens.
 
 ## Sources
 
