@@ -20,6 +20,7 @@
   import { slug, type DrawnLine, type GutterRow } from '../compmd';
   import { compactAt } from '../scroll';
   import { latest } from '../latest';
+  import { openPopup } from '../modal-keys';
   import { textOf, type DocumentRefresh, type DocumentSource } from './source';
   import DocumentPage from './DocumentPage.svelte';
   import { printDocument } from './print';
@@ -446,7 +447,7 @@
   });
 
   function onKeydownCapture(e: KeyboardEvent) {
-    if (page && document.querySelector('#detail-overlay.open, [role="dialog"][data-state="open"]')) return;
+    if (page && openPopup(document)) return;
     if (open && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       e.stopImmediatePropagation();

@@ -36,7 +36,7 @@ async function openCards(page: Page, tasksServer: TasksServer) {
   await tasksServer.pushLink(`/projects/${id}/tasks/T-001`);
   await expect(page.getByRole('heading', { name: 'T-001 Set up repository' })).toBeVisible();
   await tasksServer.pushLink(`/projects/${id}/reviews/CR-2`);
-  await expect(page.locator('#review-approve')).toBeVisible();
+  await expect(page.locator('#review-submit')).toBeVisible();
   await tasksServer.pushLink(`/projects/${id}/documents/docs/sidebar.md`);
   await expect(page.getByRole('heading', { name: 'Sidebar design' }).first()).toBeVisible();
   await tasksServer.pushLink('/settings/sidebar');

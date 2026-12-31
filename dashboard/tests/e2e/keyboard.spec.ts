@@ -105,6 +105,74 @@ test.describe('dialogs and menus by keys (ATM-1433): Escape closes them, focus b
   });
 });
 
+async function focusWithin(page: Page, popup: string) {
+  return page.evaluate((selector) => !!document.querySelector(selector)?.contains(document.activeElement), popup);
+}
+
+async function pressAll(page: Page, keys: string[]) {
+  for (const key of keys) await page.keyboard.press(key);
+}
+
+const UNDERNEATH = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'j', 'k', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Tab'];
+
+test.describe('keys with a popup open (ATM-1465): the page underneath keeps still', () => {
+  test('the keys’ help: arrows and Tab stay in it, focus back on the card it left', async ({ page, tasksServer }) => {
+    await inTheApp(tasksServer);
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    const card = page.locator('.kanban-card .card-link').first();
+    await card.focus();
+    await page.keyboard.press('?');
+    await expect(page.locator('#keys-panel')).toBeVisible();
+    await pressAll(page, UNDERNEATH);
+    expect(await focusWithin(page, '#keys-panel')).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#keys-panel')).toBeHidden();
+    await expect(card).toBeFocused();
+  });
+
+  test('the keys’ help: Backspace still goes up a level, Back still goes back', async ({ page, tasksServer }) => {
+    await inTheApp(tasksServer);
+    const id = tasksServer.projectId;
+    await page.goto(`/projects/${id}/list`);
+    await page.goto(`/projects/${id}/kanban`);
+    await page.locator('.kanban-card .card-link').first().focus();
+    await page.keyboard.press('?');
+    await expect(page.locator('#keys-panel')).toBeVisible();
+    await page.keyboard.press('Backspace');
+    await expect(page).toHaveURL(new RegExp(`/projects/${id}$`));
+    await page.keyboard.press('?');
+    await expect(page.locator('#keys-panel')).toBeVisible();
+    await tasksServer.chooseMenu({ kind: 'back' });
+    await expect(page).toHaveURL(new RegExp(`/projects/${id}/kanban(\\?|$)`));
+  });
+
+  test('a task’s details: arrows leave the task shown, Tab goes into them', async ({ page, tasksServer }) => {
+    tasksServer.use('standard');
+    await page.goto(`/projects/${tasksServer.projectId}/kanban`);
+    await page.locator('.kanban-card .card-link').first().focus();
+    await page.keyboard.press(' ');
+    await expect(page.locator('#detail-overlay.open')).toBeVisible();
+    const shown = page.url();
+    await pressAll(page, UNDERNEATH);
+    expect(page.url()).toBe(shown);
+    expect(await focusWithin(page, '#detail-overlay')).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#detail-overlay.open')).toHaveCount(0);
+  });
+
+  test('a review’s MORE: arrows and Tab stay in it', async ({ page, tasksServer }) => {
+    await tasksServer.customize(ZOOM);
+    const review = new ReviewFake(page, tasksServer);
+    await review.open('', { realClock: true });
+    await page.locator('#review-about-open').click();
+    await expect(page.locator('#review-about-panel')).toBeVisible();
+    const scrolled = await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0);
+    await pressAll(page, [...UNDERNEATH, 'n', ']']);
+    expect(await focusWithin(page, '#review-about-panel')).toBe(true);
+    expect(await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0)).toBe(scrolled);
+  });
+});
+
 test.describe('every screen by keys alone (ATM-1433)', () => {
   for (const [name, at] of SCREENS('fixture')) {
     test(`${name}: Tab moves on every press, each stop on screen with its focus ring`, async ({

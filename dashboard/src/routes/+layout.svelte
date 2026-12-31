@@ -16,6 +16,7 @@
   import '../themes/hand-drawn.css';
   import '../themes/doc-styles.css';
   import { onMount, untrack, type Snippet } from 'svelte';
+  import { keepKeysWithPopups } from '../lib/modal-keys';
   import { afterNavigate, beforeNavigate, goto, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import App from '../App.svelte';
@@ -204,7 +205,11 @@
         console.error('The menu:', e),
       );
     }
-    return stopWatchingKeys;
+    const stopKeepingKeys = keepKeysWithPopups(window);
+    return () => {
+      stopWatchingKeys();
+      stopKeepingKeys();
+    };
   });
 
   $effect(() => {
