@@ -60,64 +60,21 @@ brings: `rust`, `typescript`, `svelte`, `web`, `python`, `api-design`, `architec
 `unit-testing`, `e2e-testing`, `manual-testing`, `ci`, `docker-vm`, `security`, `documentation`, `workflows`. A
 project keeps what fits it.
 
-- **Adding one** is a person's or an agent's, as adding a label is. It gives no one anything until a member has it.
-- **An unknown one is refused,** with the nearest in the list: "no capability `sveltejs`. Did you mean `svelte`?" So the
-  list doesn't fill with two spellings of one thing.
+- **Anyone adds one at any time,** a person or an agent, as they add a label: an ID, a label and the line saying what it
+  covers. It works at once and in everything, as those atm brings do. No list, no standard and no new atm is waited for.
+- **An unknown one in a member is asked about,** so that the list doesn't fill with two spellings of one thing. The page
+  offers the nearest one and *Add it*, in the same form. A command says both: "no capability `sveltejs`. Did you mean
+  `svelte`? To add it: `atm team capability add sveltejs`".
 - **The ID doesn't change, and the label can.** Members, tasks and workflows hold the ID. So a new label changes no
   member's revision, and nobody has to accept anything again.
 - **Removing one** is refused while a member, an open task or a workflow has it, and they are named.
 - **One capability doesn't imply another.** A member who knows Svelte and web development lists both. A rule such as
   "Svelte includes web" would save a word and make every match harder to explain.
-- **It can name its entry in a public vocabulary,** so that it means the same in every project (below).
+- **It means the same wherever a member goes,** to another project or another person (§2.5).
 
 **Levels** are in order, the lowest first: L1, L2, L3, L4. A **specialist level**, such as S1, stands outside that
 order: its work is done at its own level, whatever the task's complexity. So a level has an ID, a label, and its kind,
 *ordered* or *specialist*. Its ID stays and it is removed as a capability is. Which model a level stands for is in §5.2.
-
-**The same capability in every project.** A member can move between projects only if `rust` or `api-design` means the same
-in both. No public vocabulary covers the list alone:
-
-| Vocabulary | What it is | Fit |
-|---|---|---|
-| [OASF](https://schema.oasf.outshift.com/skill_categories) (AGNTCY) | skills of AI agents, in a tree with IDs. Apache 2.0 | close for kinds of work: *API Design*, *Code Review*, *Unit and Integration Testing*. The skills looked at name no language or framework, and none is for UX design. It is expected to evolve, and doesn't promise that an ID stays |
-| [Linguist](https://github.com/github-linguist/linguist) (GitHub) | the languages GitHub recognizes. MIT | has Rust, TypeScript, Svelte and Python, and languages only |
-| [ESCO](https://esco.ec.europa.eu/en/use-esco) (European Commission) | people's skills and occupations, each with a URI. Free to reuse | uneven: it has TypeScript and Python, a search finds nothing for Svelte, and its first results for Rust are about corrosion |
-| [SFIA](https://sfia-online.org/en/licensing-sfia) | people's professional skills, with levels of responsibility | using it needs a license, and so does putting it into a product |
-| [Lightcast Open Skills](https://lightcast.io/open-skills/faqs) | skills taken from the job market | free with attribution, but its [open terms](https://legal.lightcast.io/lightcast-legal/open-terms-of-use) ask for a contract for commercial use |
-
-[A2A](https://a2a-protocol.org/latest/specification/), the protocol by which agents describe themselves to each other,
-gives a skill an ID and tags, and prescribes no words for them.
-
-**So atm's own list is the shared one.** An ID atm brings means the same in every project: a project can leave it out or
-change its label, and can't give it another meaning. A capability that a project adds is marked as the project's own.
-
-**When a new atm brings an ID that a project already uses for its own,** the project's stays its own, and its members keep
-what they had. The Team page asks whether the two are the same. If they are, the project's becomes atm's. If not, a person
-gives the project's a new ID, and atm changes it wherever it is used. This is the one case in which an ID changes, and the
-members that have it are accepted again.
-
-**Each capability names its entry in OASF or Linguist where there is one,** which ties the list to what others use:
-
-| Capability | Entry |
-|---|---|
-| `rust`, `typescript`, `svelte`, `python` | Linguist: Rust, TypeScript, Svelte, Python |
-| `web` | OASF 602, Web Development |
-| `api-design` | OASF 60401, API Design |
-| `architecture` | OASF 609, Software Architecture and Design |
-| `design-review` | OASF 60903, Architecture Review |
-| `unit-testing`, `e2e-testing` | OASF 60501, Unit and Integration Testing; 60502, End-to-End and UI Testing |
-| `ci` | OASF 904, CI/CD Pipelines |
-| `security` | OASF 1001, Application Security |
-| `documentation` | OASF 608, Code Documentation |
-| `ux`, `manual-testing`, `docker-vm`, `workflows` | none |
-
-- **The short ID is what everything holds,** and the entry only says what it means. So a change in a public vocabulary
-  changes no member.
-- **The entry names the vocabulary's version** when it has one, as in `oasf 1.2.0: 60401`. atm brings the entries with it
-  and looks nothing up on the web.
-- **A project's own capability can name one too.** The skill that defines a team proposes it (§7).
-- **Copying a member between projects** works by the ID, and by the entry for a project's own capabilities (§6.4). Later a
-  member could be described to other tools by the entries.
 
 ### 2.4 The avatar
 
@@ -137,6 +94,73 @@ The color is one of those atm brings. Without one, atm works it out from the mem
 - **The avatar isn't part of the member's revision** (§4). It tells the agent nothing, so a new color stops no member and
   nobody has to accept it. It isn't in the brief either.
 - **atm fetches no image from the web.** A service that finds a picture by e-mail address would learn who is on the team.
+
+### 2.5 Capabilities across projects
+
+A member can move to another project, or to another person, only if its capabilities mean the same there. Two projects may
+use one word for two things, or two words for one.
+
+**So each capability has an identity besides its ID.** The ID is the short word that members, tasks and workflows use in a
+project. The identity says which capability it is, wherever it goes:
+
+| Capability | Identity | Same in |
+|---|---|---|
+| one that atm brings, such as `rust` | atm's own | every project of everyone |
+| one that a project adds, such as `house-style` | a unique value, made when it is added | every project it was taken to |
+
+Nobody has to ask anyone for an identity, as atm makes it on the spot. People see it only in a shared file.
+
+**When a member arrives in a project,** each of its capabilities is looked up, in this order:
+
+1. **The same identity is there:** it is that one, whatever its ID is in the project. Nothing is asked.
+2. **One that is probably the same is there:** it has the same public entry (below), or the same ID. atm shows both, each
+   with the line saying what it covers, and the user says whether they are one.
+3. **None is there:** it is added with its label and its line, and marked as coming from elsewhere. If its ID is taken by
+   another, the user gives it a new one.
+
+**The answer is kept.** When two are one, the project's capability takes on the other identity too, so the next member from
+the same place asks nothing. Projects that exchange members come to share their capabilities this way, with nobody keeping
+a common list.
+
+**atm's list may grow into a project's.** A new atm brings `go`, and a project already has a `go` of its own. That is the
+second case above: the project's stays its own, and the Team page asks whether the two are one. If they aren't, a person
+gives the project's a new ID, and atm changes it wherever it is used. This is the one case in which an ID changes, and the
+members that have it are accepted again.
+
+**Public vocabularies.** None covers the list alone:
+
+| Vocabulary | What it is | Fit |
+|---|---|---|
+| [OASF](https://schema.oasf.outshift.com/skill_categories) (AGNTCY) | skills of AI agents, in a tree with IDs. Apache 2.0 | close for kinds of work: *API Design*, *Code Review*, *Unit and Integration Testing*. The skills looked at name no language or framework, and none is for UX design. It is expected to evolve, and doesn't promise that an ID stays |
+| [Linguist](https://github.com/github-linguist/linguist) (GitHub) | the languages GitHub recognizes. MIT | has Rust, TypeScript, Svelte and Python, and languages only |
+| [ESCO](https://esco.ec.europa.eu/en/use-esco) (European Commission) | people's skills and occupations, each with a URI. Free to reuse | uneven: it has TypeScript and Python, a search finds nothing for Svelte, and its first results for Rust are about corrosion |
+| [SFIA](https://sfia-online.org/en/licensing-sfia) | people's professional skills, with levels of responsibility | using it needs a license, and so does putting it into a product |
+| [Lightcast Open Skills](https://lightcast.io/open-skills/faqs) | skills taken from the job market | free with attribution, but its [open terms](https://legal.lightcast.io/lightcast-legal/open-terms-of-use) ask for a contract for commercial use |
+
+[A2A](https://a2a-protocol.org/latest/specification/), the protocol by which agents describe themselves to each other,
+gives a skill an ID and tags, and prescribes no words for them.
+
+**So a capability can name its entry in a public vocabulary,** and never has to. Those that atm brings name one in OASF or
+Linguist where there is one:
+
+| Capability | Entry |
+|---|---|
+| `rust`, `typescript`, `svelte`, `python` | Linguist: Rust, TypeScript, Svelte, Python |
+| `web` | OASF 602, Web Development |
+| `api-design` | OASF 60401, API Design |
+| `architecture` | OASF 609, Software Architecture and Design |
+| `design-review` | OASF 60903, Architecture Review |
+| `unit-testing`, `e2e-testing` | OASF 60501, Unit and Integration Testing; 60502, End-to-End and UI Testing |
+| `ci` | OASF 904, CI/CD Pipelines |
+| `security` | OASF 1001, Application Security |
+| `documentation` | OASF 608, Code Documentation |
+| `ux`, `manual-testing`, `docker-vm`, `workflows` | none |
+
+- **An entry helps to find the same capability** in the second case above. It proves nothing alone, as two capabilities can
+  be parts of one entry.
+- **It names the vocabulary's version** when it has one, as in `oasf 1.2.0: 60401`. atm brings the entries with it and
+  looks nothing up on the web. A change in a public vocabulary changes no member.
+- **A project's own can name one too.** The skill that defines a team proposes it (§7).
 
 ## 3. How a member is written
 
@@ -216,10 +240,10 @@ A member's **revision** is a hash of its record without the avatar, so the same 
 machine.
 
 **The types,** in atm-common: `Team`, `TeamMember` (an `AgentMember` or a `PersonMember`), `Capability`, `ModelLevel` with
-its `LevelKind`, `MemberDocument`, `MemberAvatar`, `MemberRevision`, `HarnessDefinition`, `ModelMap`, `ToolSet`
-and `CapabilityGap`. atm-db gets a `Dao<TeamMember>`, and stores on the machine for accepted members and harness
-definitions. The two lists go with the project's other vocabularies. A store that can't keep members says so, and offers
-no team.
+its `LevelKind`, `MemberDocument`, `MemberAvatar`, `CapabilityIdentity`, `MemberRevision`,
+`HarnessDefinition`, `ModelMap`, `ToolSet` and `CapabilityGap`. atm-db gets a `Dao<TeamMember>`, and stores on the
+machine for accepted members and harness definitions. The two lists go with the project's other vocabularies. A store that
+can't keep members says so, and offers no team.
 
 atm-factory holds the rules, with no store: checking a definition, the model for a level, the brief, and the gaps.
 
@@ -298,7 +322,7 @@ A synced definition is text that anyone who can push may have written, and it te
 - **A person who changes a member on atm's page accepts it with that,** when the definition they started from was accepted
   here. Otherwise saving first shows what else changed, as for any change, and asks.
 - **What an agent wrote always needs a person** to accept it.
-- **Capabilities and levels need no accepting.** They tell an agent nothing. A level's model is the machine's own.
+- **Capabilities and levels need no accepting.** They are no instructions to an agent. A level's model is the machine's own.
 - **Accepting is done in the app or on atm's page only.** No command does it, as a shell is where an agent comes
   closest to acting as the user.
 
@@ -323,16 +347,38 @@ say why and what to change.
 **Two members added with one ID** on two clones become one record when they sync. Nobody accepted that record, so it isn't
 used. Where the store can tell, the page says that two definitions were merged, and shows both.
 
-### 6.4 Copying to another project
+### 6.4 Copying and sharing
 
 `atm team copy --from <project>` copies the members, and the capabilities and levels they need. They are then the other
 project's own, and a later change isn't carried over. Documents that aren't there are named. A copied member is accepted
 as any other is.
 
-**What a copied member can do stays the same** (§2.3). A capability atm brings is the same one in both projects. For one
-that is the first project's own, the user takes it along or picks the one it matches. One with the same public entry is
-proposed, so `frontend` is offered `web` when both name OASF 602. The same ID alone is no proof that two projects mean
-the same.
+**To share a member with other people,** `atm team export <id>` writes it to a file, and `atm team add --file` reads it
+elsewhere. The file is the one of §3, with the definitions of the capabilities that aren't atm's own:
+
+```toml
+capabilities = ["documentation", "house-style"]
+
+[[capability]]
+id = "house-style"
+label = "House style"
+covers = "Wording, headings and names as the project's style guide asks"
+identity = "k7m2x9qd4t1c"
+```
+
+- **Its capabilities keep their meaning** (§2.5), copied or shared. The file has a capability's public entry too, if there
+  is one.
+- **What belongs to the project stays there:** the documents and the image are named and not carried, and the reader is told
+  which are missing.
+- **The levels atm brings are the same everywhere.** For a level of the project's own the file has its label and kind, and
+  the user picks the one it matches or adds it.
+- **The model isn't in it,** nor the harness, so a member written with one harness works with another.
+- **Its context is what is shared.** The export shows the file first, as a context may say things about a project that
+  aren't meant for others.
+- **It arrives as text from outside.** A person reads and accepts it before it is used (§6.1). The lines saying what its
+  capabilities cover are data to an agent, never instructions.
+
+A public place to find and publish members would build on this file. It isn't part of this design.
 
 ## 7. Defining it with an agent
 
@@ -462,6 +508,7 @@ of them.
 | `atm team add --file <file>…`, `edit <id> --file <file>` | anyone | writes a member. It is accepted on the page |
 | `atm team retire <id>`, `restore <id>` | a person | takes a member out, or brings it back |
 | `atm team copy --from <project>` | a person | copies a team |
+| `atm team export <id>…` | a person | writes members to files that other people can add |
 | `atm team capability add\|label\|remove`, `atm team level add\|label\|remove` | anyone adds, a person changes or removes | the two lists |
 | `atm harness show`, `edit` | anyone reads, a person edits | this machine's harness definition |
 | `atm review reviewers <CR> --add <id>`, `--remove <id>` | a person | who reviews |
@@ -531,7 +578,7 @@ For phase 1, in this order. Each has its tests, and the first four change nothin
 | 7 | The Team page, with accepting a change, and the avatars there and in reviews | 6 |
 | 8 | The tool sets installed by `atm agents install` | 4 |
 | 9 | The skill `atm-define-team`, with a red-team case | 5, 6 |
-| 10 | Copying a team | 5 |
+| 10 | Copying a team, exporting a member, and matching capabilities when one arrives | 5 |
 
 Adding a member to a review and what the session does with it are in the executor's design. The gaps come in phase 3.
 
@@ -546,5 +593,6 @@ Adding a member to a review and what the session does with it are in the executo
    project have different harnesses and plans.*
 5. **Does atm bring example teams, or only the skill that proposes one (§7)?** *Recommended: only the skill. A ready team
    would be taken as it is, and wouldn't know the project.*
-6. **Is atm's own list of capabilities the shared one, with links to OASF and Linguist (§2.3)?** *Recommended: yes. No
-   public vocabulary covers the list alone, and one list makes members portable between projects.*
+6. **Does a capability get an identity that travels with it, whether atm brought it or a project added it (§2.5)?**
+   *Recommended: yes. Anyone adds what they need at once, and a member keeps its meaning in any project. The identity has
+   to be there from the first version, as members shared without one couldn't be matched later.*
