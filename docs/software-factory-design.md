@@ -1,7 +1,8 @@
 # Software factories in atm: the overall design
 
-ATM-1468, 2026-12-31. A draft to review with Hakan. The detailed designs follow it: the team (ATM-1469), the broker
-(ATM-1470), the workflow (ATM-1471), the metrics (ATM-1472) and the executor (ATM-1473).
+ATM-1468, 2026-12-31. Draft. The detailed designs follow it: the team (ATM-1469), the broker
+(ATM-1470), the workflow (ATM-1471), the metrics (ATM-1472) and the executor (ATM-1473). Two more are proposed: the
+sprint's workflow (§6.8) and how much to run at once (§10).
 
 ## 1. In short
 
@@ -126,17 +127,18 @@ A member has a name, a role, capabilities, context, tools and a **model level**,
 | Member | Role | Level | Capabilities |
 |---|---|---|---|
 | Dave | Web Developer | L1 | web, Svelte, unit testing |
-| (added) | Senior Web Developer | L2 | web, Svelte, unit testing, e2e testing |
-| (added) | Rust Developer | L2 | Rust, CI, unit testing |
+| Lena | Senior Web Developer | L2 | web, Svelte, unit testing, e2e testing |
+| Omar | Rust Developer | L2 | Rust, CI, unit testing |
 | Annya | UX Specialist | L2 | UX, manual testing |
 | Ebru | Architect | L3 | architecture, Rust |
 | Mehmet | Philosopher: questions the reasoning and what is taken for granted | L3 | design review |
-| (to be named) | Problem Solver: takes what others got stuck on | L4 | Rust, Svelte, architecture |
+| Deniz | Problem Solver: takes what others got stuck on | L4 | Rust, Svelte, architecture |
 | Sean | Security Auditor | S1 | security |
 | Tim | Process Improver | L3 | retros, workflows |
 
-The two marked *added* aren't in Hakan's list. Without them, small Rust and Svelte tasks would go to the Architect and
-the Problem Solver, on the most expensive models, for want of anyone else to write or review them.
+A team needs at least two members for each kind of coding, one to write and one to review, with one of them at a low
+level. Otherwise small tasks go to the most expensive models. An agent member can't have the name of a person on the
+project, so that an approval by that name is always the person's.
 
 Each harness has a **model map**, from a level to its models, the preferred one first:
 
@@ -220,9 +222,9 @@ The session is an agent, so it can forget, stop early or take a shortcut. Three 
    when what is left waits on a person or a limit. Claude Code gives in after eight refusals in a row without a tool
    call, so it is a strong push and not a guarantee.
 
-**What this gives up,** compared with atm running it all (the previous draft):
+**What this gives up,** compared with atm starting the members and running the tests itself:
 
-| | atm runs members and tests | **atm suggests** (proposed) |
+| | atm runs members and tests | **atm suggests** (this design) |
 |---|---|---|
 | The next step is taken | always | very likely, and seen on the board when it isn't |
 | A test result | read by atm from the exit code | reported by an agent |
@@ -657,38 +659,28 @@ starts with real numbers. As atm runs nothing, what a step needs of the machine 
 **Left for later:** early starts on a chain of unfinished tasks, a program as the driver (§4.2), teams shared between
 projects.
 
-## 11. Questions for Hakan
+## 11. Open questions
 
-1. **atm runs nothing, and your session starts the members?** *Recommended: yes, as you asked (c43).* The price is in
-   §4.2's table: an agent drives, test results are reported, and that a reviewer isn't the builder is the session's
+1. **Does atm run nothing, and the user's session start the members?** *Recommended: yes.* The price is in §4.2's table: an agent drives, test results are reported, and that a reviewer isn't the builder is the session's
    word. A program can replace the driver later.
 2. **Are steps their own thing, inside a task?** *Recommended: yes.* Making each one a task would fill the board and the
-   sprint with work you didn't ask for.
+   sprint with work the user didn't ask for.
 3. **Is the broker a rule in atm, with the session free to choose another member and say why?** *Recommended: yes.* A
    separate broker agent would cost tokens at every step, to advise a session that can judge for itself.
-4. **May atm's hook keep a session going while steps are ready?** *Recommended: yes, installed only when you ask for
-   it.*
+4. **May atm's hook keep a session going while steps are ready?** *Recommended: yes, installed only when the user
+   asks for it.*
 5. **Is a reported test result enough?** *Recommended: yes, when someone other than the builder ran it (§6.3).*
 6. **Are teams per project only at first?** *Recommended: yes, with copying between projects.*
 7. **Does the approval rule replace the agent reviewers design's `person` setting?** *Recommended: yes, so there is one
    way to say who must approve.*
 8. **Does the broker suggest agents only, and people when named or when no agent can?** *Recommended: yes (§5.2).*
-9. **Do steps of several tasks overlap in the first version, within limits you set?** *Recommended: yes, as its sixth
-   part (§10).* Most of the time saved comes from building one task while another is verified, and that needs no
+9. **Do steps of several tasks overlap in the first version, within limits the user sets?** *Recommended: yes, as its
+   sixth part (§10).* Most of the time saved comes from building one task while another is verified, and that needs no
    weighing of resources or tokens. That part comes right after.
 10. **Does a new P0 task go before the steps of tasks already open?** *Recommended: yes.* Nothing running is stopped for
-    it: it takes the next free place. §4.3 has the other order until you decide.
-11. **May an agent member have the name of a person on the project?** *Recommended: no.* Your list has a Problem Solver
-    called Hakan. An approval "by Hakan" has to mean you, so §3.2 leaves that member to be named.
-12. **Is user approval asked on every task at first, and narrowed by you later?** *Recommended: yes (§3.3).*
-
-Settled by Hakan's comments: atm later weighs the machine and the tokens to decide how much to run at once (c34). What
-runs in parallel is steps (c54), and a dependent task may start early when that is the better plan (c63). People and
-agents are on one team (c25). Any harness can drive the factory, and a missing feature never stops it (c58). Tasks have
-a profile, members a level that each harness maps to its models, and the sprint a workflow with a demo and a retro (c72).
-
-**One more detailed design** follows from this: the sprint's workflow (§6.8). With the one for how much to run at once
-(§10), that makes seven.
+    it: it takes the next free place. §4.3 has the other order until this is decided.
+11. **Is an agent member kept from having the name of a person on the project?** *Recommended: yes (§3.2).*
+12. **Is user approval asked on every task at first, and narrowed by the user later?** *Recommended: yes (§3.3).*
 
 ## Sources
 
