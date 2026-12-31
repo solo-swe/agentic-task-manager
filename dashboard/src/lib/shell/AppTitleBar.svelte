@@ -23,11 +23,8 @@
   import AppMenus from './AppMenus.svelte';
   import HistoryArrows from './HistoryArrows.svelte';
   import SidebarToggle from './SidebarToggle.svelte';
-  import CrumbBar from './zoom/CrumbBar.svelte';
-  import ProjectSwitcher from './zoom/ProjectSwitcher.svelte';
-  import QueueBar from './zoom/QueueBar.svelte';
-  import QueueStart from './zoom/QueueStart.svelte';
   import TabStrip from './zoom/TabStrip.svelte';
+  import Toolbar from './zoom/Toolbar.svelte';
   import { titleBar } from './title-bar.svelte';
 
   interface Props {
@@ -87,7 +84,7 @@
   <!-- Show the sidebar (T-515; View ▸ Show Sidebar): here while it is closed; open, its own top strip has the button
        (T-535); first, then Back and Forward (ATM-695; Hakan, ATM-833) -->
   {#if !sidebarOpen && !zoom}<SidebarToggle />{/if}
-  {#if !sidebarOpen}<HistoryArrows />{/if}
+  {#if !sidebarOpen && !zoom}<HistoryArrows />{/if}
   {#if zoom}
     <!-- Under the zoom shell the bar is the tab strip (docs/zoom-shell-tabs-design.md §5, ATM-1448) -->
     <TabStrip />
@@ -121,8 +118,9 @@
       {#if trail}<div class="app-titlebar-trail" id="in-tab-trail">{@render trail()}</div>{/if}
     </div>
   {/if}
-  <!-- At the bar's right end, on the tab's line: the workspace picker, the charts, the ⋯ -->
-  <div class="app-titlebar-end" id="app-titlebar-end" data-no-drag>{@render end?.()}</div>
+  <!-- At the bar's right end, on the tab's line: the workspace picker, the charts, the ⋯; the toolbar's under the zoom
+       shell -->
+  {#if !zoom}<div class="app-titlebar-end" id="app-titlebar-end" data-no-drag>{@render end?.()}</div>{/if}
   {#if shell && pageDrawsFrame(shell)}
     <div class="window-buttons" id="window-buttons">
       <button class="window-button" id="window-minimize" title="Minimize" onclick={() => void minimizeWindow()}
@@ -135,16 +133,7 @@
     </div>
   {/if}
 </header>
-<!-- Under the zoom shell, the crumbs in a bar of their own right under it: the title bar is full (ATM-1408); at its right
-     end the one count of what needs you, and while walking it, the stop and what to do with it (ATM-1411) -->
-{#if zoom}
-  <div class="app-subtitlebar" id="app-subtitlebar">
-    <CrumbBar />
-    <div class="app-subtitlebar-end" id="app-subtitlebar-end">
-      <ProjectSwitcher docked /><QueueStart /><QueueBar />
-    </div>
-  </div>
-{/if}
+{#if zoom}<Toolbar {end} />{/if}
 
 <style>
   /* The window's own title bar, from its very top, edge to edge of the area right of the sidebar (out of the page's
@@ -166,28 +155,6 @@
     user-select: none;
     /* Over the page's header pinned under it */
     z-index: 50;
-  }
-  /* The zoom shell's bar of crumbs: the title bar's width, pinned right under it */
-  .app-subtitlebar {
-    align-items: center;
-    background: var(--surface2);
-    border-bottom: 1px solid var(--border);
-    box-sizing: border-box;
-    display: flex;
-    height: var(--crumb-bar-height);
-    margin: 0 calc(-1 * var(--space-9)) 0 calc(-1 * (var(--space-9) + var(--sidebar-rail, 0px)));
-    padding: 0 var(--space-3);
-    position: sticky;
-    top: var(--titlebar-height);
-    z-index: 49;
-  }
-  .app-subtitlebar-end {
-    align-items: center;
-    display: flex;
-    flex: none;
-    gap: var(--space-3);
-    margin-left: auto;
-    min-width: 0;
   }
   /* The tab's title; the rest of the bar still drags the window */
   .app-titlebar-title {

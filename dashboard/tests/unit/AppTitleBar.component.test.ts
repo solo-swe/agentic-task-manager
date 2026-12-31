@@ -109,7 +109,8 @@ describe('AppTitleBar (T-513)', () => {
     expect(container.querySelector('#dashboard-title')).toBeNull();
     expect(container.querySelector('#app-titlebar-page')).toBeNull();
     expect(container.querySelector('#app-sidebar-toggle')).toBeNull();
-    expect(container.querySelector('#app-titlebar-end')).not.toBeNull();
+    expect(container.querySelector('#app-titlebar-end')).toBeNull();
+    expect(container.querySelector('#app-titlebar #app-back')).toBeNull();
     expect(await pressBar(container, '#tab-strip')).toEqual(['start_dragging']);
     customization.value = defaultCustomization();
     await waitFor(() => expect(container.querySelector('#app-subtitlebar')).toBeNull());
