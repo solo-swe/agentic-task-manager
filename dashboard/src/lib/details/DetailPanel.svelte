@@ -36,7 +36,7 @@
   const archived = $derived(task?.derived?.archived === true);
   const pageHref = $derived.by(() => {
     void dashboard.address;
-    return task && !archived && dashboard.projectId
+    return task && !archived && dashboard.projectId && dashboard.collection !== 'inbox'
       ? taskPageAddress(currentAddress(), dashboard.projectId, taskLabel(task))
       : null;
   });

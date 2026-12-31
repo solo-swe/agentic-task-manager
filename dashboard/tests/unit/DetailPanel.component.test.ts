@@ -119,6 +119,19 @@ describe('DetailPanel', () => {
     });
   });
 
+  it('a task should offer to open as a page, and an inbox item should not, as no task page can find it', async () => {
+    const asTask = await open({});
+    expect(asTask.querySelector('#detail-open-page')).not.toBeNull();
+    dashboard.collection = 'inbox';
+    try {
+      const asItem = await open({});
+      expect(asItem.querySelector('.detail-title')).not.toBeNull();
+      expect(asItem.querySelector('#detail-open-page')).toBeNull();
+    } finally {
+      dashboard.collection = 'tasks';
+    }
+  });
+
   it('a conversation group only with a conversation; Comment starts one', async () => {
     const quiet = await open({});
     expect(bodyGroups(quiet)).not.toContain('conversation');

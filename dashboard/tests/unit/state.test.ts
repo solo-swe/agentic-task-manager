@@ -867,6 +867,18 @@ describe('a task’s details', () => {
     expect(s.cardOf('T-2')).toBeNull();
   });
 
+  it('tab-focused in the app, an inbox item should open over the Inbox, as no task page can find it (ATM-1476)', async () => {
+    f.inApp = true;
+    f.prefs = { layout: 'tab' };
+    f.address = '/projects/p1/inbox';
+    const s = new DashboardState();
+    await s.loader.load();
+    f.went = [];
+    s.showDetail('P-IN-3');
+    expect(f.went).toEqual([['/projects/p1/inbox?task=P-IN-3', { replace: false }]]);
+    expect(s.taskAddress(task('IN-3', { key: 'P-IN-3' }))).toBe('/projects/p1/inbox?task=P-IN-3');
+  });
+
   it('closing them goes to the page without the task', async () => {
     const s = await onProject();
     s.showDetail('T-1');

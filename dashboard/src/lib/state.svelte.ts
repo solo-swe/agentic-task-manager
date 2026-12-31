@@ -900,6 +900,7 @@ export class DashboardState {
 
   private pageOfTask(key: string): string | null {
     if (!this.withSidebar || this.peeking || this.route.page !== 'project' || !this.projectId) return null;
+    if (this.collection === 'inbox') return null;
     return taskPageAddress(currentAddress(), this.projectId, key);
   }
 

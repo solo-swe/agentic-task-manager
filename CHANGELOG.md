@@ -112,6 +112,9 @@ what atm serves.
 
 ### Fixed
 
+- **An inbox item opens** (ATM-1476): where a task opens as its own page, an item clicked in the Inbox went to a task
+  page that asked the tasks for it and said "No task ATM-IN-85". It opens over the Inbox now, and its details offer no
+  *Open as a page*.
 - **`atm review watch` hears another agent's comments on your work** (ATM-1466): a reviewer agent's comments, and the
   unread-events reminder of them, never reached the agent whose work they were about. Another agent's comment is now
   told to the one agent answering an open review (its worker, else its author), never in a live review, so two agents
