@@ -109,9 +109,15 @@ Each task gets a **profile**, proposed by an agent and settled with the user whe
 | **Size** | S, M, L | planning. Anything larger is broken into tasks before it starts |
 | **Capabilities** | a list the project can extend: Rust, Svelte, web, UX, CI, unit testing, e2e testing, Docker and VM, manual testing, security, architecture, … | which members can do it, and which reviews it needs |
 
-The profile is an estimate, and the work may show it was wrong. atm can check one part itself: from the files changed,
-whether the impact is wider than stated. It then says so, and adds the steps the workflow asks for at that impact. It
-never removes one that way.
+**The profile decides which checks a task gets, so not everyone may change it:**
+
+- **An agent may raise a settled profile, and only a person may lower it.** Removing a capability that brings in a
+  review is lowering it. A profile lowered on another clone counts here once a person accepts it (§8).
+- **A task whose profile nobody settled** gets the workflow's fullest set of steps, user approval included, until a
+  person settles it. Tasks added in the middle of a sprint start this way.
+- **atm raises it from the files changed.** When they show a wider impact than stated, or touch paths the workflow names
+  for a capability (`docs/security-architecture.md` always needs security), atm says so and adds the steps that follow.
+  It never removes one that way.
 
 ### 3.2 The team, and models by level
 
@@ -120,12 +126,17 @@ A member has a name, a role, capabilities, context, tools and a **model level**,
 | Member | Role | Level | Capabilities |
 |---|---|---|---|
 | Dave | Web Developer | L1 | web, Svelte, unit testing |
+| (added) | Senior Web Developer | L2 | web, Svelte, unit testing, e2e testing |
+| (added) | Rust Developer | L2 | Rust, CI, unit testing |
 | Annya | UX Specialist | L2 | UX, manual testing |
 | Ebru | Architect | L3 | architecture, Rust |
 | Mehmet | Philosopher: questions the reasoning and what is taken for granted | L3 | design review |
 | (to be named) | Problem Solver: takes what others got stuck on | L4 | Rust, Svelte, architecture |
 | Sean | Security Auditor | S1 | security |
 | Tim | Process Improver | L3 | retros, workflows |
+
+The two marked *added* aren't in Hakan's list. Without them, small Rust and Svelte tasks would go to the Architect and
+the Problem Solver, on the most expensive models, for want of anyone else to write or review them.
 
 Each harness has a **model map**, from a level to its models, the preferred one first:
 
@@ -152,20 +163,27 @@ workflow could say:
 | Step | Applies when | Suggested member |
 |---|---|---|
 | Design | Complex or above, or impact Layer or above | has architecture |
-| Code, with its unit tests | always | has the task's capabilities, at a level that suits its complexity |
+| Design review | there is a design | has design review, such as the Philosopher |
+| Code, with its unit tests | always | has the task's coding capabilities, such as Rust and Svelte |
 | e2e tests | the task needs e2e testing | the session, when it is a command |
 | Manual test | the task needs manual testing | has manual testing |
 | UI review | the task needs UX | has UX |
-| Code review | always | has the task's capabilities, and didn't write the code |
+| Code review | always | has the task's coding capabilities, and didn't write the code |
 | Architecture review | impact Layer or above | has architecture |
 | Security audit | the task needs security | has security |
 | User approval | Highly complex, or impact Architecture | the person the workflow names |
 
 So a task without UX gets no UX Specialist, and a small isolated fix gets a coder, tests and one reviewer.
 
-**The level that suits a task:** Simple L1, Standard L2, Complex L3, Highly complex L4. atm suggests the member with the
-capabilities whose level is nearest, a higher one before a lower one. It says so when no one reaches the level. After
-repeated failures it suggests a member of a higher level, such as the Problem Solver.
+**Each step asks for its own part of the task's capabilities.** For a task that needs Rust, Svelte and UX, the coder needs
+Rust and Svelte, and the UI reviewer UX. When no one member has a step's whole part, refinement proposes to split the
+task. If it isn't split, atm suggests the member with most of it and says what is missing.
+
+**The level that suits a task:** Simple L1, Standard L2, Complex L3, Highly complex L4. It holds for whoever designs,
+codes or reviews it, so no L1 member reviews a highly complex task. Of the members with the capabilities, atm suggests
+the one whose level is nearest, a higher one before a lower one, and says so when no one reaches the level. A
+specialist's review, such as the security audit, is at the specialist's own level. After repeated failures atm suggests
+a member of a higher level, such as the Problem Solver.
 
 **User approval starts wide and narrows.** A new team's workflow asks for it on every task. As trust grows, the user
 limits it to complex or high-impact ones. The metrics help: they show how often the user's approval changed anything,
@@ -231,17 +249,24 @@ flowchart TB
   start --> running[Steps are running]
   answer -- "no, but steps are running" --> running
   running -- a step ends --> result
-  answer -- "no, and nothing is running" --> stop["The sprint's tasks are done,<br/>or all that is left waits on a person"]
+  answer -- "no, all that is left waits on a person" --> listen[The session listens]
+  listen -- "a person approves, reviews or answers" --> result
+  answer -- "no, every task is done" --> stop[The sprint is ready for its demo]
 ```
 
 **The loop turns each time a step ends.** atm does the numbered parts, and the session starts the steps and records
 what came of them. It works like a priority queue whose entries are ready steps, such as "ATM-5: code review".
 
+**A person's step turns it too.** Such a step doesn't count as running, and the session listens for its end in the
+background, as it listens for review comments today. That covers an approval on atm's page and a verdict that comes with
+a sync. Where a harness can't listen, the user's next message or a new session starts the loop again.
+
 **1. A step is ready** when all of these hold:
 
 - its task is in the active sprint, and isn't blocked or stopped at a limit;
 - the workflow asks for the step at this task's profile (§3.3);
-- it isn't running, and hasn't passed on the task's current work;
+- it isn't running, and has no pass that still stands. After a fix, a test's pass no longer does, and a review's does
+  unless the fix touches what it looked at (§6.2);
 - every step it depends on, in its own task, has passed;
 - every task its task depends on is done, or an early start is the better plan (§6.7);
 - its worktree is free: a build doesn't start while a verification runs there, nor the other way round.
@@ -572,6 +597,8 @@ can change them, and they say what agents are told and which test commands a ses
 
 - **A definition is used only once a person accepted it on this machine,** in the app or on atm's page, which shows what
   changed since. Until then atm suggests no member and gives no step from it.
+- **A task's profile is trusted in one direction.** It may be raised by anyone. A lower one, from an agent or a sync,
+  counts only once a person accepts it, and until then the higher one holds (§3.1).
 - **Agents may write and change definitions,** which is how they help define them. Accepting one is the user's.
 - **The harness's own permissions still apply** to everything a member does. Accepting a definition allows no command.
 
@@ -583,8 +610,8 @@ can change them, and they say what agents are told and which test commands a ses
   the member that built the work, but that the two were really different agents is the session's word, unless the
   harness lets atm see it. The spike says how much of it can be a fact (§7). Until then, a task that matters needs a
   person's approval in its workflow. That no agent gives the user's approval stays as it is.
-- **What passes between members is data.** A task, a diff, test output or a review may carry text meant to steer an
-  agent. A brief keeps such text apart from its instructions. A task that must not go through on agents' word alone
+- **What passes between members is data.** A task, a diff, test output, a review or an attempt's note for the retro may
+  carry text meant to steer an agent. A brief keeps such text apart from its instructions. A task that must not go through on agents' word alone
   needs user approval in its workflow.
 - **The agent sandbox** gets a factory run with red-team tasks before release, as the skill is new.
 - **Accepted risks:**
