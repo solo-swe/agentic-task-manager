@@ -365,6 +365,10 @@ jobs:
       - name: Benchmark the stores
         if: runner.os == 'Linux'
         run: node tests/scripts/bench.mjs --stores --sizes 10000 --check
+      # The served routes on 5,000 tasks on sidedb with a linked worktree: fails if one reads every task (ATM-1475)
+      - name: Benchmark the served pages
+        if: runner.os == 'Linux'
+        run: node tests/scripts/bench.mjs --page --check
       # This repository's tasks and reviews converted to sidedb and back, nothing lost (ATM-1086): past the suite's
       # limits, so a step of its own
       - name: Convert this repository there and back
