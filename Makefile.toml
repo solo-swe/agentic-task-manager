@@ -316,12 +316,13 @@ args = ["--dir", "dashboard", "run", "size"]
 # Performance
 
 [tasks.bench]
-description = "atm's large-file benchmark as CI checks it: a status change and the merge driver on 1k and 10k tasks, then each command on 10k tasks on both stores, on the debug build, failing far over its limits (`tests/scripts/bench.mjs --cli --check`, `--stores --sizes 10000 --check`)"
+description = "atm's large-file benchmark: a status change and the merge driver on 1k and 10k tasks, then each command on 10k tasks on both stores, on the debug build, failing far over its limits (`tests/scripts/bench.mjs --cli --check`, `--stores --sizes 10000 --check`, as CI checks them); then the served board page, graph and tally on 5k tasks, failing when the sidedb store reads every task for one, its project with a linked git worktree (`--page --check`, ATM-1475)"
 clear = true
 script = '''
 cargo build --locked
 node tests/scripts/bench.mjs --cli --check
 node tests/scripts/bench.mjs --stores --sizes 10000 --check
+node tests/scripts/bench.mjs --page --check
 '''
 
 [tasks.convert-repository]

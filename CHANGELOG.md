@@ -158,6 +158,11 @@ what atm serves.
   in the settings (ATM-1368); what opened this repository's own store during the checks fixed (ATM-1379); tests read
   the whole record through the DAOs (ATM-1344) and test the full-read fixes (ATM-1353).
 - CI green again (ATM-1279): each platform's tests run whatever another's build did, one Playwright project at a time.
+- The page benchmark guards what slowed the service (ATM-1475): every served route took about 0.4 s on this repository
+  once it had a linked git worktree, as each request read every task once per working copy to compare them, though on
+  sidedb they share one list (fixed in ATM-1474). `tests/scripts/bench.mjs --page --check`, now part of
+  `cargo make bench`, gives its sidedb project a linked worktree and checks the graph and the tally as well as the
+  board's page, and sidedb's full reads now say `store: every item read` under `ATM_TIMINGS`, as the task files' do.
 
 ## [0.52.0] - 2026-12-20
 

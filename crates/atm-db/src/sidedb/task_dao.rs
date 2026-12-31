@@ -185,6 +185,8 @@ impl Dao<Task> for SidedbTaskDao<'_> {
         if let Some(position) = after {
             asked = asked.after(position.clone());
         }
+        let _every = (query.conditions.is_empty() && query.limit.is_none())
+            .then(|| atm_common::timings::phase(atm_common::timings::EVERY_ITEM_READ));
         let page = self.db.items().list(&asked).map_err(|e| failed(&e))?;
         Ok(Page {
             entries: lazy::tasks_from_stored(&page.entries),

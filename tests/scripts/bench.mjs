@@ -235,7 +235,8 @@ const BATCH = 1000;
 /**
  * A project of `n` tasks for the page benchmark (ATM-1257), on `store` (`files` or `sidedb`), listed in the state
  * folder `home`: five sprints, the first active; each task in one of them, depending on the one before, a third of
- * them with a label. Added by `atm task add --json-file`, a batch at a time.
+ * them with a label. Added by `atm task add --json-file`, a batch at a time. The sidedb one has a linked git worktree
+ * (ATM-1475: its working copies share one task list, so no request reads every task to compare them).
  */
 function pageProject(n, store, home) {
   const tasks = Array.from({ length: n }, (_, i) => ({
@@ -266,14 +267,19 @@ function pageProject(n, store, home) {
   });
   timeAtm(['db', 'init', '--meta-file', 'meta.json'], root);
   batches.forEach((_, b) => timeAtm(['task', 'add', '--json-file', `new-tasks-${b}.json`], root));
+  if (store === 'sidedb') {
+    gitIn(root, ['commit', '-q', '--allow-empty', '-m', 'start']);
+    gitIn(root, ['worktree', 'add', '-q', '-b', 'linked', path.join(root, '.claude', 'worktrees', 'linked')]);
+  }
   timeAtm(['workspace', 'add-project', 'default', root], root, { ATM_STATE_DIR: home });
   return root;
 }
 
 /**
  * A page of a project of `n` tasks as the dashboard's board asks for it (ATM-1257: the To Do column's first 50, ready
- * first), and the project's load (a page of none), on the JSON store and on sidedb, served by `atm _serve` with
- * ATM_TIMINGS on: each one's time, and whether the sidedb store read every item for it, which it never should.
+ * first), the project's load (a page of none), its graph and its tally, on the JSON store and on sidedb, served by
+ * `atm _serve` with ATM_TIMINGS on: each one's time, and whether the sidedb store read every item for it, which it never
+ * should.
  */
 async function benchPage(n) {
   const home = tempDir('atm-bench-page-home-');
@@ -287,11 +293,11 @@ async function benchPage(n) {
     const results = {};
     for (const store of ['files', 'sidedb']) {
       const { id } = listed.projects.find((p) => p.name === `Page ${store}`);
-      const timed = async (query) => {
+      const timed = async (query, route = 'tasks') => {
         const before = served.said().length;
         const t = performance.now();
-        const answer = await fetch(`${origin}/api/v1/projects/${id}/tasks?${query}`);
-        if (!answer.ok) throw new Error(`${store}: tasks?${query}: HTTP ${answer.status}`);
+        const answer = await fetch(`${origin}/api/v1/projects/${id}/${route}?${query}`);
+        if (!answer.ok) throw new Error(`${store}: ${route}?${query}: HTTP ${answer.status}`);
         const body = await answer.json();
         const ms = performance.now() - t;
         // Each full read the request made, by its time
@@ -308,11 +314,15 @@ async function benchPage(n) {
       const again = [];
       for (let i = 0; i < 5; i++) again.push(await timed(board));
       const load = await timed('limit=0');
+      const graph = await timed('', 'graph');
+      const tally = await timed('', 'tally');
       results[store] = {
         first: first.ms,
         page: median(again.map((r) => r.ms)),
         load: load.ms,
-        everyItem: [first, ...again, load].some((r) => r.everyItem),
+        graph: graph.ms,
+        tally: tally.ms,
+        everyItem: [first, ...again, load, graph, tally].some((r) => r.everyItem),
         // A page's full reads after the first: how many, and their time together
         reads: again.at(-1).reads,
         keys: first.body.tasks.map((v) => v.task.key),
@@ -334,13 +344,14 @@ if (args.includes('--page')) {
     for (const [store, r] of Object.entries({ files, sidedb }))
       console.log(
         `${n} tasks on ${store}: the board's page ${seconds(r.first)} s first, ${seconds(r.page)} s after; ` +
-          `the project's load ${seconds(r.load)} s; every task read: ` +
+          `the project's load ${seconds(r.load)} s; the graph ${seconds(r.graph)} s, the tally ` +
+          `${seconds(r.tally)} s; every task read: ` +
           (r.reads.length
             ? `${r.reads.length} times a page, ${seconds(r.reads.reduce((a, b) => a + b, 0))} s of it`
             : 'no'),
       );
     if (sidedb.everyItem) {
-      console.error(`bench: ${n} tasks: the sidedb store read every task for a page`);
+      console.error(`bench: ${n} tasks: the sidedb store read every task for a page, the graph or the tally`);
       wrong = true;
     }
     if (JSON.stringify([sidedb.keys, sidedb.total]) !== JSON.stringify([files.keys, files.total])) {
