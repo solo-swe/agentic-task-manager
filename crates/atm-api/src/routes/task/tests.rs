@@ -40,7 +40,7 @@ fn the_task_is_atm_libs_with_the_tasks_it_links() {
 }
 
 #[test]
-fn an_unchanged_task_should_be_answered_not_modified_until_its_data_or_the_key_moves() {
+fn an_unchanged_answer_should_be_not_modified_whatever_else_changed_until_its_own_does() {
     let fixture = fixture();
     let first = answer(get_task(&fixture.member("p1"), "T-1", &query(""), &plain()));
     let tag = first.tag();
@@ -65,6 +65,17 @@ fn an_unchanged_task_should_be_answered_not_modified_until_its_data_or_the_key_m
         &fixture,
         &json!({"id": "T-3", "name": "Three", "status": "todo"}),
     );
+    let unrelated = answer(get_task(
+        &fixture.member("p1"),
+        "T-1",
+        &query(""),
+        &having(&tag),
+    ));
+    assert_eq!(unrelated.status, StatusCode::NOT_MODIFIED);
+    add_task(
+        &fixture,
+        &json!({"id": "T-4", "name": "Four", "status": "todo", "dependencies": ["T-1"]}),
+    );
     let changed = answer(get_task(
         &fixture.member("p1"),
         "T-1",
@@ -73,6 +84,42 @@ fn an_unchanged_task_should_be_answered_not_modified_until_its_data_or_the_key_m
     ));
     assert_eq!(changed.status, StatusCode::OK);
     assert_ne!(changed.tag(), tag);
+}
+
+#[test]
+fn the_tag_should_follow_the_answer_so_a_merge_into_the_base_moves_it_with_the_tasks_unchanged() {
+    use atm_lib::FakeRepository;
+    let on = |merged: bool| {
+        let mut repo = FakeRepository::with_files(&[]);
+        let base = repo.commit_on_head("base", "base", &[("a", Some(b"1"))]);
+        let work = repo.commit_on_head("work", "work", &[("a", Some(b"2"))]);
+        repo.names
+            .insert("main".into(), if merged { work.clone() } else { base });
+        repo.names.insert("feature".into(), work.clone());
+        repo.branches = vec!["main".into(), "feature".into()];
+        let tasks =
+            json!([{"id": "T-1", "name": "One", "status": "done", "commit": work.as_str()}]);
+        MemoryRuntime::of(project_with(&tasks, &json!({"project": "App"})))
+            .with_vcs("p1", repo.handle())
+    };
+    let before = on(false);
+    let tag = answer(get_task(&before.member("p1"), "T-1", &query(""), &plain())).tag();
+    let again = answer(get_task(
+        &before.member("p1"),
+        "T-1",
+        &query(""),
+        &having(&tag),
+    ));
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    let merged = answer(get_task(
+        &on(true).member("p1"),
+        "T-1",
+        &query(""),
+        &having(&tag),
+    ));
+    assert_eq!(merged.status, StatusCode::OK);
+    assert_eq!(merged.json()["derived"]["commit_location"]["in_base"], true);
+    assert_ne!(merged.tag(), tag);
 }
 
 #[test]

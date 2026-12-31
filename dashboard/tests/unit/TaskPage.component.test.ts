@@ -1,11 +1,11 @@
-import { render } from '@testing-library/svelte';
+import { fireEvent, render } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TaskPage from '../../src/lib/details/TaskPage.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 import type { Task } from '../../src/lib/types';
-import { holdDetails, shown } from './task-detail.fakes';
+import { failDetails, holdDetails, shown } from './task-detail.fakes';
 
 vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
@@ -60,7 +60,20 @@ describe('TaskPage', () => {
     await shown();
     expect(page.querySelector('#detail-loading')).toBeNull();
     expect(page.querySelector('#detail-description')).not.toBeNull();
-    dashboard.closeDetail();
+    expect(dashboard.cardOf('T-005')).toBeNull();
+  });
+
+  it('a failed load should say so, with Try again, until the details load', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    failDetails();
+    const page = await show('T-005');
+    expect(page.querySelector('#detail-failed')).not.toBeNull();
+    failDetails(false);
+    await fireEvent.click(page.querySelector('#detail-retry')!);
+    await shown();
+    expect(page.querySelector('#detail-failed')).toBeNull();
+    expect(page.querySelector('#detail-description')).not.toBeNull();
+    error.mockRestore();
   });
 
   it('says so for a reference that names no task', async () => {

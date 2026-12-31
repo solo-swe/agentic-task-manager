@@ -1,20 +1,25 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import InTitleBar from '../shell/InTitleBar.svelte';
   import { dashboard } from '../state.svelte';
   import TaskDetails from './TaskDetails.svelte';
+  import DetailFailed from './DetailFailed.svelte';
   import { DetailSource } from '../detail-source.svelte';
   import { clashSource } from '../clash-source.svelte';
 
   let { reference }: { reference: string } = $props();
 
   const shown = new DetailSource();
+  const ask = () => shown.show(dashboard.loaded ? dashboard.projectId : null, reference, dashboard.collection);
   $effect(() => {
     void dashboard.loadedAt;
-    void shown.show(dashboard.loaded ? dashboard.projectId : null, reference, dashboard.collection);
+    void ask();
     if (dashboard.loaded) void clashSource.show(dashboard.projectId);
   });
   const answered = $derived(shown.current?.task);
+  $effect(() => {
+    if (answered) untrack(() => dashboard.forgetCard());
+  });
   const task = $derived(answered ?? (shown.missing ? undefined : (dashboard.cardOf(reference) ?? undefined)));
   const archived = $derived(task?.derived?.archived === true);
 </script>
@@ -29,9 +34,12 @@
         {archived}
         linked={shown.current?.linked}
         partial={!answered}
+        onretry={shown.failed ? ask : undefined}
         titleHost={dashboard.zoomShell ? undefined : inTitleBar}
       />
     </div>
+  {:else if shown.failed}
+    <DetailFailed onretry={ask} />
   {:else if shown.missing}
     <p class="task-page-missing" id="task-page-missing">
       No task <strong>{reference}</strong> in {dashboard.projectName}.

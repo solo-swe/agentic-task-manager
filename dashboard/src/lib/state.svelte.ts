@@ -926,6 +926,11 @@ export class DashboardState {
     this.detailOpen = true;
   }
 
+  /** atm's details are in: the card they were opened from isn't needed again */
+  forgetCard() {
+    this.#detailCard = null;
+  }
+
   /** The card's task `ref` names, while its details load: the one it was opened from, if that names it */
   cardOf(ref: string | null): Task | null {
     const card = this.#detailCard;

@@ -37,6 +37,25 @@ describe('loadTaskDetail', () => {
     expect(new Headers(fetchFn.mock.calls[2][1]?.headers).get('If-None-Match')).toBeNull();
   });
 
+  it('a task refreshed unchanged should be kept over the ones asked less lately', async () => {
+    const tagOf = (url: string) => `"${url}"`;
+    const fetchFn = vi.fn<typeof fetch>(async (url, init) =>
+      new Headers(init?.headers).get('If-None-Match') === tagOf(String(url))
+        ? new Response(null, { status: 304 })
+        : new Response(JSON.stringify(view), { headers: { ETag: tagOf(String(url)) } }),
+    );
+    const ask = (key: string) => loadTaskDetail('lru', key, 'tasks', fetchFn);
+    const sentTag = () => new Headers(fetchFn.mock.calls.at(-1)?.[1]?.headers).get('If-None-Match');
+    await ask('ATM-0');
+    for (let n = 1; n < 32; n++) await ask(`ATM-${n}`);
+    await ask('ATM-0');
+    await ask('ATM-32');
+    await ask('ATM-0');
+    expect(sentTag()).not.toBeNull();
+    await ask('ATM-1');
+    expect(sentTag()).toBeNull();
+  });
+
   it('a task gone since it was asked is none, and asked plainly after', async () => {
     let gone = false;
     const fetchFn = vi.fn<typeof fetch>(async () =>

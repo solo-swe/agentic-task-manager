@@ -307,7 +307,7 @@
           {@const ts = typeStyle(t.type)}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <g
-            onclick={() => dashboard.showDetail(t.id)}
+            onclick={() => dashboard.showDetail(t.id, t)}
             onpointerenter={() => !panning && (hovered = t.id)}
             onpointerleave={() => hovered === t.id && (hovered = null)}
             style="cursor:pointer;--node-color:{ts.color}"

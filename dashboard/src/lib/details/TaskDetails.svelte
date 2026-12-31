@@ -35,6 +35,7 @@
   import ItemMoves from '../inbox/ItemMoves.svelte';
   import TaskConversation from './TaskConversation.svelte';
   import TaskChanges from './TaskChanges.svelte';
+  import DetailFailed from './DetailFailed.svelte';
   import { movedFrom, parseRef, refView, shortId, taskLabel, type RefView } from '../keys';
   import { inApp, v1FileUrl } from '../api/http';
   import { projectText } from '../project-documents';
@@ -56,6 +57,7 @@
     actions,
     titleHost,
     partial = false,
+    onretry,
   }: {
     task: Task;
     archived: boolean;
@@ -64,6 +66,7 @@
     actions?: Snippet;
     titleHost?: Snippet<[Snippet]>;
     partial?: boolean;
+    onretry?: () => void;
   } = $props();
 
   const openDocument = (ref: DocumentRef) => dashboard.openDocument(ref);
@@ -332,7 +335,9 @@
   <LabelChips {task} />
 </div>
 {#if !partial}<ClashPanel {task} />{/if}
-{#if partial}
+{#if partial && onretry}
+  <DetailFailed {onretry} />
+{:else if partial}
   <p class="detail-loading" id="detail-loading" role="status">Loading the details…</p>
 {:else if editing}
   <TaskEditor

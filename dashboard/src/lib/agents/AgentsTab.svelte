@@ -337,7 +337,7 @@
                   : formatWhen(bar.end, now)} ({formatMinutes((bar.end - bar.start) / 60_000)}){approver
                   ? `\napproved by ${approver}`
                   : ''}"
-                onclick={() => (onopen ? onopen(bar) : dashboard.showDetail(bar.task.id))}
+                onclick={() => (onopen ? onopen(bar) : dashboard.showDetail(bar.task.id, bar.task))}
                 ><span class="agent-bar-label">{taskLabel(bar.task)}</span>{#if approver}<span
                     class="agent-bar-approved"
                     data-by={approver}

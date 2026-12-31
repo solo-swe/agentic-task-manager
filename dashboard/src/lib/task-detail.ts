@@ -1,5 +1,5 @@
 import type { TaskLink, TaskView } from '$generated/api';
-import { browserFetch, taskUrl, type Fetch } from './api/http';
+import { browserFetch, request, taskUrl, type Fetch } from './api/http';
 import type { Collection } from './collections';
 import type { Task } from './types';
 
@@ -35,18 +35,18 @@ export async function loadTaskDetail(
 ): Promise<DetailContent | null> {
   const url = taskUrl(project, key, collection);
   const before = known.get(url);
-  const init: RequestInit = before
-    ? { cache: 'no-store', headers: { 'If-None-Match': before.etag } }
-    : { cache: 'no-store' };
-  const resp = await fetchFn(url, init);
-  if (resp.status === 304 && before) return before.content;
-  if (resp.status === 404) {
+  const answer = await request<TaskView>(url, { since: before?.etag, cache: 'no-store' }, fetchFn);
+  if (answer.ok && answer.unchanged && before) {
+    remember(url, before.etag, before.content);
+    return before.content;
+  }
+  if (!answer.ok && answer.status === 404) {
     known.delete(url);
     return null;
   }
-  if (!resp.ok) throw new Error('HTTP ' + resp.status);
-  const content = shownOf((await resp.json()) as TaskView);
-  remember(url, resp.headers.get('ETag'), content);
+  if (!answer.ok || answer.unchanged) throw new Error(answer.ok ? 'HTTP 304' : answer.message);
+  const content = shownOf(answer.body);
+  remember(url, answer.etag, content);
   return content;
 }
 

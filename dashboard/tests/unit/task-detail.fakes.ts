@@ -21,6 +21,12 @@ function named(ref: string, tasks: readonly Task[]): Task | undefined {
 }
 
 let held: Promise<void> | null = null;
+let failing = false;
+
+/** atm's details fail to load, until called again with false */
+export function failDetails(fail = true) {
+  failing = fail;
+}
 
 /** atm's details wait until the returned release is called */
 export function holdDetails(): () => void {
@@ -35,6 +41,7 @@ export function holdDetails(): () => void {
 /** The task `key` names among the fixture's tasks and its archive's, with the tasks it links; null for none */
 export async function fromLoaded(_project: string, key: string): Promise<DetailContent | null> {
   if (held) await held;
+  if (failing) throw new Error('HTTP 500');
   const working = fixtureTasks();
   const isWorking = (id: string) => working.some((t) => t.id === id);
   const task = named(key, working) ?? named(key, fixtureArchive());

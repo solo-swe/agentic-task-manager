@@ -12,7 +12,7 @@ import archiveFile from '../fixtures/archive.json';
 import sprints from '../fixtures/sprints.json';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard, loadStored } from './components.helpers';
-import { holdDetails, shown } from './task-detail.fakes';
+import { failDetails, holdDetails, shown } from './task-detail.fakes';
 
 vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
@@ -69,6 +69,42 @@ describe('DetailPanel', () => {
       expect(container.querySelector('#detail-loading')).toBeNull();
       expect(container.querySelector('#detail-body')).not.toBeNull();
       expect(container.querySelector('.detail-title')?.textContent).not.toContain('As the card has it');
+    });
+
+    it('should say a failed load failed, with Try again, and show the details once it loads', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      failDetails();
+      const { container } = render(DetailPanel);
+      dashboard.showDetail('T-005', card());
+      await shown();
+      expect(container.querySelector('.detail-title')?.textContent).toContain('As the card has it');
+      expect(container.querySelector('#detail-failed')).not.toBeNull();
+      expect(container.querySelector('#detail-loading')).toBeNull();
+      failDetails(false);
+      await fireEvent.click(container.querySelector('#detail-retry')!);
+      await shown();
+      expect(container.querySelector('#detail-failed')).toBeNull();
+      expect(container.querySelector('#detail-body')).not.toBeNull();
+      error.mockRestore();
+    });
+
+    it('should say a failed load failed with no card to show', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      failDetails();
+      const { container } = render(DetailPanel);
+      dashboard.showDetail('T-005');
+      await shown();
+      expect(container.querySelector('.detail-title')).toBeNull();
+      expect(container.querySelector('#detail-failed')).not.toBeNull();
+      failDetails(false);
+      error.mockRestore();
+    });
+
+    it('should drop the card once atm has answered', async () => {
+      render(DetailPanel);
+      dashboard.showDetail('T-005', card());
+      await shown();
+      expect(dashboard.cardOf('T-005')).toBeNull();
     });
 
     it('should show nothing of a card that names another task', async () => {

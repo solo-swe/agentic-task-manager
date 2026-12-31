@@ -84,4 +84,26 @@ describe('DetailSource', () => {
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
   });
+
+  it('a failed read should say so until atm answers for the task, or another task is asked', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { load, pending } = deferred();
+    const shown = new DetailSource(load);
+    const first = shown.show('p1', 'T-1', 'tasks');
+    pending[0].fail(new Error('HTTP 500'));
+    await first;
+    expect([shown.current, shown.missing, shown.failed]).toEqual([null, false, true]);
+    const again = shown.show('p1', 'T-1', 'tasks');
+    expect(shown.failed).toBe(true);
+    pending[1].give(answer('T-1'));
+    await again;
+    expect(shown.failed).toBe(false);
+    const failing = shown.show('p1', 'T-1', 'tasks');
+    pending[2].fail(new Error('HTTP 500'));
+    await failing;
+    expect(shown.failed).toBe(true);
+    void shown.show('p1', 'T-2', 'tasks');
+    expect(shown.failed).toBe(false);
+    error.mockRestore();
+  });
 });

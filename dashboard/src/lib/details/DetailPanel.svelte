@@ -8,12 +8,15 @@
   import { tabActions, wantsNewTab } from '../tab-actions';
   import Icon from '../ui/Icon.svelte';
   import TaskDetails from './TaskDetails.svelte';
+  import DetailFailed from './DetailFailed.svelte';
   import { DetailSource } from '../detail-source.svelte';
 
   const shown = new DetailSource();
+  const ask = () =>
+    shown.show(dashboard.projectId, dashboard.detailOpen ? dashboard.detailId : null, dashboard.collection);
   $effect(() => {
     void dashboard.loadedAt;
-    void shown.show(dashboard.projectId, dashboard.detailOpen ? dashboard.detailId : null, dashboard.collection);
+    void ask();
   });
   const answered = $derived(shown.current?.task);
   const card = $derived(
@@ -24,8 +27,10 @@
     const named = answered;
     const missing = shown.missing;
     untrack(() => {
-      if (named) dashboard.nameShownTask(named);
-      else if (missing) dashboard.shownTaskMissing();
+      if (named) {
+        dashboard.forgetCard();
+        dashboard.nameShownTask(named);
+      } else if (missing) dashboard.shownTaskMissing();
     });
   });
   const archived = $derived(task?.derived?.archived === true);
@@ -86,6 +91,7 @@
         {archived}
         linked={shown.current?.linked}
         partial={!answered}
+        onretry={shown.failed ? ask : undefined}
         onclose={() => dashboard.closeDetail()}
       >
         {#snippet actions()}
@@ -101,6 +107,8 @@
           {/if}
         {/snippet}
       </TaskDetails>
+    {:else if shown.failed && dashboard.detailOpen}
+      <DetailFailed onretry={ask} />
     {:else if shown.missing}
       <!-- A reference that names no task: atm says so (the page holds no list of the tasks to check it against) -->
       <p class="detail-missing" id="detail-missing">No task {dashboard.detailId} in this project.</p>
