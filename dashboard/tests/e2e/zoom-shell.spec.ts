@@ -807,44 +807,43 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     },
   );
 
-  test('nothing of a screen’s in row 1 (ATM-1455): on every screen, the menus, the tabs and the window’s buttons alone', async ({
-    page,
-    tasksServer,
-  }) => {
-    await inTheApp(tasksServer);
-    tasksServer.addProject('second', 'minimal', 'Second Project');
-    const id = tasksServer.projectId;
-    tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nOne part.\n'));
-    tasksServer.setReview('CR-2', reviewPage('waiting'));
-    const screens = [
-      { address: '/workspaces', shown: '.workspaces-level-card' },
-      { address: '/projects', shown: '#workspace-level' },
-      { address: `/projects/${id}`, shown: '#project-level' },
-      { address: `/projects/${id}/kanban`, shown: '#kanban .kanban-card' },
-      { address: `/projects/${id}/list`, shown: '#panel-list .task-card' },
-      { address: `/projects/${id}/reviews`, shown: '#review-list' },
-      { address: `/projects/${id}/reviews/CR-2`, shown: '#review-page .review-title-row .review-ref' },
-      { address: `/projects/${id}/tasks/T-001`, shown: '#task-page .detail-head #detail-key' },
-      { address: `/projects/${id}/documents`, shown: '#documents-page' },
-      { address: `/projects/${id}/documents/docs/design.md`, shown: '#doc-page #doc-title' },
-      { address: '/settings', shown: '#settings-look' },
-    ];
-    const row = () =>
-      page.locator('#app-titlebar').evaluate((bar) => [...bar.children].map((part) => part.id || part.className));
-    const platforms = [
-      { name: 'macOS', shell: WINDOW_SHELLS.macos, parts: ['tab-strip'] },
-      { name: 'Linux', shell: WINDOW_SHELLS.linux, parts: ['app-menus', 'tab-strip', 'window-buttons'] },
-      { name: 'Windows', shell: WINDOW_SHELLS.windows, parts: ['app-menus', 'tab-strip'] },
-    ];
-    for (const { name, shell, parts } of platforms) {
+  for (const { name, shell, parts } of [
+    { name: 'macOS', shell: WINDOW_SHELLS.macos, parts: ['tab-strip'] },
+    { name: 'Linux', shell: WINDOW_SHELLS.linux, parts: ['app-menus', 'tab-strip', 'window-buttons'] },
+    { name: 'Windows', shell: WINDOW_SHELLS.windows, parts: ['app-menus', 'tab-strip'] },
+  ]) {
+    test(`nothing of a screen’s in row 1 on ${name} (ATM-1455): on every screen, ${parts.join(', ')} alone`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await inTheApp(tasksServer);
       tasksServer.windowShell = shell;
+      tasksServer.addProject('second', 'minimal', 'Second Project');
+      const id = tasksServer.projectId;
+      tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nOne part.\n'));
+      tasksServer.setReview('CR-2', reviewPage('waiting'));
+      const screens = [
+        { address: '/workspaces', shown: '.workspaces-level-card' },
+        { address: '/projects', shown: '#workspace-level' },
+        { address: `/projects/${id}`, shown: '#project-level' },
+        { address: `/projects/${id}/kanban`, shown: '#kanban .kanban-card' },
+        { address: `/projects/${id}/list`, shown: '#panel-list .task-card' },
+        { address: `/projects/${id}/reviews`, shown: '#review-list' },
+        { address: `/projects/${id}/reviews/CR-2`, shown: '#review-page .review-title-row .review-ref' },
+        { address: `/projects/${id}/tasks/T-001`, shown: '#task-page .detail-head #detail-key' },
+        { address: `/projects/${id}/documents`, shown: '#documents-page' },
+        { address: `/projects/${id}/documents/docs/design.md`, shown: '#doc-page #doc-title' },
+        { address: '/settings', shown: '#settings-look' },
+      ];
+      const row = () =>
+        page.locator('#app-titlebar').evaluate((bar) => [...bar.children].map((part) => part.id || part.className));
       for (const { address, shown } of screens) {
         await page.goto(address);
-        await expect(page.locator(shown).first(), `${address} on ${name}`).toBeVisible();
-        expect(await row(), `${address} on ${name}`).toEqual(parts);
+        await expect(page.locator(shown).first(), address).toBeVisible();
+        await expect.poll(row, { message: address }).toEqual(parts);
       }
-    }
-  });
+    });
+  }
 
   test('with the switch off: the sidebar and the tabs as before, no crumbs', async ({ page, tasksServer }) => {
     await inTheApp(tasksServer, false);
