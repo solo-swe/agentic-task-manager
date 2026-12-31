@@ -493,18 +493,26 @@ flowchart TB
   api --> lib
   cli[atm-cli] --> lib
   app[The app] --> lib
-  lib[atm-lib<br/>new: factory module] --> factory[atm-factory<br/>new crate]
-  lib --> review[atm-review<br/>new: verdicts, approval rule]
-  lib --> db[atm-db<br/>new: factory records]
+  lib[atm-lib<br/>+ factory module] --> factory[atm-factory<br/>new crate]
+  lib --> review[atm-review<br/>+ verdicts, approval rule]
+  lib --> db[atm-db<br/>+ factory records]
   lib --> vcs[atm-vcs]
-  factory --> common[atm-common<br/>new: factory record types]
+  factory --> common[atm-common<br/>+ factory record types]
   review --> common
   review --> vcs
   db --> common
   vcs --> common
+
+  classDef created fill:#1a7f37,stroke:#0f5323,color:#ffffff,stroke-width:3px
+  classDef extended fill:#fff3c4,stroke:#b58900,color:#1f2328
+  classDef unchanged fill:#eaeef2,stroke:#8c959f,color:#1f2328
+  class factory created
+  class lib,review,db,common,cli,api,app,dashboard extended
+  class vcs unchanged
 ```
 
-The arrows are "depends on". Left out are atm-fs, atm-docs and atm-protocol, which don't change, the front ends' own
+**Green** is the new crate, **yellow** what gets something new, and **gray** what stays as it is. The arrows are
+"depends on". Left out are atm-fs, atm-docs and atm-protocol, which don't change, the front ends' own
 use of atm-common, and atm-cli's of atm-api, whose server it starts.
 
 | Crate | What the factory adds | Why there |
