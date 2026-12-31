@@ -313,7 +313,9 @@ the user's limits. When the session records a result or asks what is next, atm w
    4. the most work waiting for it;
    5. the lowest task number, so the same facts always give the same order.
 3. **Fit:** go down the list and take each step that the limits, and the things there is one of, still leave room for. A
-   step that doesn't fit is passed over, not waited for.
+   step that doesn't fit is passed over, not waited for, until it has been ready for too long (30 minutes to start
+   with). Then nothing new that would keep it from fitting starts before it. Otherwise a test that needs the machine to
+   itself might never run.
 4. **Answer** with the steps to start now, each with its suggested member and brief, and with what waits and why.
 
 For example, with room for one build and one heavy test, while nothing is running:
