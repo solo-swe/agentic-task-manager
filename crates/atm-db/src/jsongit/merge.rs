@@ -5,42 +5,14 @@ use atm_common::PathText;
 use atm_common::home::write_text_atomic;
 use atm_common::ids::{KEYS_FORMAT, task_key};
 use atm_common::json_text::to_json;
-use atm_common::{Collection, Error, Hlc, Progress, Result, Vocabulary};
+use atm_common::merge_rule::resolve_from_base;
+use atm_common::task::TaskField;
+use atm_common::{Collection, Error, RecordFields, Result, Task};
 use serde_json::{Map, Value, json};
 
 use crate::jsongit::files::read_json;
 use crate::jsongit::quoted_value;
-use crate::jsongit::stored::{as_text, file_format, kind_of, vocabulary_of};
-
-const PROGRESS_FIELDS: [&str; 21] = [
-    "status",
-    "updated_at",
-    "started_at",
-    "completed_at",
-    "skipped_at",
-    "last_failure",
-    "agent",
-    "started_by",
-    "worker",
-    "completed_by",
-    "started_by_person",
-    "completed_by_person",
-    "updated_by",
-    "commit",
-    "review_requested_at",
-    "review_state",
-    "reviewed_at",
-    "sprint_review",
-    "waiting_on",
-    "questions",
-    "blocked_at",
-];
-
-fn merge_vocabulary(ours: &Value, theirs: &Value) -> Vocabulary {
-    vocabulary_of(ours)
-        .or_else(|_| vocabulary_of(theirs))
-        .unwrap_or_default()
-}
+use crate::jsongit::stored::{as_text, file_format};
 
 fn merge_value(
     base: Option<&Value>,
@@ -56,141 +28,8 @@ fn merge_value(
     (ours.cloned(), true)
 }
 
-fn text_of(value: Option<&Value>) -> String {
-    value.map(as_text).unwrap_or_default()
-}
-
-fn progress_winner<'t>(
-    ours: &'t Map<String, Value>,
-    theirs: &'t Map<String, Value>,
-    vocab: &Vocabulary,
-) -> &'t Map<String, Value> {
-    let rank = |task: &Map<String, Value>| Progress::of(kind_of(vocab, task.get("status")));
-    let (rank_o, rank_t) = (rank(ours), rank(theirs));
-    if rank_o != rank_t {
-        return if rank_o > rank_t { ours } else { theirs };
-    }
-    if text_of(theirs.get("updated_at")) > text_of(ours.get("updated_at")) {
-        theirs
-    } else {
-        ours
-    }
-}
-
 fn list(value: Option<&Value>) -> Vec<Value> {
     value.and_then(Value::as_array).cloned().unwrap_or_default()
-}
-
-fn sorted_by(mut items: Vec<Value>, key: &str) -> Vec<Value> {
-    items.sort_by_cached_key(|i| text_of(i.get(key)));
-    items
-}
-
-fn merge_notes(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
-    let ours = list(ours);
-    let mut merged = ours.clone();
-    merged.extend(list(theirs).into_iter().filter(|n| !ours.contains(n)));
-    Value::Array(sorted_by(merged, "at"))
-}
-
-fn merge_intervals(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
-    let ours = list(ours);
-    let starts: Vec<Option<Value>> = ours
-        .iter()
-        .filter(|i| i.is_object())
-        .map(|i| i.get("from").cloned())
-        .collect();
-    let mut merged = ours.clone();
-    merged.extend(
-        list(theirs)
-            .into_iter()
-            .filter(|i| i.is_object() && !starts.contains(&i.get("from").cloned())),
-    );
-    Value::Array(sorted_by(merged, "from"))
-}
-
-fn merge_history(ours: Option<&Value>, theirs: Option<&Value>) -> Value {
-    let mut by_start: Vec<(Option<Value>, Value)> = Vec::new();
-    for entry in list(ours)
-        .into_iter()
-        .chain(list(theirs))
-        .filter(Value::is_object)
-    {
-        let start = entry.get("from").cloned();
-        match by_start.iter_mut().find(|(s, _)| *s == start) {
-            None => by_start.push((start, entry)),
-            Some((_, known)) => {
-                if entry.get("to").is_some() && known.get("to").is_none() {
-                    *known = entry;
-                }
-            }
-        }
-    }
-    Value::Array(sorted_by(
-        by_start.into_iter().map(|(_, e)| e).collect(),
-        "from",
-    ))
-}
-
-fn commits_of(task: &Map<String, Value>) -> Vec<Value> {
-    let commits = list(task.get("commits"));
-    if commits.is_empty() {
-        task.get("commit").cloned().into_iter().collect()
-    } else {
-        commits
-    }
-}
-
-fn merge_commits(ours: &Map<String, Value>, theirs: &Map<String, Value>) -> Vec<Value> {
-    let mut merged = commits_of(ours);
-    for commit in commits_of(theirs) {
-        if !merged.contains(&commit) {
-            merged.push(commit);
-        }
-    }
-    merged
-}
-
-fn merge_set(base: Option<&Value>, ours: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
-    let (base, ours, theirs) = (list(base), list(ours), list(theirs));
-    let removed: Vec<&Value> = base
-        .iter()
-        .filter(|v| !ours.contains(v) || !theirs.contains(v))
-        .collect();
-    let mut merged: Vec<Value> = ours
-        .iter()
-        .filter(|v| !removed.contains(v))
-        .cloned()
-        .collect();
-    for v in theirs {
-        if !removed.contains(&&v) && !merged.contains(&v) {
-            merged.push(v);
-        }
-    }
-    (!merged.is_empty()).then_some(Value::Array(merged))
-}
-
-fn clock_of(value: Option<&Value>) -> Option<Hlc> {
-    value.and_then(Value::as_str).and_then(Hlc::parse)
-}
-
-fn later_clock(ours: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
-    clock_of(ours)
-        .max(clock_of(theirs))
-        .map(|clock| Value::String(clock.to_string()))
-}
-
-fn merge_clocks(ours: Option<&Value>, theirs: Option<&Value>) -> Option<Value> {
-    let fields =
-        |side: Option<&Value>| side.and_then(Value::as_object).cloned().unwrap_or_default();
-    let (ours, theirs) = (fields(ours), fields(theirs));
-    let mut merged = Map::new();
-    for field in keys_of(&Map::new(), &ours, &theirs) {
-        if let Some(clock) = later_clock(ours.get(&field), theirs.get(&field)) {
-            merged.insert(field, clock);
-        }
-    }
-    (!merged.is_empty()).then_some(Value::Object(merged))
 }
 
 fn keys_of(
@@ -208,65 +47,85 @@ fn keys_of(
     keys
 }
 
+fn task_of(side: &Map<String, Value>) -> Task {
+    serde_json::from_value(Value::Object(side.clone())).unwrap_or_default()
+}
+
+fn field_written(key: &str) -> Option<TaskField> {
+    Task::FIELDS
+        .iter()
+        .copied()
+        .find(|field| Task::written_name(*field) == key)
+}
+
+fn with_commit_list(side: &Map<String, Value>, lists: bool) -> Map<String, Value> {
+    let mut side = side.clone();
+    if lists
+        && !side.contains_key("commits")
+        && let Some(commit) = side.get("commit").cloned()
+    {
+        side.insert("commits".into(), Value::Array(vec![commit]));
+    }
+    side
+}
+
 fn merge_task(
     base: &Map<String, Value>,
     ours: &Map<String, Value>,
     theirs: &Map<String, Value>,
-    vocab: &Vocabulary,
 ) -> (Map<String, Value>, Vec<String>) {
-    let changed =
-        |side: &Map<String, Value>| PROGRESS_FIELDS.iter().any(|f| side.get(*f) != base.get(*f));
-    let progress = if !changed(theirs) {
-        ours
-    } else if !changed(ours) {
-        theirs
-    } else {
-        progress_winner(ours, theirs, vocab)
-    };
-    let (mut merged, mut conflicts) = (Map::new(), Vec::new());
-    for key in keys_of(base, ours, theirs) {
-        let (b, o, t) = (base.get(&key), ours.get(&key), theirs.get(&key));
-        let value = if key == "commits" {
-            continue;
-        } else if PROGRESS_FIELDS.contains(&key.as_str()) {
-            progress.get(&key).cloned()
-        } else if key == "notes" {
-            Some(merge_notes(o, t))
-        } else if key == "blocks" || key == "reviews" || key == "attempts" {
-            Some(merge_intervals(o, t))
-        } else if key == "sprint_history" {
-            Some(merge_history(o, t))
-        } else if key == "related" {
-            merge_set(b, o, t)
-        } else if key == "clocks" {
-            merge_clocks(o, t)
-        } else if key == "deleted" {
-            later_clock(o, t)
-        } else {
-            let (mut value, mut conflict) = merge_value(b, o, t);
-            if conflict
-                && key == "phase"
-                && (ours.contains_key("sprint") || theirs.contains_key("sprint"))
-            {
-                (value, conflict) = (None, false);
+    if theirs == base || ours == theirs {
+        return (ours.clone(), Vec::new());
+    }
+    if ours == base {
+        return (theirs.clone(), Vec::new());
+    }
+    let lists = ours.contains_key("commits") || theirs.contains_key("commits");
+    let (ours, theirs) = (
+        with_commit_list(ours, lists),
+        with_commit_list(theirs, lists),
+    );
+    let (our_task, their_task) = (task_of(&ours), task_of(&theirs));
+    let merged = resolve_from_base(&task_of(base), &our_task, &their_task);
+    let written = serde_json::to_value(&merged).unwrap_or_default();
+    let mut keys = keys_of(base, &ours, &theirs);
+    if let Some(fields) = written.as_object() {
+        let added: Vec<String> = fields
+            .keys()
+            .filter(|k| !keys.contains(k))
+            .cloned()
+            .collect();
+        keys.extend(added);
+    }
+    let (mut result, mut conflicts) = (Map::new(), Vec::new());
+    for key in keys {
+        let value = if let Some(field) = field_written(&key) {
+            let text = merged.field_text(field);
+            if text == "null" {
+                None
+            } else if text == our_task.field_text(field) && ours.contains_key(&key) {
+                ours.get(&key).cloned()
+            } else if text == their_task.field_text(field) && theirs.contains_key(&key) {
+                theirs.get(&key).cloned()
+            } else {
+                written.get(&key).cloned()
             }
+        } else {
+            let (value, conflict) = merge_value(base.get(&key), ours.get(&key), theirs.get(&key));
             if conflict {
                 conflicts.push(key.clone());
             }
             value
         };
         if let Some(value) = value {
-            merged.insert(key, value);
+            result.insert(key, value);
         }
     }
-    let commits = merge_commits(ours, theirs);
-    if ours.contains_key("commits") || theirs.contains_key("commits") {
-        if let Some(latest) = commits.last() {
-            merged.insert("commit".into(), latest.clone());
-        }
-        merged.insert("commits".into(), Value::Array(commits));
+    let phase_changed = |side: &Map<String, Value>| side.get("phase") != base.get("phase");
+    if result.contains_key("sprint") && phase_changed(&ours) && phase_changed(&theirs) {
+        result.shift_remove("phase");
     }
-    (merged, conflicts)
+    (result, conflicts)
 }
 
 fn state_rank(name: &str) -> Option<&'static [(&'static str, u8)]> {
@@ -704,7 +563,6 @@ pub fn merge_task_files_with(
 #[allow(clippy::too_many_lines, reason = "one pass per side, then meta")]
 fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<String>) {
     let keyed = keys_format(ours);
-    let vocab = merge_vocabulary(ours, theirs);
     let (base_list, our_list, their_list) = (tasks_of(base), tasks_of(ours), tasks_of(theirs));
     let (base_tasks, our_tasks, their_tasks) =
         (by_id(&base_list), by_id(&our_list), by_id(&their_list));
@@ -730,7 +588,7 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
                 }
             }
             (Some(b), Some(t)) => {
-                let (merged, fields) = merge_task(b, task, t, &vocab);
+                let (merged, fields) = merge_task(b, task, t);
                 merged_tasks.push(Value::Object(merged));
                 if !fields.is_empty() {
                     conflicts.push(format!(

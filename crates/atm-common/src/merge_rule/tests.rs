@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::{ClockedRecord, resolve};
+use super::{ClockedRecord, resolve, resolve_from_base};
 use crate::task::TaskField;
 use crate::{Hlc, Instant, RecordFields, ReplicaId, StatusId, Task};
 
@@ -146,6 +146,131 @@ fn stamping_no_field_or_only_the_clocks_should_change_nothing() {
     assert_eq!(written(&stamped), written(&read));
 }
 
+fn at(second: u32) -> String {
+    format!("2026-12-30T10:00:{second:02}Z")
+}
+
+fn note(second: u32, text: &str) -> Value {
+    json!({"at": at(second), "text": text})
+}
+
+fn interval(from: u32, to: Option<u32>) -> Value {
+    match to {
+        Some(to) => json!({"from": at(from), "to": at(to)}),
+        None => json!({"from": at(from)}),
+    }
+}
+
+#[test]
+fn notes_added_on_both_sides_should_all_be_kept_once_oldest_first_whatever_the_clocks() {
+    let a = task(json!({
+        "id": "T-1", "notes": [note(1, "a"), note(3, "c")], "clocks": {"notes": "3000.0@aa"}
+    }));
+    let b = task(json!({
+        "id": "T-1", "notes": [note(1, "a"), note(2, "b")], "clocks": {"notes": "2000.0@bb"}
+    }));
+    for merged in [resolve(&a, &b), resolve(&b, &a)] {
+        assert_eq!(
+            written(&merged)["notes"],
+            json!([note(1, "a"), note(2, "b"), note(3, "c")])
+        );
+        assert_eq!(written(&merged)["clocks"]["notes"], json!("3000.0@aa"));
+    }
+}
+
+#[test]
+fn intervals_should_be_kept_one_per_start_an_ended_one_over_one_still_open() {
+    for field in ["blocks", "reviews", "attempts", "sprint_history"] {
+        let a = task(json!({
+            "id": "T-1", field: [interval(1, None)], "clocks": {field: "3000.0@aa"}
+        }));
+        let b = task(json!({
+            "id": "T-1", field: [interval(1, Some(2)), interval(3, None)],
+            "clocks": {field: "2000.0@bb"}
+        }));
+        for merged in [resolve(&a, &b), resolve(&b, &a)] {
+            assert_eq!(
+                written(&merged)[field],
+                json!([interval(1, Some(2)), interval(3, None)]),
+                "{field}"
+            );
+        }
+    }
+}
+
+#[test]
+fn commits_and_related_should_be_kept_once_each_in_one_order_whatever_the_clocks() {
+    let a = task(json!({
+        "id": "T-1", "commits": ["aaa1", "bbb2"], "related": ["T-2"],
+        "clocks": {"commits": "3000.0@aa", "related": "1000.0@aa"}
+    }));
+    let b = task(json!({
+        "id": "T-1", "commits": ["aaa1", "ccc3"], "related": ["T-3", "T-2"],
+        "clocks": {"commits": "2000.0@bb", "related": "2000.0@bb"}
+    }));
+    for merged in [resolve(&a, &b), resolve(&b, &a)] {
+        assert_eq!(written(&merged)["commits"], json!(["aaa1", "bbb2", "ccc3"]));
+        assert_eq!(written(&merged)["related"], json!(["T-2", "T-3"]));
+    }
+}
+
+#[test]
+fn a_list_only_one_side_holds_or_both_hold_alike_should_come_through_as_it_is() {
+    let a = task(json!({"id": "T-1", "notes": [note(2, "b")], "clocks": {"notes": "1000.0@aa"}}));
+    let b = task(json!({"id": "T-1", "name": "Named", "clocks": {"name": "2000.0@bb"}}));
+    assert_eq!(written(&resolve(&a, &b))["notes"], json!([note(2, "b")]));
+    let same =
+        task(json!({"id": "T-1", "notes": [note(2, "b")], "clocks": {"notes": "3000.0@bb"}}));
+    let merged = resolve(&a, &same);
+    assert_eq!(written(&merged)["notes"], json!([note(2, "b")]));
+    assert_eq!(written(&merged)["clocks"]["notes"], json!("3000.0@bb"));
+}
+
+#[test]
+fn from_a_base_a_field_only_one_side_changed_should_be_that_sides_whatever_updated_at_says() {
+    let base = task(json!({"id": "T-1", "name": "a", "description": "a"}));
+    let ours = task(json!({
+        "id": "T-1", "name": "b", "description": "a", "clocks": {"name": "1798624800000.0@aa"}
+    }));
+    let theirs = task(json!({
+        "id": "T-1", "name": "a", "description": "c", "updated_at": "2026-12-31T00:00:00Z"
+    }));
+    for merged in [
+        resolve_from_base(&base, &ours, &theirs),
+        resolve_from_base(&base, &theirs, &ours),
+    ] {
+        assert_eq!(merged.name(), Some("b"));
+        assert_eq!(written(&merged)["description"], json!("c"));
+        assert_eq!(
+            written(&merged)["clocks"]["name"],
+            json!("1798624800000.0@aa")
+        );
+        assert_eq!(
+            written(&merged)["clocks"]["description"],
+            json!("1798675200000.0@")
+        );
+    }
+}
+
+#[test]
+fn from_a_base_a_field_both_sides_changed_should_go_by_the_clocks_and_lists_be_united() {
+    let base = task(json!({"id": "T-1", "name": "a", "notes": [note(1, "a")]}));
+    let ours = task(json!({
+        "id": "T-1", "name": "b", "notes": [note(1, "a"), note(3, "c")],
+        "clocks": {"name": "1000.0@aa", "notes": "1000.0@aa"}
+    }));
+    let theirs = task(json!({
+        "id": "T-1", "name": "c", "notes": [note(1, "a"), note(2, "b")],
+        "clocks": {"name": "2000.0@bb", "notes": "2000.0@bb"}
+    }));
+    let merged = resolve_from_base(&base, &ours, &theirs);
+    assert_eq!(merged.name(), Some("c"));
+    assert_eq!(
+        written(&merged)["notes"],
+        json!([note(1, "a"), note(2, "b"), note(3, "c")])
+    );
+}
+
 struct Generator(u64);
 
 impl Generator {
@@ -194,6 +319,30 @@ impl Generator {
                 _ => {
                     clocks.insert(field.into(), json!(self.clock()));
                 }
+            }
+        }
+        let lists = [
+            ("notes", vec![note(1, "a"), note(1, "b"), note(2, "c")]),
+            (
+                "blocks",
+                vec![interval(1, None), interval(1, Some(2)), interval(3, None)],
+            ),
+            ("commits", vec![json!("aaa1"), json!("bbb2"), json!("ccc3")]),
+        ];
+        for (field, choices) in lists {
+            if self.next().is_multiple_of(2) {
+                continue;
+            }
+            let mut held: Vec<Value> = choices
+                .into_iter()
+                .filter(|_| self.next().is_multiple_of(2))
+                .collect();
+            if self.next().is_multiple_of(2) {
+                held.reverse();
+            }
+            record.insert(field.into(), Value::Array(held));
+            if self.next().is_multiple_of(2) {
+                clocks.insert(field.into(), json!(self.clock()));
             }
         }
         if self.next().is_multiple_of(2) {
@@ -263,6 +412,9 @@ fn merging_generated_records_should_keep_every_fields_latest_change() {
         {
             let latest = a.field_clock(field).max(b.field_clock(field));
             assert_eq!(merged.field_clock(field), latest, "{field:?} {a:?} {b:?}");
+            if Task::ADD_ONLY.contains(&field) {
+                continue;
+            }
             let winner = match (a.field_clock(field), b.field_clock(field)) {
                 (Some(of_a), Some(of_b)) if of_a == of_b => {
                     a.field_text(field).max(b.field_text(field))
@@ -273,5 +425,26 @@ fn merging_generated_records_should_keep_every_fields_latest_change() {
             assert_eq!(merged.field_text(field), winner, "{field:?} {a:?} {b:?}");
         }
         assert_eq!(merged.deleted(), a.deleted().max(b.deleted()));
+    }
+}
+
+#[test]
+fn merging_generated_records_should_keep_every_item_of_their_add_only_lists() {
+    let starts = |task: &Task, field: &str| -> Vec<Value> {
+        let items = written(task)[field].as_array().cloned().unwrap_or_default();
+        if field == "blocks" {
+            items.iter().map(|item| item["from"].clone()).collect()
+        } else {
+            items
+        }
+    };
+    for (a, b, _) in generated(0x3c6e_f372_fe94_f82b, 500) {
+        let merged = resolve(&a, &b);
+        for field in ["notes", "blocks", "commits"] {
+            let kept = starts(&merged, field);
+            for item in starts(&a, field).iter().chain(&starts(&b, field)) {
+                assert!(kept.contains(item), "{field} {item} {a:?} {b:?}");
+            }
+        }
     }
 }

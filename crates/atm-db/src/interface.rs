@@ -13,6 +13,11 @@ use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 use crate::subscription::{OnChange, Subscription};
 
 /// A project's task data, as atm-lib reads it. One store is one snapshot: the data is read once, on first use.
+///
+/// Wherever two versions of one record meet (copies of the store merged, a sync, a conversion into it), they become
+/// one by atm's merge rule (`atm_common::merge_rule`, ADR-022), never by the store's own order: each field the value
+/// with the later clock, a list only ever added to the union of both, a record missing from one side unknown there,
+/// never deleted.
 pub trait Store {
     /// Where the project's working tasks are kept, each read, written and listed on its own; its lists reach the
     /// archived tasks too when a query asks for their place.

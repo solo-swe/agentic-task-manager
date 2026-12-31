@@ -136,6 +136,11 @@ impl FieldClocks {
         self.0.insert(field.to_owned(), clock);
     }
 
+    /// `field` has no clock.
+    pub fn remove(&mut self, field: &str) {
+        self.0.remove(field);
+    }
+
     /// The latest of them.
     #[must_use]
     pub fn latest(&self) -> Option<&Hlc> {

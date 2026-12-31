@@ -113,7 +113,7 @@ fn every_task_either_side_added_is_kept_with_an_id_of_its_own() {
 }
 
 #[test]
-fn the_side_further_along_wins_the_progress_and_notes_are_merged() {
+fn the_later_status_wins_and_notes_from_both_sides_are_kept() {
     let base = json!({"tasks": [{"id": "T-1", "status": "todo", "notes": []}]});
     let ours = json!({"tasks": [{"id": "T-1", "status": "in_progress", "updated_at": "2026-01-02T00:00:00Z",
         "notes": [{"at": "2026-01-02T00:00:00Z", "text": "a"}]}]});
@@ -121,8 +121,9 @@ fn the_side_further_along_wins_the_progress_and_notes_are_merged() {
         "notes": [{"at": "2026-01-01T00:00:00Z", "text": "b"}]}]});
     let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
     assert!(conflicts.is_empty(), "{conflicts:?}");
-    assert_eq!(merged["tasks"][0]["status"], json!("done"));
+    assert_eq!(merged["tasks"][0]["status"], json!("in_progress"));
     assert_eq!(merged["tasks"][0]["notes"][0]["text"], json!("b"));
+    assert_eq!(merged["tasks"][0]["notes"][1]["text"], json!("a"));
 }
 
 #[test]
@@ -136,16 +137,23 @@ fn clocks_both_sides_changed_should_merge_field_by_field_to_the_later_clock_with
     assert!(conflicts.is_empty(), "{conflicts:?}");
     assert_eq!(
         merged["tasks"][0]["clocks"],
-        json!({"name": "2000.0@bb", "status": "3000.0@aa"})
+        json!({"id": "0.0@", "name": "2000.0@bb", "status": "3000.0@aa"})
+    );
+    assert_eq!(
+        (&merged["tasks"][0]["name"], &merged["tasks"][0]["status"]),
+        (&json!("Uno"), &json!("done"))
     );
     assert_eq!(merged["tasks"][0]["deleted"], json!("2500.0@bb"));
-    let unreadable =
-        json!({"tasks": [{"id": "T-1", "name": "One", "clocks": "soon", "deleted": 7}]});
-    let (merged, conflicts) = merge_task_files(&base, &unreadable, &base);
+    let unreadable = json!({"tasks": [{"id": "T-1", "name": "One", "status": "todo",
+        "clocks": "soon", "deleted": 7}]});
+    let renamed = json!({"tasks": [{"id": "T-1", "name": "Two",
+        "clocks": {"name": "2000.0@bb"}}]});
+    let (merged, conflicts) = merge_task_files(&base, &unreadable, &renamed);
     assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["tasks"][0]["name"], json!("Two"));
     assert_eq!(
         merged["tasks"][0].get("clocks"),
-        Some(&json!({"name": "1000.0@aa"}))
+        Some(&json!({"id": "0.0@", "name": "2000.0@bb", "status": "0.0@"}))
     );
     assert_eq!(merged["tasks"][0].get("deleted"), None);
 }
@@ -413,13 +421,28 @@ fn a_branch_from_before_the_migration_merges_into_a_migrated_one_task_by_task() 
 }
 
 #[test]
-fn a_field_both_sides_changed_differently_is_a_conflict_and_ours_is_kept() {
-    let base = json!({"tasks": [{"id": "T-1", "description": "a"}]});
-    let ours = json!({"tasks": [{"id": "T-1", "description": "b"}]});
-    let theirs = json!({"tasks": [{"id": "T-1", "description": "c"}]});
+fn a_field_both_sides_changed_takes_the_later_clocks_value_with_no_conflict() {
+    for (our_clock, their_clock, kept) in [
+        ("2000.0@aa", "1000.0@bb", "b"),
+        ("1000.0@aa", "2000.0@bb", "c"),
+    ] {
+        let base = json!({"tasks": [{"id": "T-1", "description": "a"}]});
+        let ours = json!({"tasks": [{"id": "T-1", "description": "b", "clocks": {"description": our_clock}}]});
+        let theirs = json!({"tasks": [{"id": "T-1", "description": "c", "clocks": {"description": their_clock}}]});
+        let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
+        assert!(conflicts.is_empty(), "{conflicts:?}");
+        assert_eq!(merged["tasks"][0]["description"], json!(kept));
+    }
+}
+
+#[test]
+fn a_key_no_task_has_both_sides_changed_differently_is_a_conflict_and_ours_is_kept() {
+    let base = json!({"tasks": [{"id": "T-1", "extra": "a"}]});
+    let ours = json!({"tasks": [{"id": "T-1", "extra": "b"}]});
+    let theirs = json!({"tasks": [{"id": "T-1", "extra": "c"}]});
     let (merged, conflicts) = merge_task_files(&base, &ours, &theirs);
-    assert_eq!(conflicts, ["T-1: both branches changed description"]);
-    assert_eq!(merged["tasks"][0]["description"], json!("b"));
+    assert_eq!(conflicts, ["T-1: both branches changed extra"]);
+    assert_eq!(merged["tasks"][0]["extra"], json!("b"));
 }
 
 fn merge_one(base: Value, ours: Value, theirs: Value) -> (Value, Vec<String>) {
@@ -482,13 +505,12 @@ fn progress_changed_on_one_side_only_comes_from_that_side_whatever_the_rank() {
 }
 
 #[test]
-fn both_sides_moved_on_the_status_further_along_wins_over_the_newer_update() {
-    for (ours, theirs, winner) in [
-        ("in_progress", "done", "done"),
-        ("done", "in_progress", "done"),
-        ("skipped", "blocked", "skipped"),
-        ("in_review", "todo", "in_review"),
-        ("mystery", "in_progress", "in_progress"),
+fn both_sides_changed_the_status_without_clocks_the_newer_update_wins_however_far_along() {
+    for (ours, theirs) in [
+        ("in_progress", "done"),
+        ("done", "in_progress"),
+        ("blocked", "skipped"),
+        ("skipped", "in_review"),
     ] {
         let (task, conflicts) = merge_one(
             json!({"status": "todo", "updated_at": "2026-01-01T00:00:00Z"}),
@@ -496,16 +518,16 @@ fn both_sides_moved_on_the_status_further_along_wins_over_the_newer_update() {
             json!({"status": theirs, "updated_at": "2026-01-02T00:00:00Z"}),
         );
         assert!(conflicts.is_empty(), "{conflicts:?}");
-        assert_eq!(task["status"], json!(winner), "{ours} against {theirs}");
+        assert_eq!(task["status"], json!(ours), "{ours} against {theirs}");
     }
 }
 
 #[test]
-fn of_two_sides_equally_far_along_the_newer_update_wins_and_on_a_tie_ours() {
+fn of_two_sides_without_clocks_the_newer_update_wins_and_on_a_tie_the_greater_value() {
     for (ours, theirs, winner) in [
         ("2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z", "t"),
         ("2026-01-03T00:00:00Z", "2026-01-02T00:00:00Z", "o"),
-        ("2026-01-02T00:00:00Z", "2026-01-02T00:00:00Z", "o"),
+        ("2026-01-02T00:00:00Z", "2026-01-02T00:00:00Z", "t"),
     ] {
         let (task, conflicts) = merge_one(
             json!({"status": "todo"}),
@@ -518,16 +540,28 @@ fn of_two_sides_equally_far_along_the_newer_update_wins_and_on_a_tie_ours() {
 }
 
 #[test]
-fn the_progress_fields_move_together_so_none_of_the_losing_sides_come_through() {
+fn the_progress_fields_each_go_by_their_own_clock_one_side_alone_changed_coming_through() {
     let (task, conflicts) = merge_one(
         json!({"status": "todo"}),
-        json!({"status": "in_progress", "agent": "o", "started_at": "2026-01-02T00:00:00Z"}),
-        json!({"status": "done", "completed_at": "2026-01-01T00:00:00Z"}),
+        json!({"status": "in_progress", "agent": "o", "started_at": "2026-01-02T00:00:00Z",
+            "clocks": {"status": "2000.0@aa", "agent": "2000.0@aa", "started_at": "2000.0@aa"}}),
+        json!({"status": "done", "completed_at": "2026-01-01T00:00:00Z",
+            "clocks": {"status": "3000.0@bb", "completed_at": "3000.0@bb"}}),
     );
     assert!(conflicts.is_empty(), "{conflicts:?}");
     assert_eq!(
-        task,
-        json!({"status": "done", "id": "T-1", "completed_at": "2026-01-01T00:00:00Z"})
+        (
+            &task["status"],
+            &task["agent"],
+            &task["started_at"],
+            &task["completed_at"]
+        ),
+        (
+            &json!("done"),
+            &json!("o"),
+            &json!("2026-01-02T00:00:00Z"),
+            &json!("2026-01-01T00:00:00Z")
+        )
     );
 }
 
@@ -548,17 +582,19 @@ fn notes_from_both_sides_are_kept_once_each_oldest_first() {
 }
 
 #[test]
-fn past_blocks_reviews_and_attempts_are_kept_one_per_start_oldest_first_ours_where_both_have_it() {
+fn past_blocks_reviews_and_attempts_are_kept_one_per_start_oldest_first_whatever_the_clocks() {
+    let at = |day: u32| format!("2026-01-0{day}T00:00:00Z");
     for key in ["blocks", "reviews", "attempts"] {
         let (task, conflicts) = merge_one(
             json!({}),
-            json!({key: [{"from": "02", "to": "03"}]}),
-            json!({key: [{"from": "02", "to": "04"}, {"from": "01"}, "not an interval"]}),
+            json!({key: [{"from": at(2), "to": at(3)}], "clocks": {key: "2000.0@aa"}}),
+            json!({key: [{"from": at(2), "to": at(4)}, {"from": at(1)}, "not an interval"],
+                "clocks": {key: "1000.0@bb"}}),
         );
         assert!(conflicts.is_empty(), "{conflicts:?}");
         assert_eq!(
             task[key],
-            json!([{"from": "01"}, {"from": "02", "to": "03"}]),
+            json!([{"from": at(1)}, {"from": at(2), "to": at(4)}]),
             "{key}"
         );
     }
@@ -584,7 +620,7 @@ fn a_sprint_history_entry_ended_on_either_side_stays_ended() {
 }
 
 #[test]
-fn related_tasks_merge_as_a_set() {
+fn related_tasks_merge_as_a_union_a_side_alone_changing_the_task_coming_through() {
     for (base, ours, theirs, merged) in [
         (
             json!([]),
@@ -596,16 +632,16 @@ fn related_tasks_merge_as_a_set() {
             json!(["a", "b"]),
             json!(["a"]),
             json!(["a", "b", "c"]),
-            Some(json!(["a", "c"])),
+            Some(json!(["a", "b", "c"])),
         ),
         (
             json!(["a"]),
-            json!(["a", "b"]),
             json!(["b", "a"]),
+            json!(["a", "b"]),
             Some(json!(["a", "b"])),
         ),
-        (json!(["a"]), json!([]), json!(["a"]), None),
-        (json!(["a"]), json!(["a"]), json!([]), None),
+        (json!(["a"]), json!([]), json!(["a"]), Some(json!([]))),
+        (json!(["a"]), json!(["a"]), json!([]), Some(json!([]))),
     ] {
         let (task, conflicts) = merge_one(
             json!({"related": base}),
@@ -618,29 +654,23 @@ fn related_tasks_merge_as_a_set() {
 }
 
 #[test]
-fn a_phase_both_sides_changed_gives_way_to_a_sprint_on_either_side() {
+fn a_phase_both_sides_changed_gives_way_to_a_sprint_on_either_side_else_goes_by_the_rule() {
     for (ours, theirs) in [
-        (
-            json!({"phase": "p2", "sprint": "S"}),
-            json!({"phase": "p3"}),
-        ),
-        (
-            json!({"phase": "p2"}),
-            json!({"phase": "p3", "sprint": "S"}),
-        ),
+        (json!({"phase": 2, "sprint": "S"}), json!({"phase": 3})),
+        (json!({"phase": 2}), json!({"phase": 3, "sprint": "S"})),
     ] {
-        let (task, conflicts) = merge_one(json!({"phase": "p1"}), ours, theirs);
+        let (task, conflicts) = merge_one(json!({"phase": 1}), ours, theirs);
         assert!(conflicts.is_empty(), "{conflicts:?}");
         assert_eq!(task.get("phase"), None);
         assert_eq!(task["sprint"], json!("S"));
     }
     let (task, conflicts) = merge_one(
-        json!({"phase": "p1"}),
-        json!({"phase": "p2"}),
-        json!({"phase": "p3"}),
+        json!({"phase": 1}),
+        json!({"phase": 2}),
+        json!({"phase": 3}),
     );
-    assert_eq!(conflicts, ["T-1: both branches changed phase"]);
-    assert_eq!(task["phase"], json!("p2"));
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(task["phase"], json!(3));
 }
 
 #[test]

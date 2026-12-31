@@ -489,7 +489,7 @@ crate::record_fields::record_fields!(
         Number => number,
         Aliases => aliases,
         Name => name,
-        TypeId => type_id,
+        TypeId => type_id as "type",
         Status => status,
         Description => description,
         Phase => phase,
@@ -520,7 +520,7 @@ crate::record_fields::record_fields!(
         Questions => questions,
         BlockedAt => blocked_at,
         Blocks => blocks,
-        ReviewRounds => review_rounds,
+        ReviewRounds => review_rounds as "reviews",
         Attempts => attempts,
         CodeReviews => code_reviews,
         Notes => notes,
@@ -529,7 +529,7 @@ crate::record_fields::record_fields!(
         SprintHistory => sprint_history,
         Release => release,
         Components => components,
-        ReviewMode => review_mode,
+        ReviewMode => review_mode as "review",
         ReviewState => review_state,
         ReviewedAt => reviewed_at,
         SprintReview => sprint_review,
@@ -537,7 +537,7 @@ crate::record_fields::record_fields!(
         Related => related,
         Resolution => resolution,
         DuplicateOf => duplicate_of,
-        Sources => sources,
+        Sources => sources as "from",
         FromProject => from_project,
         Comments => comments,
         Collection => collection,
@@ -552,6 +552,51 @@ crate::record_fields::record_fields!(
 
 impl crate::merge_rule::ClockedRecord for Task {
     const BOOKKEEPING: &'static [TaskField] = &[TaskField::Clocks, TaskField::Deleted];
+    const ADD_ONLY: &'static [TaskField] = &[
+        TaskField::Commits,
+        TaskField::Related,
+        TaskField::Notes,
+        TaskField::Blocks,
+        TaskField::ReviewRounds,
+        TaskField::Attempts,
+        TaskField::SprintHistory,
+    ];
+
+    fn unite(&mut self, other: &Self, field: TaskField) {
+        use crate::merge_rule::{dated_union, interval_union, set_union};
+        let intervals = |a: &Option<Vec<HistoryEntry>>, b: &Option<Vec<HistoryEntry>>| {
+            Some(interval_union(
+                a.as_deref(),
+                b.as_deref(),
+                HistoryEntry::from,
+                |entry| entry.to().is_some(),
+            ))
+        };
+        match field {
+            TaskField::Commits => {
+                self.commits = Some(set_union(self.commits.as_deref(), other.commits.as_deref()));
+            }
+            TaskField::Related => {
+                self.related = Some(set_union(self.related.as_deref(), other.related.as_deref()));
+            }
+            TaskField::Notes => {
+                self.notes = Some(dated_union(
+                    self.notes.as_deref(),
+                    other.notes.as_deref(),
+                    Note::at,
+                ));
+            }
+            TaskField::Blocks => self.blocks = intervals(&self.blocks, &other.blocks),
+            TaskField::ReviewRounds => {
+                self.review_rounds = intervals(&self.review_rounds, &other.review_rounds);
+            }
+            TaskField::Attempts => self.attempts = intervals(&self.attempts, &other.attempts),
+            TaskField::SprintHistory => {
+                self.sprint_history = intervals(&self.sprint_history, &other.sprint_history);
+            }
+            _ => {}
+        }
+    }
 
     fn clocks(&self) -> Option<&FieldClocks> {
         self.clocks.as_ref()

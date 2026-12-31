@@ -1,4 +1,6 @@
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
+
+use serde::Serialize;
 
 use crate::hlc::{FieldClocks, Hlc, ReplicaId};
 use crate::{Instant, RecordFields};
@@ -7,6 +9,13 @@ use crate::{Instant, RecordFields};
 pub trait ClockedRecord: RecordFields {
     /// The fields that keep its clocks, which no field clock covers: the clocks themselves, and its deletion.
     const BOOKKEEPING: &'static [Self::Field];
+
+    /// The list fields that are only ever added to, each merged as a union whatever the clocks (ADR-022's amendment).
+    const ADD_ONLY: &'static [Self::Field] = &[];
+
+    /// `field`, one of `ADD_ONLY`, holds every item it or `other`'s holds, once, in an order that depends on neither
+    /// version's ([`set_union`], [`dated_union`], [`interval_union`]).
+    fn unite(&mut self, other: &Self, field: Self::Field);
 
     /// Its fields' clocks, for those written since clocks came.
     fn clocks(&self) -> Option<&FieldClocks>;
@@ -77,8 +86,9 @@ pub trait ClockedRecord: RecordFields {
 
 /// The one merge rule (ADR-022): two versions of a record made one, each field holding the value with the later clock,
 /// a field one version holds and the other has no clock for kept, the later deletion kept. Equal clocks, possible only
-/// for fields written before clocks, are settled by the values' canonical JSON, the greater winning. Commutative,
-/// associative and idempotent: the clocks of fields written before clocks are written out in the result.
+/// for fields written before clocks, are settled by the values' canonical JSON, the greater winning. A list only ever
+/// added to (`ADD_ONLY`) holds the union of both, with the later clock. Commutative, associative and idempotent: the
+/// clocks of fields written before clocks are written out in the result.
 #[must_use]
 pub fn resolve<T: ClockedRecord>(a: &T, b: &T) -> T {
     let mut merged = a.clone();
@@ -92,14 +102,19 @@ pub fn resolve<T: ClockedRecord>(a: &T, b: &T) -> T {
             (None, None) => continue,
             (Some(clock), None) => (clock, false),
             (None, Some(clock)) => (clock, true),
-            (Some(of_a), Some(of_b)) => match of_a.cmp(&of_b) {
-                Ordering::Less => (of_b, true),
-                Ordering::Greater => (of_a, false),
-                Ordering::Equal => {
-                    let from_b = b.field_text(field) > a.field_text(field);
-                    (of_a, from_b)
+            (Some(of_a), Some(of_b)) => {
+                let (text_a, text_b) = (a.field_text(field), b.field_text(field));
+                if T::ADD_ONLY.contains(&field) && text_a != text_b {
+                    merged.unite(b, field);
+                    clocks.set(T::field_name(field), of_a.max(of_b));
+                    continue;
                 }
-            },
+                let b_later = match of_a.cmp(&of_b) {
+                    Ordering::Equal => text_b > text_a,
+                    order => order == Ordering::Less,
+                };
+                (if b_later { of_b } else { of_a }, b_later)
+            }
         };
         if from_b {
             merged.take_field(b, field);
@@ -109,6 +124,78 @@ pub fn resolve<T: ClockedRecord>(a: &T, b: &T) -> T {
     merged.set_clocks(clocks);
     merged.set_deleted(a.deleted().max(b.deleted()).cloned());
     merged
+}
+
+/// [`resolve`] for two versions that both come from `base` (a merge of two branches): a field one of them still holds
+/// as `base` does holds the other's value and clock, as it alone changed it, so a field written before clocks isn't
+/// lost to the other version's later `updated_at`. A list only ever added to is still the union of both.
+#[must_use]
+pub fn resolve_from_base<T: ClockedRecord>(base: &T, a: &T, b: &T) -> T {
+    let mut merged = resolve(a, b);
+    let mut clocks = merged.clocks().cloned().unwrap_or_default();
+    for field in T::FIELDS
+        .iter()
+        .copied()
+        .filter(|field| !T::BOOKKEEPING.contains(field) && !T::ADD_ONLY.contains(field))
+    {
+        let changed = match (a.same_field(base, field), b.same_field(base, field)) {
+            (true, false) => b,
+            (false, true) => a,
+            _ => continue,
+        };
+        merged.take_field(changed, field);
+        match changed.field_clock(field) {
+            Some(clock) => clocks.set(T::field_name(field), clock),
+            None => clocks.remove(T::field_name(field)),
+        }
+    }
+    merged.set_clocks(clocks);
+    merged
+}
+
+fn canonical<T: Serialize>(item: &T) -> String {
+    serde_json::to_string(item).unwrap_or_default()
+}
+
+fn both<T: Clone>(a: Option<&[T]>, b: Option<&[T]>) -> Vec<T> {
+    a.into_iter().chain(b).flatten().cloned().collect()
+}
+
+/// Every item of `a` and `b` once, ordered by their canonical JSON (a task's commits, its related tasks).
+#[must_use]
+pub fn set_union<T: Serialize + Clone + PartialEq>(a: Option<&[T]>, b: Option<&[T]>) -> Vec<T> {
+    let mut all = both(a, b);
+    all.sort_by_cached_key(canonical);
+    all.dedup();
+    all
+}
+
+/// Every item of `a` and `b` once, ordered by `when` they were written, then their canonical JSON (a task's notes).
+#[must_use]
+pub fn dated_union<T: Serialize + Clone + PartialEq, K: Ord>(
+    a: Option<&[T]>,
+    b: Option<&[T]>,
+    when: impl Fn(&T) -> K,
+) -> Vec<T> {
+    let mut all = both(a, b);
+    all.sort_by_cached_key(|item| (when(item), canonical(item)));
+    all.dedup();
+    all
+}
+
+/// The intervals of `a` and `b`, one per `start`, an `ended` one over one still open, else the greater canonical JSON,
+/// ordered by start (a task's blocks, attempts, review rounds and sprint history).
+#[must_use]
+pub fn interval_union<T: Serialize + Clone, K: Ord>(
+    a: Option<&[T]>,
+    b: Option<&[T]>,
+    start: impl Fn(&T) -> K,
+    ended: impl Fn(&T) -> bool,
+) -> Vec<T> {
+    let mut all = both(a, b);
+    all.sort_by_cached_key(|item| (start(item), Reverse(ended(item)), Reverse(canonical(item))));
+    all.dedup_by(|later, kept| start(later) == start(kept));
+    all
 }
 
 #[cfg(test)]

@@ -21,17 +21,31 @@ pub trait RecordFields: Clone {
     /// `field` set to what `from` holds.
     fn take_field(&mut self, from: &Self, field: Self::Field);
 
-    /// `field`'s name, as the record is written.
+    /// `field`'s name, as its clock names it.
     fn field_name(field: Self::Field) -> &'static str;
+
+    /// `field`'s key in the record's JSON.
+    fn written_name(field: Self::Field) -> &'static str;
 
     /// What `field` holds, as canonical JSON: `null` when it holds nothing.
     fn field_text(&self, field: Self::Field) -> String;
 }
 
+macro_rules! written_name {
+    ($name:ident) => {
+        stringify!($name)
+    };
+    ($name:ident, $written:literal) => {
+        $written
+    };
+}
+
+pub(crate) use written_name;
+
 macro_rules! record_fields {
     (
         $record:ident, $field:ident {
-            $($variant:ident => $name:ident),* $(,)?
+            $($variant:ident => $name:ident $(as $written:literal)?),* $(,)?
         }
         stamps [$($stamp:ident),* $(,)?]
     ) => {
@@ -65,6 +79,12 @@ macro_rules! record_fields {
             fn field_name(field: $field) -> &'static str {
                 match field {
                     $($field::$variant => stringify!($name)),*
+                }
+            }
+
+            fn written_name(field: $field) -> &'static str {
+                match field {
+                    $($field::$variant => $crate::record_fields::written_name!($name $(, $written)?)),*
                 }
             }
 
@@ -112,6 +132,26 @@ mod tests {
             serde_json::to_value(&taken).unwrap(),
             json!({"id": "A", "goal": "Two"})
         );
+    }
+
+    #[test]
+    fn a_fields_written_name_should_be_its_key_in_the_records_json() {
+        let renamed: Vec<&str> = Task::FIELDS
+            .iter()
+            .map(|f| Task::written_name(*f))
+            .filter(|name| !Task::FIELDS.iter().any(|f| Task::field_name(*f) == *name))
+            .collect();
+        assert_eq!(renamed, ["type", "reviews", "review", "from"]);
+        let sprint: Sprint = serde_json::from_value(
+            json!({"id": "A", "start": "2026-12-30T10:00:00Z", "end": "2026-12-31T10:00:00Z"}),
+        )
+        .unwrap();
+        let keys: Vec<&str> = Sprint::FIELDS
+            .iter()
+            .filter(|f| sprint.field_text(**f) != "null")
+            .map(|f| Sprint::written_name(*f))
+            .collect();
+        assert_eq!(keys, ["id", "start", "end"]);
     }
 
     #[test]

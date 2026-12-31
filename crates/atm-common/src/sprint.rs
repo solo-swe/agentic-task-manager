@@ -151,8 +151,8 @@ crate::record_fields::record_fields!(
         Goal => goal,
         Release => release,
         Due => due,
-        StartedAt => started_at,
-        EndedAt => ended_at,
+        StartedAt => started_at as "start",
+        EndedAt => ended_at as "end",
         Report => report,
         ManualOrder => manual_order,
     }

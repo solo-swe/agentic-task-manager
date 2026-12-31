@@ -66,3 +66,16 @@ not the files, not a future store, and not deletion by absence.
 - Records grow by a clock per field written since; records written before keep none until changed.
 - sidedb needs no new construct: its fields keep the clocks as data, and its sync reports what it changed.
 - Two offline clones can still give the same key to different tasks: the existing clash rule, unchanged.
+
+## Amendment: lists only ever added to are merged as a union (2026-12-31, Hakan, ATM-1438)
+
+Decision 4 kept the whole list of the later clock, so two clones adding a note at once would keep one of the two
+notes. **The list fields that are only ever added to merge as a union, in every store**, whatever their clocks: a
+task's notes (ordered by when they were written), commits and related tasks (each once, in one order), and its
+blocks, review rounds, attempts and sprint history (one interval per start, an ended one over one still open, ordered
+by start). The field's clock is the later of the two. Each record says which of its fields these are
+(`ClockedRecord::ADD_ONLY`); `resolve` stays commutative, associative and idempotent.
+
+The files' merge driver, which also has the two versions' common ancestor, uses `resolve_from_base`: a field only one
+side changed comes from that side, so a field written before clocks isn't lost to the other side's later
+`updated_at`; a field both changed goes by `resolve`.

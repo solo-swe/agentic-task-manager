@@ -603,7 +603,7 @@ fn init_refuses_a_meta_file_that_isnt_an_object_and_so_does_its_dry_run() {
 #[test]
 fn the_merge_driver_keeps_both_sides_and_names_the_edits_that_conflict() {
     let version =
-        |name: &str| json!({"meta": {}, "tasks": [{"id": "T-1", "name": name}]}).to_string();
+        |extra: &str| json!({"meta": {}, "tasks": [{"id": "T-1", "extra": extra}]}).to_string();
     let dir = TestDir::new();
     dir.with_file("base", version("a"));
     dir.with_file("ours", version("a"));

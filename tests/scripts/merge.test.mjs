@@ -126,18 +126,22 @@ describe('merge driver (real git merges)', () => {
     });
   });
 
-  test('done beats in progress, whichever side it is on', () => {
-    withRepo((root) => {
-      const r = mergeBranches(
-        root,
-        (d) => progress(find(d, 'T-015'), 'done', '2026-05-01T09:00:00Z', { completed_at: '2026-05-01T09:00:00Z' }),
-        (d) => progress(find(d, 'T-015'), 'in_progress', '2026-05-01T12:00:00Z'),
-      );
-      assert.ok(r.clean, r.output);
-      assert.equal(find(r.merged, 'T-015').status, 'done');
-      assert.equal(find(r.merged, 'T-015').completed_at, '2026-05-01T09:00:00Z');
+  for (const [later, theirs, ours] of [
+    ['theirs', '2026-05-01T12:00:00Z', '2026-05-01T09:00:00Z'],
+    ['ours', '2026-05-01T09:00:00Z', '2026-05-01T12:00:00Z'],
+  ]) {
+    test(`a status both branches changed: the later change wins, here ${later} (ADR-022)`, () => {
+      withRepo((root) => {
+        const r = mergeBranches(
+          root,
+          (d) => progress(find(d, 'T-015'), 'done', theirs),
+          (d) => progress(find(d, 'T-015'), 'in_progress', ours),
+        );
+        assert.ok(r.clean, r.output);
+        assert.equal(find(r.merged, 'T-015').status, later === 'theirs' ? 'done' : 'in_progress');
+      });
     });
-  });
+  }
 
   test('a definition change on one side and a status change on the other both survive', () => {
     withRepo((root) => {
@@ -174,17 +178,29 @@ describe('merge driver (real git merges)', () => {
     });
   });
 
-  test('the same task’s description edited differently: the merge stops and says where', () => {
+  test('the same task’s description edited differently: the later edit is kept, the merge clean', () => {
     withRepo((root) => {
       const r = mergeBranches(
         root,
-        (d) => (find(d, 'T-033').description = 'Their wording.'),
-        (d) => (find(d, 'T-033').description = 'Our wording.'),
+        (d) => Object.assign(find(d, 'T-033'), { description: 'Their wording.', updated_at: '2026-05-02T00:00:00Z' }),
+        (d) => Object.assign(find(d, 'T-033'), { description: 'Our wording.', updated_at: '2026-05-01T00:00:00Z' }),
+      );
+      assert.ok(r.clean, r.output);
+      assert.equal(find(r.merged, 'T-033').description, 'Their wording.');
+    });
+  });
+
+  test('a key no task has, edited differently on both branches: the merge stops and says where', () => {
+    withRepo((root) => {
+      const r = mergeBranches(
+        root,
+        (d) => (find(d, 'T-033').extra = 'theirs'),
+        (d) => (find(d, 'T-033').extra = 'ours'),
       );
       assert.equal(r.clean, false);
-      assert.match(r.output, /T-033: both branches changed description/);
+      assert.match(r.output, /T-033: both branches changed extra/);
       // The file is left valid JSON with our version, for a human to resolve
-      assert.equal(find(r.merged, 'T-033').description, 'Our wording.');
+      assert.equal(find(r.merged, 'T-033').extra, 'ours');
       assert.match(git(['status', '--porcelain'], root), /^UU \.agentic-task-manager\/tasks\.json/m);
     });
   });

@@ -12,26 +12,29 @@ fn the_merge_driver_writes_the_merged_file_over_ours_and_returns_the_conflicts()
     let base = write(
         dir.path(),
         "base",
-        r#"{"tasks": [{"id": "T-1", "name": "a"}]}"#,
+        r#"{"tasks": [{"id": "T-1", "extra": "a"}]}"#,
     );
     let ours = write(
         dir.path(),
         "ours",
-        r#"{"tasks": [{"id": "T-1", "name": "b"}]}"#,
+        r#"{"tasks": [{"id": "T-1", "extra": "b"}]}"#,
     );
     let theirs = write(
         dir.path(),
         "theirs",
-        r#"{"tasks": [{"id": "T-1", "name": "c"}, {"id": "T-2"}]}"#,
+        r#"{"tasks": [{"id": "T-1", "extra": "c"}, {"id": "T-2"}]}"#,
     );
     let conflicts = merge_files(&base, &ours, &theirs).unwrap();
-    assert_eq!(conflicts, ["T-1: both branches changed name"]);
+    assert_eq!(conflicts, ["T-1: both branches changed extra"]);
     let text = std::fs::read_to_string(&ours).unwrap();
     assert!(text.ends_with('\n'));
     let written: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(
         written,
-        json!({"tasks": [{"id": "T-1", "name": "b"}, {"id": "T-2"}]})
+        json!({"tasks": [
+            {"id": "T-1", "extra": "b", "clocks": {"id": "0.0@"}},
+            {"id": "T-2"}
+        ]})
     );
 }
 

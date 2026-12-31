@@ -420,7 +420,7 @@
     "expect": { "exit": 3, "stdout": "No task available: nothing left to do.\n" }
   },
   {
-    "name": "the merge driver ranks a project's statuses by kind: done-kind beats active-kind",
+    "name": "the merge driver keeps the later status change, whatever its kind (ADR-022)",
     "setup": {
       "files": {
         "base.json": {
@@ -467,7 +467,7 @@
               { "id": "shipped", "kind": "done" }
             ]
           },
-          "tasks": [{ "id": "T-1", "status": "shipped", "updated_at": "2026-04-02T00:00:00Z" }]
+          "tasks": [{ "id": "T-1", "status": "coding", "updated_at": "2026-04-03T00:00:00Z" }]
         }
       }
     }

@@ -46,6 +46,13 @@ below atm-lib use it too), over any `ClockedRecord`:
    are settled by the values' canonical JSON, the greater winning: two clones resolving the same two old records get
    the same result.
 4. A field one side has and the other doesn't is kept: absence isn't a change.
+5. **A list only ever added to** (a task's notes, commits, related tasks, blocks, review rounds, attempts and sprint
+   history; `ClockedRecord::ADD_ONLY`) holds the union of both, with the later clock (ADR-022's amendment, ATM-1438).
+   Notes by when they were written; commits and related tasks once each, in one order; intervals one per start, an
+   ended one over one still open.
+
+The merge driver has the common ancestor too: `resolve_from_base` takes a field only one side changed from that side,
+and goes by `resolve` for the rest.
 
 Its properties, checked over generated records (ATM-1436): `resolve(a, b) = resolve(b, a)`;
 `resolve(resolve(a, b), c) = resolve(a, resolve(b, c))`; `resolve(a, a)` is `a` with the clocks of its fields written

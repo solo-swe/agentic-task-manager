@@ -897,10 +897,10 @@ Merge each branch back as usual (or open a PR per branch).
   `atm claim hold <id>` in the same shell (`atm claim hold T-1 && npm test`): atm runs nothing, it keeps the claim
   alive while that shell runs. If an agent crashes, its task goes back to
   `todo` when the lease runs out, with a failure note saying whose lease expired.
-- **Merging `tasks.json`.** A git merge driver (registered automatically) merges `tasks.json` task by task. Status
-  changes from different branches combine (the further-along status wins, e.g. `done` over `in_progress`). Tasks
-  added on both branches are both kept, and the incoming ones are renumbered if their IDs collide. Only conflicting
-  edits to the same task's definition still need you.
+- **Merging `tasks.json`.** A git merge driver (registered automatically) merges `tasks.json` task by task, field by
+  field: a field changed on one branch comes from it, and one changed on both keeps the later change. Notes, commits
+  and the other lists that only grow keep every entry from both branches. Tasks added on both branches are both kept,
+  and the incoming ones are renumbered if their IDs collide.
 - **Clean commits.** The skills commit only the files a task changed plus `tasks.json`, never `git add -A`, so a
   commit doesn't carry another agent's unfinished work.
 - **Live view.** In-progress tasks on the dashboard show who works on them, on which branch, and since when.

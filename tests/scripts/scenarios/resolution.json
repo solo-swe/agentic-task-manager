@@ -262,7 +262,7 @@
     }
   },
   {
-    "name": "the merge driver merges related as a set: both sides' additions stay, a removal goes",
+    "name": "the merge driver merges related as a union: both sides' tasks stay, as the list only grows (ADR-022)",
     "setup": {
       "files": {
         "base.json": { "tasks": [{ "id": "T-1", "status": "todo", "related": ["T-2", "T-3"] }] },
@@ -273,7 +273,9 @@
     "args": ["db", "merge-driver", "base.json", "ours.json", "theirs.json"],
     "expect": {
       "exit": 0,
-      "files": { "ours.json": { "tasks": [{ "id": "T-1", "status": "todo", "related": ["T-3", "T-4", "T-5"] }] } }
+      "files": {
+        "ours.json": { "tasks": [{ "id": "T-1", "status": "todo", "related": ["T-2", "T-3", "T-4", "T-5"] }] }
+      }
     }
   }
 ]

@@ -188,7 +188,7 @@
             {
               "id": "T-1",
               "status": "todo",
-              "notes": [{ "at": "1", "kind": "note", "text": "a" }]
+              "notes": [{ "at": "2026-01-01T00:00:01Z", "kind": "note", "text": "a" }]
             }
           ]
         },
@@ -198,8 +198,8 @@
               "id": "T-1",
               "status": "todo",
               "notes": [
-                { "at": "1", "kind": "note", "text": "a" },
-                { "at": "3", "kind": "note", "text": "ours" }
+                { "at": "2026-01-01T00:00:01Z", "kind": "note", "text": "a" },
+                { "at": "2026-01-01T00:00:03Z", "kind": "note", "text": "ours" }
               ]
             }
           ]
@@ -210,8 +210,8 @@
               "id": "T-1",
               "status": "todo",
               "notes": [
-                { "at": "1", "kind": "note", "text": "a" },
-                { "at": "2", "kind": "handoff", "text": "theirs" }
+                { "at": "2026-01-01T00:00:01Z", "kind": "note", "text": "a" },
+                { "at": "2026-01-01T00:00:02Z", "kind": "handoff", "text": "theirs" }
               ]
             }
           ]
@@ -228,9 +228,9 @@
               "id": "T-1",
               "status": "todo",
               "notes": [
-                { "at": "1", "kind": "note", "text": "a" },
-                { "at": "2", "kind": "handoff", "text": "theirs" },
-                { "at": "3", "kind": "note", "text": "ours" }
+                { "at": "2026-01-01T00:00:01Z", "kind": "note", "text": "a" },
+                { "at": "2026-01-01T00:00:02Z", "kind": "handoff", "text": "theirs" },
+                { "at": "2026-01-01T00:00:03Z", "kind": "note", "text": "ours" }
               ]
             }
           ]
