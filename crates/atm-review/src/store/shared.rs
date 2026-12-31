@@ -215,6 +215,15 @@ macro_rules! held_store {
                 let $this = self;
                 $get.as_committed(vcs, review, base, tip)
             }
+            fn at_commit(
+                &self,
+                vcs: &atm_vcs::Vcs,
+                review: &ReviewModel,
+                at: &atm_common::ObjectId,
+            ) -> Option<ReviewModel> {
+                let $this = self;
+                $get.at_commit(vcs, review, at)
+            }
             fn convert_older(
                 &mut self,
                 vcs: &atm_vcs::Vcs,

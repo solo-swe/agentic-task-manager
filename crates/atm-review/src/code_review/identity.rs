@@ -46,14 +46,6 @@ pub enum ReviewModel {
 }
 
 impl ReviewModel {
-    /// [`CodeReview::unite`] for two code reviews; a live review, which no other clone holds, gains nothing.
-    pub fn unite(&mut self, other: &ReviewModel) -> usize {
-        match (self, other) {
-            (Self::Code(ours), Self::Code(theirs)) => ours.unite(theirs),
-            _ => 0,
-        }
-    }
-
     #[must_use]
     pub fn identity(&self) -> &ReviewIdentity {
         match self {

@@ -8,7 +8,7 @@ use atm_common::{CommitSha, ConfigValues, ObjectId, ProjectConfig, ProjectPath, 
 use atm_db::LocalRecord;
 use atm_review::ReviewStore as _;
 use atm_review::open::DEFAULT_REVIEW_STORE;
-use atm_vcs::{Rev, VersionControl};
+use atm_vcs::{Rev, Vcs, VersionControl};
 
 use crate::convert::{carry_reviews, carry_tasks, everything, refuse_unreadable};
 use crate::project::{Project, ProjectRuntime};
@@ -95,12 +95,13 @@ pub fn follow_checked_out(
     config: ProjectConfig,
     runtime: &dyn ProjectRuntime,
     local: &dyn LocalRecord,
-    vcs: Option<&dyn VersionControl>,
+    vcs: Option<&Vcs>,
 ) -> Result<ProjectConfig> {
+    let history = vcs.map(|vcs| &**vcs);
     let named = named_stores(&config);
     let available = has_store(runtime, &named);
-    let checked_out = head_of(vcs);
-    let newer = |since: &CommitSha| has_commit(vcs, since);
+    let checked_out = head_of(history);
+    let newer = |since: &CommitSha| has_commit(history, since);
     let step = |recorded: Option<&DataLocation>| {
         opening_step(recorded, &named, &newer, checked_out.as_ref(), available)
     };
@@ -109,6 +110,11 @@ pub fn follow_checked_out(
         return Ok(opened_on(unlocked, config));
     }
     let mut held = local.hold()?;
+    let moved_at = held
+        .record
+        .data()
+        .and_then(|at| at.since.as_ref())
+        .and_then(|since| ObjectId::parse(since.as_str()).ok());
     match step(held.record.data()) {
         OpeningStep::Restamp(since) => {
             held.record.set_data(DataLocation {
@@ -119,7 +125,8 @@ pub fn follow_checked_out(
             Ok(config)
         }
         OpeningStep::Follow(from) => {
-            carry_data(&config, runtime, &from, &named)?;
+            let base = vcs.zip(moved_at.as_ref());
+            carry_data(&config, runtime, (&from, &named), base)?;
             held.record.set_data(DataLocation {
                 stores: named,
                 since: checked_out,
@@ -185,8 +192,8 @@ pub fn record_first_sync(project: &Project) -> Result<()> {
 fn carry_data(
     config: &ProjectConfig,
     runtime: &dyn ProjectRuntime,
-    from: &ProjectStores,
-    to: &ProjectStores,
+    (from, to): (&ProjectStores, &ProjectStores),
+    base: Option<(&Vcs, &ObjectId)>,
 ) -> Result<Vec<String>> {
     let (source, target) = (from.applied_to(config), to.applied_to(config));
     let stores = runtime.stores();
@@ -213,7 +220,10 @@ fn carry_data(
         left.extend(source_reviews.data_files());
         let mut target_reviews = open(&target)?;
         let _offline_carries_what_it_holds = target_reviews.sync(SyncUrgency::Now);
-        carry_reviews(&source_reviews, &mut target_reviews, &mut |_| {})?;
+        let ancestor = |review: &atm_review::code_review::ReviewModel| {
+            base.and_then(|(vcs, at)| source_reviews.at_commit(vcs, review, at))
+        };
+        carry_reviews(&source_reviews, &mut target_reviews, &ancestor, &mut |_| {})?;
     }
     Ok(left)
 }
@@ -259,7 +269,8 @@ pub fn follow_upstream(project: &Project) -> Result<Option<ProjectStores>> {
         return Ok(None);
     };
     let upstream = stores_at(&remote)?;
-    let base = match vcs.merge_base(&Rev::head(), &remote) {
+    let merge_base = vcs.merge_base(&Rev::head(), &remote);
+    let base = match &merge_base {
         Some(base) => Some(stores_at(&Rev::new(base.as_str())?)?),
         None => None,
     };
@@ -287,7 +298,8 @@ pub fn follow_upstream(project: &Project) -> Result<Option<ProjectStores>> {
             .unreadable()?;
         refuse_unreadable(&unreadable)?;
     }
-    let left = carry_data(project.config(), runtime, &here, &upstream)?;
+    let ancestor = merge_base.as_ref().map(|base| (&vcs, base));
+    let left = carry_data(project.config(), runtime, (&here, &upstream), ancestor)?;
     let paths: Vec<ProjectPath> = left
         .iter()
         .filter_map(|path| ProjectPath::parse(path).ok())

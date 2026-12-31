@@ -44,7 +44,6 @@ pub use version::{CodeVersion, CommitCodeVersion, DiffCodeVersion};
 mod submodules;
 pub use submodules::{PointerChange, SubmodulePointer, SubmodulePointers, SubmoduleState};
 mod rewrite;
-mod union;
 pub use rewrite::{
     CommitPair, CommitSpan, FileMoves, HistoryEdit, LineMoves, MovedHunk, Rewrite, RewriteId,
     RewriteSource, RewrittenCommit, rewrite_map,

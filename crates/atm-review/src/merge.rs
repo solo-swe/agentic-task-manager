@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use atm_common::{Error, Result};
 
-use crate::code_review::{Chain as ModelChain, Comment as ModelComment, CommentState};
+use crate::code_review::{Chain as ModelChain, Comment as ModelComment, CommentState, ReviewModel};
 use crate::files::comments_md::{self, CommentsFile};
 use crate::files::review_md;
 use crate::folder::format::{self, comments};
@@ -485,8 +485,58 @@ fn merge_older_review(base: &str, ours: &str, theirs: &str) -> Result<String> {
     review_md::write(&header, &summary)
 }
 
+/// Two copies of one review merged from their common ancestor `base`, by the review folders' own merge
+/// ([`merge_review`], [`merge_comments`]; ADR-022 §4, one merge rule): each field as the side that changed it has it,
+/// each side's comments kept, an ID both gave renumbered. Without a base, `ours`'s header and resolutions stay and
+/// `theirs`'s comments are added. The rounds are `ours`'s, then `theirs`'s past them.
+///
+/// # Errors
+/// A copy that can't be written as a review folder's text, or the merged text that can't be read back.
+pub fn merge_copies(
+    base: Option<&ReviewModel>,
+    ours: &ReviewModel,
+    theirs: &ReviewModel,
+) -> Result<ReviewModel> {
+    let text = |review: &ReviewModel| {
+        format::write(&format::ReviewRecord {
+            review: review.clone(),
+            unread: Vec::new(),
+        })
+    };
+    let (ours_text, theirs_text) = (text(ours)?, text(theirs)?);
+    let base_text = base.map(text).transpose()?;
+    let (review_md, base_comments) = match &base_text {
+        Some(base) => (
+            merge_review(
+                &base.review_md,
+                &ours_text.review_md,
+                &theirs_text.review_md,
+            )?,
+            base.comments_md.as_str(),
+        ),
+        None => (ours_text.review_md.clone(), ""),
+    };
+    let (comments_md, _) = merge_comments(
+        base_comments,
+        &ours_text.comments_md,
+        &theirs_text.comments_md,
+    )?;
+    let mut rounds = ours_text.rounds;
+    let past = rounds.len();
+    rounds.extend(theirs_text.rounds.into_iter().skip(past));
+    Ok(format::read(&format::FolderText {
+        review_md,
+        comments_md,
+        rounds,
+    })?
+    .review)
+}
+
 #[cfg(test)]
 mod current_tests;
+
+#[cfg(test)]
+mod copies_tests;
 
 #[cfg(test)]
 mod tests {

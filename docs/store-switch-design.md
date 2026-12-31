@@ -118,12 +118,15 @@ from a mere difference by history:
 - A rewrite (an amend, a rebase, a squash merge) can leave `since` out of the history: whenever the config names the
   record's stores and `since` is missing or no longer in `HEAD`'s history, `HEAD` is recorded as `since` (it names
   those stores too), so the clone keeps following. A record with no commit never follows by itself.
-- Opening removes nothing, so it carries what it can read and leaves an unreadable review on disk for `atm doctor`
-  to report; only `atm sync`, which puts files back, refuses while a review can't be read.
+- Opening removes nothing, so it carries what it can read and leaves an unreadable review's folder on disk, not
+  deleted (nothing reads it once the project is on another review store); only `atm sync`, which puts files back,
+  refuses while a review can't be read.
 - A review both clones changed is merged, not replaced (ATM-1467): the target review store syncs first, then each
-  review it holds too keeps the later copy's header and the comments, chains and rounds of both
-  (`ReviewModel::unite`: a comment is the same when its author, time and words are; an ID the other copy holds is
-  renumbered).
+  review it holds too is merged with the carried copy from their common ancestor by the review folders' own merge
+  (`atm_review::merge::merge_copies`, the merge driver's `merge_review` and `merge_comments`): what each side changed
+  kept, each side's comments, IDs both gave renumbered. The ancestor is the review as git has it at the merge base of
+  `HEAD` and the upstream (`atm sync`), or at the record's commit (opening) (`ReviewStore::at_commit`); with none,
+  the target's header and resolutions stay and only comments are added.
 - Each decision is made again under the record's lock before anything is carried.
 - While the project is open on other stores than its checked-out config names, another store's leftover files
   (`Problems::left_over`) are no problem; the store's other problems still are.

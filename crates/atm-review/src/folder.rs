@@ -151,8 +151,20 @@ fn as_committed(
     if !moved {
         return None;
     }
+    let mut committed = at_commit(vcs, review, tip)?;
+    committed.take_rounds_of(review);
+    Some(committed)
+}
+
+#[must_use]
+fn at_commit(vcs: &atm_vcs::Vcs, review: &ReviewModel, at: &ObjectId) -> Option<ReviewModel> {
+    use atm_vcs::Rev;
+    let review_file = review_file_in(atm_common::TASK_DIR, review.identity());
+    let folder = review_file.strip_suffix(&format!("/{REVIEW_FILE}"))?;
+    let comments_file = format!("{folder}/{COMMENTS_FILE}");
     let text = |path: &str| {
-        let bytes = vcs.blob_bytes(&Rev::of(&blob(tip, path)?)).ok()?;
+        let (_, blob) = vcs.blob_in(&Rev::of(at), path)?;
+        let bytes = vcs.blob_bytes(&Rev::of(&blob)).ok()?;
         Some(String::from_utf8_lossy(&bytes).into_owned())
     };
     let mut rounds = Vec::new();
@@ -174,7 +186,6 @@ fn as_committed(
     record
         .review
         .refer_to_as(review.identity().reference.clone());
-    record.review.take_rounds_of(review);
     Some(record.review)
 }
 
@@ -703,6 +714,15 @@ impl ReviewStore for FileStore {
         tip: &ObjectId,
     ) -> Option<ReviewModel> {
         as_committed(vcs, review, base, tip)
+    }
+
+    fn at_commit(
+        &self,
+        vcs: &atm_vcs::Vcs,
+        review: &ReviewModel,
+        at: &ObjectId,
+    ) -> Option<ReviewModel> {
+        at_commit(vcs, review, at)
     }
 
     fn listed(&self, filter: &ReviewFilter) -> Result<Vec<ReviewEntry>> {

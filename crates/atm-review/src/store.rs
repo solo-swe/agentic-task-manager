@@ -576,6 +576,14 @@ pub trait ReviewStore {
         None
     }
 
+    /// `review` as the commit `at` of the project's history `vcs` holds it, its rounds as that commit has them: the
+    /// common ancestor two copies of a review are merged from. None when `at` doesn't hold it, or for a store that
+    /// keeps its reviews outside the project's history.
+    fn at_commit(&self, vcs: &Vcs, review: &ReviewModel, at: &ObjectId) -> Option<ReviewModel> {
+        let _ = (vcs, review, at);
+        None
+    }
+
     /// Bring every review an older atm kept into this atm's format (`atm db migrate`, CR-520 c15), who did what read
     /// from the history `vcs` holds: what was done with each, those in this format already left out. A store that
     /// holds nothing an older atm wrote converts nothing.

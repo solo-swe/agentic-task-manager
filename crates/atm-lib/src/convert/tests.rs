@@ -378,7 +378,7 @@ fn a_task_without_an_id_should_be_added_resolving() {
 }
 
 #[test]
-fn reviews_should_be_carried_whole_and_one_held_as_updated_already_left() {
+fn reviews_should_be_carried_whole_and_one_held_the_same_already_left() {
     let baseline = ObjectId::parse(&"a1".repeat(20)).unwrap();
     let mut source = Reviews::new();
     for title in ["One", "Two"] {
@@ -394,7 +394,7 @@ fn reviews_should_be_carried_whole_and_one_held_as_updated_already_left() {
     let mut target = Reviews::new();
     let mut told = Vec::new();
     assert_eq!(
-        carry_reviews(&source, &mut target, &mut |p| told.push(p)).unwrap(),
+        carry_reviews(&source, &mut target, &|_| None, &mut |p| told.push(p)).unwrap(),
         (2, 0)
     );
     assert_eq!(
@@ -410,7 +410,7 @@ fn reviews_should_be_carried_whole_and_one_held_as_updated_already_left() {
     );
     let mut told = Vec::new();
     assert_eq!(
-        carry_reviews(&source, &mut target, &mut |p| told.push(p)).unwrap(),
+        carry_reviews(&source, &mut target, &|_| None, &mut |p| told.push(p)).unwrap(),
         (0, 0),
         "it holds them as updated already"
     );

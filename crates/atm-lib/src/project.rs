@@ -101,7 +101,7 @@ impl Project {
         let local = runtime.stores().open_local_record(&config)?;
         let vcs = atm_vcs::open(&config, runtime.git().clone())?;
         let config =
-            crate::store_switch::follow_checked_out(config, &*runtime, &*local, Some(&*vcs))?;
+            crate::store_switch::follow_checked_out(config, &*runtime, &*local, Some(&vcs))?;
         let parts = ProjectParts {
             store: open_store(&config, runtime.stores())?,
             other: Some(Collection::Inbox),

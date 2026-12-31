@@ -318,7 +318,10 @@ mod a_switch_told_from_a_mere_difference {
         let (a, b) = (&clones.a, &clones.b);
         a.atm(&["db", "convert", "--to", "sidedb"]);
         a.push();
-        b.atm(&["review", "comment", "CR-1", "--body", "B's comment"]);
+        b.atm_as(
+            Actor::Person,
+            &["review", "comment", "CR-1", "--body", "B's comment"],
+        );
         a.atm(&["review", "comment", "CR-1", "--body", "A's comment"]);
         a.atm(&["sync"]);
         assert!(b.atm(&["sync"]).contains("moved to sidedb"));
@@ -329,6 +332,80 @@ mod a_switch_told_from_a_mere_difference {
             assert!(comments.contains("A's comment"), "{comments}");
         }
         b.pull();
+    }
+
+    #[test]
+    fn a_review_closed_on_sidedb_should_stay_closed_when_a_clone_that_only_commented_follows() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        a.atm_as(
+            Actor::Person,
+            &["review", "close", "CR-1", "--reason", "Not needed"],
+        );
+        a.atm(&["sync"]);
+        b.atm(&["review", "comment", "CR-1", "--body", "B, later"]);
+        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        a.atm(&["sync"]);
+        for clone in [a, b] {
+            assert_eq!(clone.status_of_review("CR-1"), Some(Status::Closed));
+            let comments = clone.atm(&["review", "comments", "CR-1"]);
+            assert!(comments.contains("B, later"), "{comments}");
+        }
+    }
+
+    #[test]
+    fn a_comment_reopened_on_sidedb_should_stay_open_when_a_clone_that_changed_nothing_follows() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm_as(
+            Actor::Person,
+            &["review", "comment", "CR-1", "--body", "Why?"],
+        );
+        a.atm_as(Actor::Person, &["review", "resolve", "CR-1", "c1"]);
+        a.commit_everything("c1 resolved");
+        a.push();
+        b.pull();
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        a.atm_as(
+            Actor::Person,
+            &["review", "resolve", "CR-1", "c1", "--reopen"],
+        );
+        a.atm(&["sync"]);
+        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        a.atm(&["sync"]);
+        for clone in [a, b] {
+            let open = clone.atm(&["review", "comments", "CR-1", "--open"]);
+            assert!(open.contains("Why?"), "{open}");
+        }
+    }
+
+    #[test]
+    fn a_comment_edited_by_a_following_clone_should_be_one_comment_with_the_new_words() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        b.atm(&["review", "comment", "CR-1", "--body", "First words"]);
+        b.commit_everything("B's comment");
+        b.push();
+        a.pull();
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.push();
+        a.atm(&["review", "comment", "CR-1", "--body", "A's comment"]);
+        a.atm(&["sync"]);
+        b.atm(&["review", "edit", "CR-1", "c1", "--body", "New words"]);
+        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        let comments = b.atm(&["review", "comments", "CR-1"]);
+        assert!(comments.contains("New words"), "{comments}");
+        assert!(!comments.contains("First words"), "{comments}");
+        assert!(comments.contains("A's comment"), "{comments}");
     }
 
     #[test]

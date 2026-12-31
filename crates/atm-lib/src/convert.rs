@@ -13,6 +13,7 @@ use atm_common::{
 };
 use atm_db::{ArchiveSupport, Query, Store, StoreRegistry, TaskPlace, TaskStore};
 use atm_review::code_review::ReviewModel;
+use atm_review::merge::merge_copies;
 use atm_review::open::{DEFAULT_REVIEW_STORE, review_store_key, review_store_keys};
 use atm_review::store::UnreadableReview;
 use atm_review::{ReviewFilter, ReviewStore, RewriteRecording};
@@ -245,28 +246,33 @@ fn in_batches<T>(
     Ok(())
 }
 
-fn united(held: Option<&ReviewModel>, carried: ReviewModel) -> Option<ReviewModel> {
+/// The common ancestor of a review's two copies, when one can be found: the review as the source store held it at a
+/// commit both copies come from.
+pub type ReviewBase<'a> = &'a dyn Fn(&ReviewModel) -> Option<ReviewModel>;
+
+fn merged_with(
+    held: Option<&ReviewModel>,
+    carried: ReviewModel,
+    base: ReviewBase<'_>,
+) -> Result<Option<ReviewModel>> {
     let Some(held) = held else {
-        return Some(carried);
+        return Ok(Some(carried));
     };
-    let (mut later, earlier) = if carried.data().updated > held.data().updated {
-        (carried, held.clone())
-    } else {
-        (held.clone(), carried)
-    };
-    later.unite(&earlier);
-    (later != *held).then_some(later)
+    let merged = merge_copies(base(&carried).as_ref(), held, &carried)?;
+    Ok((merged != *held).then_some(merged))
 }
 
 /// Keep `source`'s reviews in `target`, in batches each `told` as it goes, and record its rewrites: a review `target`
-/// holds too keeps the later copy's header, and the comments, chains and rounds of both ([`ReviewModel::unite`]). The
-/// reviews carried and the rewrites recorded.
+/// holds too is merged with it from their common ancestor, `base` (`merge_copies`: what each side changed kept, both
+/// sides' comments; with no base, `target`'s header and resolutions stay). The reviews carried and the rewrites
+/// recorded.
 ///
 /// # Errors
-/// Either store can't be read, or `target` written.
+/// Either store can't be read, or `target` written; two copies that can't be merged.
 pub fn carry_reviews(
     source: &dyn ReviewStore,
     target: &mut dyn ReviewStore,
+    base: ReviewBase<'_>,
     told: &mut dyn FnMut(ConversionProgress),
 ) -> Result<(usize, usize)> {
     let held: HashMap<_, _> = target
@@ -277,7 +283,10 @@ pub fn carry_reviews(
     let carried: Vec<_> = source
         .list(&ReviewFilter::default())?
         .into_iter()
-        .filter_map(|review| united(held.get(&review.identity().id), review))
+        .map(|review| merged_with(held.get(&review.identity().id), review, base))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .flatten()
         .collect();
     let mut reviews = 0;
     in_batches(ConvertedPart::Reviews, &carried, told, &mut |batch| {
@@ -406,7 +415,7 @@ pub fn convert(
     drop(carrying);
     let carrying = phase("convert: the reviews carried");
     let mut target_reviews = open_reviews(&target_config)?;
-    let (reviews, rewrites) = carry_reviews(&source_reviews, &mut target_reviews, told)?;
+    let (reviews, rewrites) = carry_reviews(&source_reviews, &mut target_reviews, &|_| None, told)?;
     drop(carrying);
     let config_changed = atm_db::open::write_config_values(
         &root,
