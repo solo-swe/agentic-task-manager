@@ -28,6 +28,7 @@ and is what phase 1, *Members in reviews*, is built from.
 | `tools` | no | `reviews` | its tool set (§5.3) | is one that atm knows |
 | `documents` | no | none | documents of the project it reads first, each with the paths it is for, if not all | the files exist, which is a warning and not an error |
 | context | no | empty | what the member should know, as Markdown | at most 8,000 characters |
+| `icon`, `color`, `image` | no | its initials | how it looks (§2.4) | §2.4 |
 
 **The model isn't here.** A member has a level, and the harness's model map turns it into a model (§5.2).
 
@@ -43,6 +44,7 @@ each member did cost. A cost written on the member would be a second figure, wro
 | `name` | yes | the name atm knows them by, their git name | unique in the team |
 | `role` | no | a few words | |
 | `capabilities` | no | what they can do or review | each is in the project's list |
+| `icon`, `color`, `image` | no | how they look (§2.4) | §2.4 |
 
 A person has no level, tools, documents or context. Their e-mail address isn't part of the team.
 
@@ -71,6 +73,25 @@ project keeps what fits it.
 order: its work is done at its own level, whatever the task's complexity. So a level has an ID, a label, and its kind,
 *ordered* or *specialist*. Its ID stays and it is removed as a capability is.
 
+### 2.4 The avatar
+
+Every member has one, so that a review with three reviewers shows at a glance who said what. It is the first of these
+that the member has:
+
+1. **an image:** a file of the project, named by its path. The rules are those of a project's logo today: an SVG, PNG,
+   WebP or ICO file inside the project, of at most 512 KB. A file that is missing or refused is a warning, and the next
+   one is shown;
+2. **an icon,** from the list atm brings for workspaces;
+3. **the initials** of the name, as comments show them today.
+
+The color is one of those atm brings. Without one, atm works it out from the member's ID, so it is the same everywhere.
+
+- **An agent's avatar is square and a person's is round,** whatever the image shows. The mark "(agent)" stays beside the
+  name (§6.3), as an image could show a person.
+- **The avatar isn't part of the member's revision** (§4). It tells the agent nothing, so a new color stops no member and
+  nobody has to accept it. It isn't in the brief either.
+- **atm fetches no image from the web.** A service that finds a picture by e-mail address would learn who is on the team.
+
 ## 3. How a member is written
 
 As Markdown with its settings on top:
@@ -83,6 +104,8 @@ role = "Architect"
 capabilities = ["architecture", "design-review", "rust"]
 level = "L3"
 tools = "reviews"
+icon = "landmark"
+color = "purple"
 documents = [
   { path = "docs/layered-architecture.md" },
   { path = "docs/guides/rust.md", for = "crates/**" },
@@ -111,7 +134,8 @@ be taken here as well. The parser is the `toml` crate, whose errors name the lin
 record in the same form. A file in the repository beside the record would be a second copy to keep in step.
 
 **A file written back can't undo a newer change.** `show` prints the `revision`, and `edit` refuses a file made from an
-older one, saying what changed since. A new member's file has none.
+older one, saying what changed since. A new member's file has none. Only an avatar changed since isn't noticed, as it is
+not part of the revision.
 
 **A file is refused with every problem in it at once,** each with its line, so an agent can fix them together. A setting
 atm doesn't know is an error, not ignored: a misspelled `tool =` would otherwise leave a member with the default tools.
@@ -142,12 +166,14 @@ about 2,000 tokens. What is needed only sometimes belongs in a document with pat
 | The members accepted, each as the whole record | this machine | accepting is each person's, and the next change is shown against it (§6) |
 | Harness definitions | this machine | they depend on the person's harness and plan (§5) |
 
-A member's **revision** is a hash of its record, so the same definition has the same revision on every machine.
+A member's **revision** is a hash of its record without the avatar, so the same definition has the same revision on every
+machine.
 
 **The types,** in atm-common: `Team`, `TeamMember` (an `AgentMember` or a `PersonMember`), `Capability`, `ModelLevel` with
-its `LevelKind`, `MemberDocument`, `MemberRevision`, `HarnessDefinition`, `ModelMap`, `ToolSet` and `CapabilityGap`.
-atm-db gets a `Dao<TeamMember>`, and stores on the machine for accepted members and harness definitions. The two lists
-go with the project's other vocabularies. A store that can't keep members says so, and offers no team.
+its `LevelKind`, `MemberDocument`, `MemberAvatar`, `MemberRevision`, `HarnessDefinition`, `ModelMap`, `ToolSet`
+and `CapabilityGap`. atm-db gets a `Dao<TeamMember>`, and stores on the machine for accepted members and harness
+definitions. The two lists go with the project's other vocabularies. A store that can't keep members says so, and offers
+no team.
 
 atm-factory holds the rules, with no store: checking a definition, the model for a level, the brief, and the gaps.
 
@@ -305,18 +331,21 @@ window "Team":
       button "Add a member" primary
   panel:
     row justify=between:
+      icon name="landmark"
       text "Ava (agent) · Architect" bold
       text "L3 · reviews" muted
       text "architecture, design-review, rust" muted
       text "Accepted"
     separator
     row justify=between id=changed:
+      icon name="wrench"
       text "Omar (agent) · Rust Developer" bold
       text "L2 · changes-code" muted
       text "rust, ci, unit-testing" muted
       button "Changed: read and accept" primary
     separator
     row justify=between:
+      icon name="user"
       text "Hakan · person" bold
       text "" muted
       text "architecture, ux" muted
@@ -400,6 +429,8 @@ Each takes `--json`. The page does all of it too, and accepting is the page's al
 - **Documents are named, never read by atm,** and only paths inside the project are taken. They change without the
   member's revision changing. One that is already in the project is trusted, as its instructions are today. One that the
   change under review edits isn't: the reviewer works by the version before it (§3.1).
+- **A member's image is a file anyone who can push may have written.** It is read and served as a project's logo is, with
+  the same checks: inside the project, through no symbolic link, and sandboxed, so an SVG runs no script.
 - **A review attempt's ID is good for reviewing only** (§5.3).
 - **A reviewer that builds a change runs its code,** build scripts and tests included, on the user's machine and with what
   the session may do. For work of the user's own agents that is no more than today, as the builder ran it already. A
@@ -446,7 +477,7 @@ For phase 1, in this order. Each has its tests, and the first four change nothin
 | 4 | Harness definitions for Claude Code and Codex, from what the spike proved | 2, 3, the spike |
 | 5 | `atm team` and `atm harness`, reading and writing the file, with every problem named | 2, 3 |
 | 6 | Accepting, the checks before use, the refusals and the threat model | 5 |
-| 7 | The Team page, with accepting a change | 6 |
+| 7 | The Team page, with accepting a change, and the avatars there and in reviews | 6 |
 | 8 | The tool sets installed by `atm agents install` | 4 |
 | 9 | The skill `atm-define-team`, with a red-team case | 5, 6 |
 | 10 | Copying a team | 5 |
