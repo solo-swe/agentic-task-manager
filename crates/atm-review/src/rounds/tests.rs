@@ -2,7 +2,7 @@ use atm_common::review::Patch;
 use atm_common::{Actor, Instant, ObjectId, ProjectPath};
 use atm_vcs::{LineNumber, LineOrigin};
 
-use super::{FileStep, Hunk, Placement, StepFile, follow, hunks};
+use super::{AnchorText, FileStep, Hunk, Placement, StepFile, follow, hunks};
 use crate::code_review::test_support::{identity, waiting_data};
 use crate::code_review::{
     Anchor, ChainPlace, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion,
@@ -104,7 +104,7 @@ fn hunk(old_start: u32, old_len: u32, new_start: u32, new_len: u32) -> Hunk {
 
 fn follow_steps(
     lines: (u32, u32),
-    quote: Option<&str>,
+    anchor: AnchorText,
     steps: &[(Vec<Hunk>, Option<&str>)],
     made_on: u32,
 ) -> Placement {
@@ -121,7 +121,7 @@ fn follow_steps(
         .collect();
     follow(
         lines,
-        quote,
+        anchor,
         &files,
         |index| steps[index].1.map(std::sync::Arc::from),
         made_on,
@@ -135,7 +135,8 @@ fn follow_one(
     text: Option<&str>,
     made_on: u32,
 ) -> Placement {
-    follow_steps(lines, quote, &[(hunks.to_vec(), text)], made_on)
+    let anchor = AnchorText { lines: None, quote };
+    follow_steps(lines, anchor, &[(hunks.to_vec(), text)], made_on)
 }
 
 #[test]
@@ -492,6 +493,24 @@ fn two_paragraphs_moved_away_with_others_in_their_place_are_followed_though_the_
 }
 
 #[test]
+fn text_selected_in_the_rendered_view_is_found_again_by_the_lines_own_text_once_moved() {
+    let moved = "# Plan\n\nAsk Ana about the logo.\n\nMore.\n\nEven more.\n\n**The budget** is per\nsprint, never per task.\n";
+    let anchor = AnchorText {
+        lines: Some("**The budget** is per\nsprint, never per task."),
+        quote: Some("The budget is per sprint, never per task."),
+    };
+    assert_eq!(
+        follow_steps(
+            (3, 4),
+            anchor,
+            &[(vec![hunk(3, 2, 3, 1), hunk(4, 0, 4, 6)], Some(moved))],
+            1
+        ),
+        Placement::At((9, 10))
+    );
+}
+
+#[test]
 fn a_paragraph_deleted_with_another_in_its_place_drifts_to_it_saying_its_text_changed() {
     let replaced = "# Plan\n\nIntro.\n\nAsk Ana about the logo.\n\nSteps.\n";
     assert_eq!(
@@ -536,7 +555,7 @@ fn an_anchor_is_followed_through_each_round_in_turn() {
         (vec![hunk(1, 5, 0, 0)], text),
     ];
     assert_eq!(
-        follow_steps((10, 12), None, &rounds, 1),
+        follow_steps((10, 12), AnchorText::default(), &rounds, 1),
         Placement::At((8, 12)),
         "moved down 3, widened by 2, a line rewritten, moved up 5"
     );
@@ -551,7 +570,15 @@ fn an_anchor_whose_text_is_gone_drifts_and_the_place_its_text_was_moves_with_lat
         (vec![hunk(1, 0, 1, 4)], text),
     ];
     assert_eq!(
-        follow_steps((10, 11), Some("gone"), &rounds, 1),
+        follow_steps(
+            (10, 11),
+            AnchorText {
+                lines: None,
+                quote: Some("gone")
+            },
+            &rounds,
+            1
+        ),
         Placement::Drifted {
             last: Some((13, 13)),
             made_on: 1,

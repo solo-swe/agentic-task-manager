@@ -48,7 +48,10 @@ impl<'a> RoundTrees<'a> {
         }
         let (tree_a, tree_b) = (self.tree(repo, from)?, self.tree(repo, to)?);
         let diff = repo.diff_trees(&tree_a, &tree_b, &[path.to_owned()])?;
-        let deleted = diff.lines().any(|line| line == "+++ /dev/null");
+        let deleted = diff
+            .lines()
+            .take_while(|line| !line.starts_with("@@"))
+            .any(|line| line.starts_with("deleted file mode"));
         let step = Arc::new(FileStep {
             hunks: hunks(&diff),
             file: if deleted {
@@ -864,16 +867,24 @@ fn point(line: u32, text: &str) -> (u32, u32) {
     (line, line)
 }
 
-/// Where `lines` (with their `quote`) of a file, made on round `made_on`, are after each of `steps` in turn, as a CRDT
-/// keeps a position: lines added above move them, lines added among them widen them. When none of them is left as it
-/// was, the quote is looked for first, as text that moved was removed in one place and added in another: its whole
-/// lines when others took their place, else a line containing it. Not found, they drift: to the lines that took their
-/// place, or to the place their text was, which moves on with the later steps. `text_after` gives the file's text after
-/// a step, by its place among them, asked for only when the quote is looked for or a place is kept inside the file.
+/// What a comment's lines said: their own text in the round it was made on, and the quote stored with it (text selected
+/// in a rendered document is the text as drawn, which never equals the source's lines).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AnchorText<'a> {
+    pub lines: Option<&'a str>,
+    pub quote: Option<&'a str>,
+}
+
+/// Where `lines` of a file, made on round `made_on`, are after each of `steps` in turn, as a CRDT keeps a position: lines
+/// added above move them, lines added among them widen them. When none of them is left as it was, their text is looked
+/// for first, as text that moved was removed in one place and added in another: their own lines whole when others took
+/// their place, else a line containing the quote. Not found, they drift: to the lines that took their place, or to the
+/// place their text was, which moves on with the later steps. `text_after` gives the file's text after a step, by its
+/// place among them, asked for only when the text is looked for or a place is kept inside the file.
 #[must_use]
 pub fn follow<'s>(
     lines: (u32, u32),
-    quote: Option<&str>,
+    anchor: AnchorText,
     steps: impl IntoIterator<Item = &'s FileStep>,
     text_after: impl Fn(usize) -> Option<Arc<str>>,
     made_on: u32,
@@ -895,7 +906,13 @@ pub fn follow<'s>(
             at = point(was, &text());
             continue;
         }
-        let found = |matching| quote.and_then(|q| find_quote(q, &text(), was, matching));
+        let found = |matching| {
+            let wanted = match matching {
+                QuoteMatch::WholeLines => anchor.lines.or(anchor.quote),
+                QuoteMatch::LineContaining => anchor.quote.or(anchor.lines),
+            };
+            wanted.and_then(|q| find_quote(q, &text(), was, matching))
+        };
         let place = match track(at, &step.hunks) {
             StepPlace::PartlyKept { span, kept } if !any_with_text(&kept, &text()) => {
                 StepPlace::Rewritten(span)
@@ -963,15 +980,16 @@ pub fn place(
         .map(|pair| trees.step(&repo, &path, (pair[0], pair[1])))
         .collect::<Result<Vec<_>>>()?;
     let text_after = |index: usize| trees.text(&repo, &path, rounds[index + 1]).ok().flatten();
-    let quote = match at.quote.as_deref() {
-        Some(quote) => Some(quote.to_owned()),
-        None => trees
-            .text(&repo, &path, made_on)?
-            .and_then(|text| lines_of(&text, at.lines)),
+    let own_lines = trees
+        .text(&repo, &path, made_on)?
+        .and_then(|text| lines_of(&text, at.lines));
+    let anchor = AnchorText {
+        lines: own_lines.as_deref(),
+        quote: at.quote.as_deref(),
     };
     Ok(follow(
         at.lines,
-        quote.as_deref(),
+        anchor,
         steps.iter().map(|step| &**step),
         text_after,
         made_on,
