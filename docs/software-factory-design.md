@@ -15,7 +15,7 @@ sends work back until every verification passes. **Metrics** record how the agen
 2. **The workflow is held by atm, not by an agent's memory** (§4.2). A task can't be done while a step is open, and the
    session is told what is next until none is left.
 3. **A task and a step are two things** (§3). A task is what the user wants. A step is a piece of the work on it.
-4. **Any harness that has subagents can drive it** (§7).
+4. **Any harness can drive it** (§7). One without subagents, or without another feature, keeps working in a simpler way.
 5. **What runs in parallel is steps, not tasks** (§6.6). While one task's long verification runs, another task is built in
    its own worktree. The first version does this within limits the user sets. Right after it, atm works out the limits
    itself.
@@ -221,7 +221,7 @@ Today an approval stops counting at any new commit. For a task with steps, the r
 
 atm doesn't run the tests, so a pass is what an agent says. Four things make it worth more:
 
-- The workflow's tests are never run by **the builder alone**. A plain test command is run by the session itself, as a
+- The workflow's tests are not run by **the builder alone**, where the harness has subagents (§7). A plain test command is run by the session itself, as a
   subagent for each round would cost a fresh context every time. It keeps the exit code and the failures, not the whole
   output. A tester member takes what needs judgment, such as UI automation or a manual test.
 - A result has the command, its output and the commit. atm refuses one for a commit that isn't the last.
@@ -311,7 +311,7 @@ would stop the work overnight. Such tasks have a limit of their own, five to sta
 to twenty branches to approve and merge.
 
 The session holds the claims of all the tasks it has open. It learns that a subagent or a test ended from its harness,
-so it must be able to run them in the background, which the spike checks (§7).
+which has to run them in the background. The spike checks that, and without it the steps go one at a time (§7).
 
 ## 7. Any harness
 
@@ -330,18 +330,37 @@ A harness drives the factory with atm's commands and a skill. What the public do
 | The session sees a subagent's tokens | in part | not stated | not stated |
 
 - **A member is defined once, in atm.** On the user's command, atm writes it as the harness's own subagent file, as
-  `atm agents install` writes the skills today. What a harness can't honor is said, never dropped silently.
-- **A harness without subagents** can still take part: the session does the step itself, or the user starts another
-  agent for it.
+  `atm agents install` writes the skills today.
 - **Models are the harness's.** Claude Code's documentation names only Claude models for subagents, so a team with
-  other models needs a harness that has them, or a second session. The broker suggests only members the session can
-  start, and says when a better one is out of reach.
-- **Tokens and cost** are recorded where the harness tells them, and shown as unknown where it doesn't, never as zero.
+  other models needs a harness that has them, or a second session. The broker suggests members the session can start
+  first, and says when a better one is out of reach.
+
+**A missing feature never stops the work.** All a harness needs is a shell to run atm in. The steps, their order, the
+briefs and the record are atm's, so they are the same everywhere. What a harness lacks makes it slower or less sure:
+
+| The harness has no | What happens instead | What it costs |
+|---|---|---|
+| Subagents | the session does each step itself, from the member's brief. A fresh session can go on at any step | a growing context, and no independent reviewer |
+| Model for each member | the step runs on the session's model, and the attempt records that one | the member isn't the one chosen |
+| Tool limits for each member | the brief states them | nothing holds the member to them |
+| Work in the background | one step at a time | time |
+| Hook to keep it going | the skill alone tells it to go on | it may stop early, which the board shows |
+| Token count | tokens and cost are shown as unknown, never as zero | no token limit, and fewer metrics |
+
+**A review without subagents** is the one case that needs care, as the session would be judging its own work. It still
+reviews, from the reviewer's brief, and fixes what it finds. That counts as a self-check and never as an approval
+(I23). The review itself then waits for another session or a person, and the session goes on with other tasks
+meanwhile.
+
+Tests that such a session runs on its own build do count, and are marked as run by the builder.
+
+atm says once, when the session starts a task, what the harness lacks and what that means. An attempt done the simpler way is marked,
+so the metrics don't compare it with the others.
 
 **To prove first, with a small spike on Claude Code and Codex:** a member with its own model and tools; whether the hook
 keeps a session going through a whole workflow; a build and a long test running at once in two worktrees, the session
-told as each ends; reading a subagent's tokens; and whether atm can tell two subagents of
-one session apart.
+told as each ends; reading a subagent's tokens; whether atm can tell two subagents of one session apart; and one task
+taken through with no subagents at all.
 
 ## 8. Where definitions live, and trust
 
