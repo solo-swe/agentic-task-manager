@@ -26,7 +26,7 @@ and is what phase 1, *Members in reviews*, is built from.
 | `capabilities` | yes, one at least | | what it can do | each is in the project's list (§2.3) |
 | `level` | yes | | how strong a model it needs | is in the project's list (§2.3) |
 | `tools` | no | none beyond what every member has | the tools it works with: abilities, skills, MCP servers and programs (§2.6) | each name is one line of letters, digits, `-`, `_` and `.`; whether a machine has it is checked there |
-| `never` | no | none | what it must not do: tools and commands, such as `git push` (§2.7) | one line each: a tool's name, or a program and plain words after it, of letters, digits, spaces, `-`, `_`, `.`, `/` and `*` |
+| `deny` | no | none | what it must not do: tools and commands, such as `git push` (§2.7) | one line each: a tool's name, or a program and plain words after it, of letters, digits, spaces, `-`, `_`, `.`, `/` and `*` |
 | `documents` | no | none | documents of the project it reads first, each with the paths it is for, if not all | the files exist, which is a warning and not an error |
 | `references` | no | none | material from outside the project it looks things up in, such as a specification (§2.8) | each has an ID, formed as a member's, a line on what it is for, and a version of letters, digits, `.`, `-` and `_`, without `..`. An address starts with `https://` |
 | context | no | empty | what the member should know, as Markdown | at most 8,000 characters |
@@ -226,7 +226,7 @@ on them:
 
 | | Example | In the definition |
 |---|---|---|
-| **A limit** | never uses the web, never runs `git push` | yes: the list of tools, and `never`. It can only take away, so it is safe from anyone. Taking a limit off is a change to accept (§6.1) |
+| **A limit** | never uses the web, never runs `git push` | yes: the list of tools, and `deny`, the word harnesses use for it. It can only take away, so it is safe from anyone. Taking a limit off is a change to accept (§6.1) |
 | **A right** | runs `cargo test` without being asked | no. A definition comes from anyone who can push, or from other people |
 
 - **A right is the user's,** set in their harness as today. A member has what the session may do, less its limits.
