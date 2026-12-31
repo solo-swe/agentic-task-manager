@@ -136,9 +136,11 @@ members that have it are accepted again.
   how finely to divide.
 - **It has a version of its own.** A later version can add a capability, or mark one as no longer proposed. It never removes
   one, reuses its ID or changes its meaning. So a newer list understands every member written with an older one.
-- **It can have a repository of its own,** public and under an open license, where others propose capabilities and other
-  tools can take the list from. It starts as a data file beside atm's other vocabularies, and moves once it has settled
-  and before members are shared widely. The identities don't depend on where it is.
+- **Its license is Apache 2.0,** so anyone can use it in any tool.
+- **It gets a public repository of its own** as a second step, where others propose capabilities and other tools can take
+  the list from. It starts as a data file beside atm's other vocabularies, and moves once it has settled and before
+  members are shared widely. Until then, a second repository would mean two places to change for every capability. The
+  identities don't depend on where it is.
 - **atm brings a fixed version with it** and looks nothing up on the web. A project never waits for the list, as it adds
   what it needs itself.
 
@@ -619,6 +621,3 @@ Adding a member to a review and what the session does with it are in the executo
 6. **Does a capability get an identity that travels with it, whether atm brought it or a project added it (§2.5)?**
    *Recommended: yes. Anyone adds what they need at once, and a member keeps its meaning in any project. The identity has
    to be there from the first version, as members shared without one couldn't be matched later.*
-7. **Does atm's list of capabilities get a repository of its own (§2.5)?** *Recommended: yes, as a second step. It starts in
-   atm's repository with a version of its own, and moves once it has settled. Until others use the list, a second
-   repository would mean two places to change for every capability.*
