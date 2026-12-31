@@ -14,7 +14,8 @@
     void shown.show(dashboard.loaded ? dashboard.projectId : null, reference, dashboard.collection);
     if (dashboard.loaded) void clashSource.show(dashboard.projectId);
   });
-  const task = $derived(shown.current?.task);
+  const answered = $derived(shown.current?.task);
+  const task = $derived(answered ?? (shown.missing ? undefined : (dashboard.cardOf(reference) ?? undefined)));
   const archived = $derived(task?.derived?.archived === true);
 </script>
 
@@ -27,6 +28,7 @@
         {task}
         {archived}
         linked={shown.current?.linked}
+        partial={!answered}
         titleHost={dashboard.zoomShell ? undefined : inTitleBar}
       />
     </div>

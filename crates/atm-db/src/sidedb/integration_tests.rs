@@ -59,6 +59,17 @@ fn store_behind(work: &Path, allowed: &str) -> SidedbStore<GitRepository> {
 }
 
 #[test]
+fn a_working_copy_should_hold_no_tasks_of_its_own_as_every_copy_shares_one_list() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let store = crate::task_store::TaskStore::Sidedb(Box::new(store_behind(dir.path(), "refs/*")));
+    let folder = dir.path().join("clone");
+    assert_eq!(
+        store.working_copy_tasks(folder.to_str().expect("a folder")),
+        None
+    );
+}
+
+#[test]
 fn a_remote_that_refuses_only_refs_holds_the_data_on_a_branch() {
     let dir = atm_common::test_dir::TestDir::new();
     let store = store_behind(dir.path(), "refs/heads/*|refs/tags/*");

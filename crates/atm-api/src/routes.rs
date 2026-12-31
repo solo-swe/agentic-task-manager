@@ -314,7 +314,7 @@ fn serve_project_read(
     let project = &project;
     match read {
         ProjectRead::Tasks => tasks::get_tasks(project, query, request),
-        ProjectRead::Task(key) => task::get_task(project, &key, query),
+        ProjectRead::Task(key) => task::get_task(project, &key, query, request),
         ProjectRead::TaskChanges(key) => task::get_task_changes(project, &key, query),
         ProjectRead::Stats => stats::get_stats(project, query),
         ProjectRead::Sync => sync::get_sync(project),

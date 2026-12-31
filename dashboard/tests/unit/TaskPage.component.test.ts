@@ -4,7 +4,8 @@ import TaskPage from '../../src/lib/details/TaskPage.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
-import { shown } from './task-detail.fakes';
+import type { Task } from '../../src/lib/types';
+import { holdDetails, shown } from './task-detail.fakes';
 
 vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
@@ -45,6 +46,21 @@ describe('TaskPage', () => {
     expect(page.querySelector('#detail-description')).not.toBeNull();
     expect(page.querySelector('.detail-close')).toBeNull();
     expect(dashboard.detailOpen).toBe(false);
+  });
+
+  it('a task opened from its card should show the card’s head until atm answers', async () => {
+    const card = { ...standard.tasks.find((t) => t.id === 'T-005')!, name: 'As the card has it' } as Task;
+    const release = holdDetails();
+    dashboard.showDetail('T-005', card);
+    const page = await show('T-005');
+    expect(page.querySelector('.detail-head h3')?.textContent).toContain('As the card has it');
+    expect(page.querySelector('#detail-loading')).not.toBeNull();
+    expect(page.querySelector('#detail-description')).toBeNull();
+    release();
+    await shown();
+    expect(page.querySelector('#detail-loading')).toBeNull();
+    expect(page.querySelector('#detail-description')).not.toBeNull();
+    dashboard.closeDetail();
   });
 
   it('says so for a reference that names no task', async () => {

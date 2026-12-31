@@ -138,17 +138,14 @@ impl TaskStore {
     }
 
     /// The tasks the clone's working copy at `folder` holds: the task file there, for the files store (entries that
-    /// aren't tasks, or have no ID, left out); every task, for sidedb, which keeps one task list for every working
-    /// copy; none when they can't be read.
+    /// aren't tasks, or have no ID, left out; none when they can't be read). None for sidedb, which keeps one task list
+    /// for every working copy, so no copy holds tasks of its own.
     #[must_use]
-    pub fn working_copy_tasks(&self, folder: &str) -> Vec<Task> {
+    pub fn working_copy_tasks(&self, folder: &str) -> Option<Vec<Task>> {
         match self {
-            Self::JsonGit(store) => store.working_copy_tasks(folder),
-            Self::Sidedb(store) => store
-                .task_dao()
-                .and_then(|dao| crate::task_reads::every(&dao, &Query::new()))
-                .unwrap_or_default(),
-            Self::Memory(store) => store.working_copy_tasks(folder),
+            Self::JsonGit(store) => Some(store.working_copy_tasks(folder)),
+            Self::Sidedb(_) => None,
+            Self::Memory(store) => Some(store.working_copy_tasks(folder)),
         }
     }
 

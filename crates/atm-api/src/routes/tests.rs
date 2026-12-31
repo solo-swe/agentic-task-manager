@@ -269,8 +269,8 @@ fn each_project_path_answers_its_read_of_its_workspaces_project() {
         ("clashes", "clashes", "", |p, _, _| clashes::get_clashes(p)),
         ("work", "work", "", |p, _, _| work::get_work(p)),
         ("tasks", "tasks", "status=pending", tasks::get_tasks),
-        ("tasks/T-1", "tasks/T-1", "", |p, q, _| {
-            task::get_task(p, "T-1", q)
+        ("tasks/T-1", "tasks/T-1", "", |p, q, r| {
+            task::get_task(p, "T-1", q, r)
         }),
         ("stats", "stats", "", |p, q, _| stats::get_stats(p, q)),
         ("sync", "sync", "", |p, _, _| sync::get_sync(p)),

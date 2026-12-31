@@ -609,13 +609,13 @@ mod tests {
         let main = SharedMemoryStore::new(held).open();
         assert_eq!(
             main.working_copy_tasks("/repo"),
-            [task(json!({"id": "T-1"}))]
+            Some(vec![task(json!({"id": "T-1"}))])
         );
         assert_eq!(
             main.working_copy_tasks("/wt/a"),
-            [task(json!({"id": "T-2"}))]
+            Some(vec![task(json!({"id": "T-2"}))])
         );
-        assert_eq!(main.working_copy_tasks("/elsewhere"), Vec::<Task>::new());
+        assert_eq!(main.working_copy_tasks("/elsewhere"), Some(Vec::new()));
         let a = main.working_copy_store("/wt/a").unwrap();
         let t2 = atm_common::TaskId::parse("T-2").unwrap();
         assert!(

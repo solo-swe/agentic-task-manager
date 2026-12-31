@@ -397,6 +397,7 @@ export class DashboardState {
   /** Task shown in the detail panel; the panel keeps its last content while closed. */
   detailId = $state<string | null>(null);
   detailOpen = $state(false);
+  #detailCard = $state.raw<Task | null>(null);
   /** A task of the Omniboard is open over it (T-411): its project's data is loaded, the page is still the overview */
   peeking = $state(false);
 
@@ -579,6 +580,7 @@ export class DashboardState {
     this.sync = null;
     this.projectName = DEFAULT_PROJECT_NAME;
     this.detailId = null;
+    this.#detailCard = null;
     this.view.key = null;
     this.#sprintParam = 'pending';
   }
@@ -903,8 +905,10 @@ export class DashboardState {
 
   /** A task's details, in the address (?task=) on a project's page: opening them is a new history entry, so Back
    * closes them; another task's replace them in place. A task opened on the Omniboard isn't in the address (T-411).
-   * Tab-focused, the task's own page instead, in the tab, Back returning to where it was opened from (ATM-809) */
-  showDetail(ref: string) {
+   * Tab-focused, the task's own page instead, in the tab, Back returning to where it was opened from (ATM-809).
+   * `card`: the task as the card or row opening it has it, shown until atm's details are in */
+  showDetail(ref: string, card?: Task) {
+    this.#detailCard = card ?? null;
     const page = this.pageOfTask(ref);
     if (page) {
       navigate(page);
@@ -920,6 +924,14 @@ export class DashboardState {
   private openDetail(ref: string) {
     this.detailId = ref.trim();
     this.detailOpen = true;
+  }
+
+  /** The card's task `ref` names, while its details load: the one it was opened from, if that names it */
+  cardOf(ref: string | null): Task | null {
+    const card = this.#detailCard;
+    if (!card || !ref) return null;
+    const asked = ref.trim().toLowerCase();
+    return [card.id, card.key, taskLabel(card)].some((name) => name?.toLowerCase() === asked) ? card : null;
   }
 
   private openAddressed(ref: string) {
@@ -948,6 +960,7 @@ export class DashboardState {
    * doesn't land on that page twice; else (a link, a reload) the entry replaced by the page */
   closeDetail() {
     this.detailOpen = false;
+    this.#detailCard = null;
     this.peeking = false;
     const address = withTask(currentAddress(), null);
     if (address !== currentAddress()) closeTo(address);

@@ -100,6 +100,32 @@ fn a_list_of_the_tasks_named_takes_any_reference() {
 }
 
 #[test]
+fn a_task_further_along_in_another_working_copy_should_be_its_view_there_and_the_others_should_be_the_main_ones()
+ {
+    let meta = json!({"id": "a-id", "format": 2, "key": "ATM", "next_number": 3});
+    let store = |list: Value| {
+        MemoryStore::new(tasks(&list), Vec::new(), meta.as_object().expect("meta"))
+            .expect("a store")
+    };
+    let main = store(json!([
+        {"id": ONE, "number": 1, "name": "one", "status": "todo"},
+        {"id": TWO, "number": 2, "name": "two", "status": "todo"}
+    ]))
+    .with_here("/repo", "main");
+    let other = store(json!([
+        {"id": ONE, "number": 1, "name": "one", "status": "in_progress"},
+        {"id": TWO, "number": 2, "name": "two", "status": "todo"}
+    ]));
+    let project = MemoryRuntime::of(main.with_copy("/wt/a", Some("a"), other)).open("p1");
+    let one = json!(task_detail(&project, "ATM-1").expect("its detail"));
+    assert_eq!(one["task"]["status"], "in_progress");
+    assert_eq!(one["derived"]["from_worktree"], "a");
+    let two = json!(task_detail(&project, "ATM-2").expect("its detail"));
+    assert_eq!(two["task"]["status"], "todo");
+    assert_eq!(two["derived"].get("from_worktree"), None);
+}
+
+#[test]
 fn a_reference_to_no_task_is_not_found() {
     for reference in ["ATM-77", GONE, "nonsense"] {
         let refused = task_detail(&project(), reference).expect_err(reference);

@@ -853,6 +853,20 @@ describe('a task’s details', () => {
     expect(s.taskAddress(task('T-1', { key: 'P-1' }))).toBe('/projects/p1/tasks/P-1');
   });
 
+  it('a card they were opened from should be had by its ID, key or label in any case, and by no other reference', async () => {
+    const s = await onProject();
+    expect(s.cardOf('T-2')).toBeNull();
+    const card = task('T-2', { key: 'P-2' });
+    s.showDetail('P-2', card);
+    expect(['T-2', 'p-2', ' P-2 ', 'T-1', 'nope'].map((ref) => s.cardOf(ref))).toEqual([card, card, card, null, null]);
+    expect(s.cardOf(null)).toBeNull();
+    s.closeDetail();
+    expect(s.cardOf('T-2')).toBeNull();
+    s.showDetail('P-2', card);
+    s.showDetail('T-1');
+    expect(s.cardOf('T-2')).toBeNull();
+  });
+
   it('closing them goes to the page without the task', async () => {
     const s = await onProject();
     s.showDetail('T-1');

@@ -104,6 +104,11 @@ what atm serves.
   carrying only the first patches (ATM-1403); a review of many comments in half the time (ATM-1279).
 - Writes about as fast as before read, decide, write: a status change at 10,000 tasks 0.70 s on the task files and
   0.13 s on sidedb (ATM-1402).
+- A task's details open at once (ATM-1474): the panel and the task's page show the head of the card they were opened
+  from while atm's details load; the task route (`api/v1/projects/<id>/tasks/<key>`) has an `ETag` and answers 304
+  when nothing changed, which the page sends back on each refresh; a task's details work out only its own copy in
+  other working copies; on sidedb, whose working copies share one task list, no request reads every task twice to
+  compare them.
 
 ### Fixed
 

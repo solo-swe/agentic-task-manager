@@ -55,6 +55,7 @@
     onclose,
     actions,
     titleHost,
+    partial = false,
   }: {
     task: Task;
     archived: boolean;
@@ -62,6 +63,7 @@
     onclose?: () => void;
     actions?: Snippet;
     titleHost?: Snippet<[Snippet]>;
+    partial?: boolean;
   } = $props();
 
   const openDocument = (ref: DocumentRef) => dashboard.openDocument(ref);
@@ -201,8 +203,8 @@
   }
 
   const collection = $derived(dashboard.collection);
-  const canEdit = $derived(editable(task, archived, collection));
-  const moves = $derived(collection === 'inbox' && !archived);
+  const canEdit = $derived(!partial && editable(task, archived, collection));
+  const moves = $derived(collection === 'inbox' && !archived && !partial);
   let editing = $state(false);
   let editFocus = $state<'name' | 'description'>('name');
 
@@ -243,7 +245,7 @@
     {#if actions || onclose || canEdit || moves || !archived}
       <div class="detail-head-actions">
         {#if moves && !editing}<ItemMoves {task} />{/if}
-        {#if !archived && !editing && !talkable}<button
+        {#if !archived && !editing && !talkable && !partial}<button
             class="detail-edit"
             id="detail-comment"
             title="Start a thread in its conversation"
@@ -329,8 +331,10 @@
   <BranchChip {task} />
   <LabelChips {task} />
 </div>
-<ClashPanel {task} />
-{#if editing}
+{#if !partial}<ClashPanel {task} />{/if}
+{#if partial}
+  <p class="detail-loading" id="detail-loading" role="status">Loading the details…</p>
+{:else if editing}
   <TaskEditor
     {task}
     {collection}
@@ -867,6 +871,11 @@
   /* The keys a task had before its number moved at a merge (ATM-637, ADR-009) */
   .detail-moved {
     margin: calc(-1 * var(--space-3)) 0 var(--space-5);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+  .detail-loading {
+    margin-top: var(--space-5);
     color: var(--text-muted);
     font-size: var(--text-sm);
   }

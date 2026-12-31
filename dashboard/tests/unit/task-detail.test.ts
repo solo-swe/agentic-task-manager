@@ -23,6 +23,32 @@ describe('loadTaskDetail', () => {
     expect(asked[0][1]).toEqual({ cache: 'no-store' });
   });
 
+  it('a task asked again is asked with its ETag, and unchanged is what atm said before', async () => {
+    const fetchFn = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      new Headers(init?.headers).get('If-None-Match') === '"v1"'
+        ? new Response(null, { status: 304 })
+        : new Response(JSON.stringify(view), { headers: { ETag: '"v1"' } }),
+    );
+    const first = await loadTaskDetail('tagged', 'ATM-1', 'tasks', fetchFn);
+    const again = await loadTaskDetail('tagged', 'ATM-1', 'tasks', fetchFn);
+    expect(again).toBe(first);
+    expect(new Headers(fetchFn.mock.calls[1][1]?.headers).get('If-None-Match')).toBe('"v1"');
+    await loadTaskDetail('tagged', 'ATM-2', 'tasks', fetchFn);
+    expect(new Headers(fetchFn.mock.calls[2][1]?.headers).get('If-None-Match')).toBeNull();
+  });
+
+  it('a task gone since it was asked is none, and asked plainly after', async () => {
+    let gone = false;
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      gone ? new Response('', { status: 404 }) : new Response(JSON.stringify(view), { headers: { ETag: '"v1"' } }),
+    );
+    await loadTaskDetail('gone', 'ATM-1', 'tasks', fetchFn);
+    gone = true;
+    expect(await loadTaskDetail('gone', 'ATM-1', 'tasks', fetchFn)).toBeNull();
+    await loadTaskDetail('gone', 'ATM-1', 'tasks', fetchFn);
+    expect(new Headers(fetchFn.mock.calls[2][1]?.headers).get('If-None-Match')).toBeNull();
+  });
+
   it('a key that names no task is none; another failure an error', async () => {
     expect(await loadTaskDetail('p1', 'ATM-9', 'tasks', async () => new Response('', { status: 404 }))).toBeNull();
     await expect(loadTaskDetail('p1', 'ATM-1', 'tasks', async () => new Response('', { status: 500 }))).rejects.toThrow(

@@ -178,7 +178,7 @@ pub fn worktree_copies(project: &Project) -> Vec<WorktreeCopy> {
     let mut best: HashMap<TaskId, (Progress, Option<usize>)> = HashMap::new();
     for (at, tree) in listed.iter().enumerate() {
         let Some(board) = &tree.board else {
-            for t in data.copy_tasks(&tree.copy.path) {
+            for t in data.copy_tasks(&tree.copy.path).into_iter().flatten() {
                 if let Some(id) = t.id() {
                     best.insert(id.clone(), (rank(&t), None));
                 }
@@ -223,7 +223,14 @@ fn copies(project: &Project) -> Vec<WorktreeCopy> {
     let mut listed = Vec::new();
     let mut main: HashMap<TaskId, Task> = HashMap::new();
     for copy in local.working_copies() {
-        let tasks = data.copy_tasks(&copy.path);
+        let Some(tasks) = data.copy_tasks(&copy.path) else {
+            let board = (!copy.main).then(|| CopyBoard {
+                tasks: Vec::new(),
+                shown: Vec::new(),
+            });
+            listed.push(WorktreeCopy { copy, board });
+            continue;
+        };
         if copy.main {
             for t in tasks {
                 if let Some(id) = t.id() {

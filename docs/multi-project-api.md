@@ -421,8 +421,10 @@ an inbox item, as the tasks route's `collection` (any other name: `400`). The an
 route serves it (`{task, derived}`, API 4.0: `{task, linked}` before), from the working tasks or else the archive
 (`derived.archived`). The tasks it links are its view's `derived.linked` (ATM-1239), as every view carries them.
 
-A key that names no task of the collection: `404`. Task data over the size limit: `413`. Never cached: the page asks
-again with each change atm tells of. The app's command is `project_task` (`key`, `collection` optional).
+A key that names no task of the collection: `404`. Task data over the size limit: `413`. The page asks again with each
+change atm tells of, sending back the answer's `ETag` (ATM-1474: made of what the tasks route's is, the checked-out
+`HEAD` and the key): `304` when nothing changed, and the page shows what it had. The app's command is `project_task`
+(`key`, `collection` optional).
 
 **`…/tasks/<key>/changes`** (API 4.3, ATM-1246): a working task's history and undo for its details, atm-lib's
 `undo::task_changes`: `{history, undo, redo}`, `history` its latest revisions newest first (`{revisions, more,

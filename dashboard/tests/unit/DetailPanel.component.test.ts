@@ -12,7 +12,7 @@ import archiveFile from '../fixtures/archive.json';
 import sprints from '../fixtures/sprints.json';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard, loadStored } from './components.helpers';
-import { shown } from './task-detail.fakes';
+import { holdDetails, shown } from './task-detail.fakes';
 
 vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
@@ -50,6 +50,38 @@ describe('DetailPanel', () => {
     [...container.querySelectorAll<HTMLElement>('#detail-rail .detail-rail-item')].map((b) => b.dataset.group);
   const bodyGroups = (container: HTMLElement) =>
     [...container.querySelectorAll<HTMLElement>('#detail-body [data-group]')].map((g) => g.dataset.group);
+
+  describe('a task opened from its card, before atm answers', () => {
+    const card = () => ({ ...standard.tasks.find((t) => t.id === 'T-005')!, name: 'As the card has it' }) as Task;
+
+    it('should show the card’s head at once, with no edit, then atm’s details in its place', async () => {
+      const release = holdDetails();
+      const { container } = render(DetailPanel);
+      dashboard.showDetail('T-005', card());
+      await shown();
+      expect(container.querySelector('.detail-title')?.textContent).toContain('As the card has it');
+      expect(container.querySelector('#detail-loading')).not.toBeNull();
+      expect(container.querySelector('#detail-edit')).toBeNull();
+      expect(container.querySelector('#detail-comment')).toBeNull();
+      expect(container.querySelector('#detail-body')).toBeNull();
+      release();
+      await shown();
+      expect(container.querySelector('#detail-loading')).toBeNull();
+      expect(container.querySelector('#detail-body')).not.toBeNull();
+      expect(container.querySelector('.detail-title')?.textContent).not.toContain('As the card has it');
+    });
+
+    it('should show nothing of a card that names another task', async () => {
+      const release = holdDetails();
+      const { container } = render(DetailPanel);
+      dashboard.showDetail('T-004', card());
+      await shown();
+      expect(container.querySelector('.detail-title')).toBeNull();
+      release();
+      await shown();
+      expect(container.querySelector('#detail-body')).not.toBeNull();
+    });
+  });
 
   it('a conversation group only with a conversation; Comment starts one', async () => {
     const quiet = await open({});

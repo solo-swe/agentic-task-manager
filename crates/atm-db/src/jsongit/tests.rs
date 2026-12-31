@@ -167,6 +167,7 @@ fn another_working_copys_tasks_and_store_are_its_own() {
     let folder = other.path().to_str().expect("a folder");
     let ids: Vec<String> = store
         .working_copy_tasks(folder)
+        .unwrap_or_default()
         .iter()
         .filter_map(|t| t.id().map(ToString::to_string))
         .collect();
@@ -176,11 +177,15 @@ fn another_working_copys_tasks_and_store_are_its_own() {
     assert!(working_task_of(&opened, &tid("T-1")).unwrap().is_none());
     let empty = TestDir::new();
     let nowhere = empty.path().to_str().expect("a folder");
-    assert_eq!(store.working_copy_tasks(nowhere).len(), 0, "no task file");
+    assert_eq!(
+        store.working_copy_tasks(nowhere),
+        Some(Vec::new()),
+        "no task file"
+    );
     std::fs::write(other.path().join(TASK_DIR).join("tasks.json"), "{}").unwrap();
     assert_eq!(
-        store.working_copy_tasks(folder).len(),
-        0,
+        store.working_copy_tasks(folder),
+        Some(Vec::new()),
         "no list of tasks"
     );
 }

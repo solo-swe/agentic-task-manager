@@ -5,7 +5,9 @@ use axum::http::StatusCode;
 use serde_json::json;
 
 use super::*;
-use crate::routes::test_support::{answer, project_with, query, unopenable};
+use crate::routes::test_support::{
+    add_task, answer, having, plain, project_with, query, unopenable,
+};
 
 fn fixture() -> MemoryRuntime {
     MemoryRuntime::of(project_with(
@@ -19,32 +21,74 @@ fn fixture() -> MemoryRuntime {
 }
 
 #[test]
-fn the_task_is_atm_libs_with_the_tasks_it_links_untagged() {
+fn the_task_is_atm_libs_with_the_tasks_it_links() {
     let member = fixture().member("p1");
-    let one = answer(get_task(&member, "T-1", &query("")));
+    let one = answer(get_task(&member, "T-1", &query(""), &plain()));
     assert_eq!(one.status, StatusCode::OK);
-    assert_eq!(
-        one.tag(),
-        "",
-        "never cached: the page asks again with each change"
-    );
     let body = one.json();
     assert_eq!(body["task"]["name"], "One");
     assert_eq!(body["derived"]["linked"][0]["id"], "T-2");
     assert_eq!(body["derived"]["linked"][0]["status"], "done");
-    let idea = answer(get_task(&member, "I-1", &query("collection=inbox"))).json();
+    let idea = answer(get_task(
+        &member,
+        "I-1",
+        &query("collection=inbox"),
+        &plain(),
+    ))
+    .json();
     assert_eq!(idea["task"]["name"], "An idea");
+}
+
+#[test]
+fn an_unchanged_task_should_be_answered_not_modified_until_its_data_or_the_key_moves() {
+    let fixture = fixture();
+    let first = answer(get_task(&fixture.member("p1"), "T-1", &query(""), &plain()));
+    let tag = first.tag();
+    assert_ne!(tag, "");
+    let again = answer(get_task(
+        &fixture.member("p1"),
+        "T-1",
+        &query(""),
+        &having(&tag),
+    ));
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(again.body, b"");
+    assert_eq!(again.tag(), tag);
+    let other = answer(get_task(
+        &fixture.member("p1"),
+        "T-2",
+        &query(""),
+        &having(&tag),
+    ));
+    assert_eq!(other.status, StatusCode::OK);
+    add_task(
+        &fixture,
+        &json!({"id": "T-3", "name": "Three", "status": "todo"}),
+    );
+    let changed = answer(get_task(
+        &fixture.member("p1"),
+        "T-1",
+        &query(""),
+        &having(&tag),
+    ));
+    assert_eq!(changed.status, StatusCode::OK);
+    assert_ne!(changed.tag(), tag);
 }
 
 #[test]
 fn a_key_of_no_task_of_the_collection_is_404_and_an_unknown_collection_400() {
     let member = fixture().member("p1");
     for (key, q) in [("T-9", ""), ("I-1", ""), ("T-1", "collection=inbox")] {
-        let refused = answer(get_task(&member, key, &query(q)));
+        let refused = answer(get_task(&member, key, &query(q), &plain()));
         assert_eq!(refused.status, StatusCode::NOT_FOUND, "{key} {q}");
         assert_ne!(refused.error(), "");
     }
-    let refused = answer(get_task(&member, "T-1", &query("collection=nope")));
+    let refused = answer(get_task(
+        &member,
+        "T-1",
+        &query("collection=nope"),
+        &plain(),
+    ));
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
 }
 
@@ -124,11 +168,11 @@ fn task_data_too_large_or_a_project_that_cant_be_opened_is_its_error() {
         runtime: found.runtime.clone(),
     };
     assert_eq!(
-        answer(get_task(&over, "T-1", &query(""))).status,
+        answer(get_task(&over, "T-1", &query(""), &having("\"any\""))).status,
         StatusCode::PAYLOAD_TOO_LARGE
     );
     let dir = TestDir::new();
-    let broken = answer(get_task(&unopenable(&dir), "T-1", &query("")));
+    let broken = answer(get_task(&unopenable(&dir), "T-1", &query(""), &plain()));
     assert_ne!(broken.status, StatusCode::OK);
     assert_ne!(broken.error(), "");
 }

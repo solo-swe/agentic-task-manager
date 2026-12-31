@@ -1,13 +1,40 @@
-use atm_lib::workspaces::Member;
+use atm_lib::workspaces::{Member, too_large};
+use axum::http::HeaderMap;
 use axum::response::Response;
 
 use super::query::Query;
 use super::tasks::collection_of;
-use super::{error_response, ok_json};
+use super::{error_response, etag, not_modified, ok_json, unchanged};
 
-pub(super) fn get_task(project: &Member, key: &str, query: &Query) -> Response {
-    match collection_of(query).and_then(|collection| project.task_detail(collection, key)) {
-        Ok(answer) => ok_json(&answer, None),
+pub(super) fn get_task(
+    project: &Member,
+    key: &str,
+    query: &Query,
+    request: &HeaderMap,
+) -> Response {
+    let collection = match collection_of(query) {
+        Ok(collection) => collection,
+        Err(e) => return error_response(&e),
+    };
+    let stamp = &project.stamp;
+    if too_large(stamp)
+        && let Err(e) = project.task_detail(collection, key)
+    {
+        return error_response(&e);
+    }
+    let tag = etag(&(
+        &stamp.tasks,
+        &stamp.head,
+        key,
+        query,
+        project.others_version(),
+        project.copies_version(),
+    ));
+    if unchanged(request, &tag) {
+        return not_modified(&tag, &[]);
+    }
+    match project.task_detail(collection, key) {
+        Ok(answer) => ok_json(&answer, Some(&tag)),
         Err(e) => error_response(&e),
     }
 }

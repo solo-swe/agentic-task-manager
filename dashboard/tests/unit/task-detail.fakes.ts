@@ -20,8 +20,21 @@ function named(ref: string, tasks: readonly Task[]): Task | undefined {
   );
 }
 
+let held: Promise<void> | null = null;
+
+/** atm's details wait until the returned release is called */
+export function holdDetails(): () => void {
+  let release = () => {};
+  held = new Promise<void>((resolve) => (release = resolve));
+  return () => {
+    held = null;
+    release();
+  };
+}
+
 /** The task `key` names among the fixture's tasks and its archive's, with the tasks it links; null for none */
 export async function fromLoaded(_project: string, key: string): Promise<DetailContent | null> {
+  if (held) await held;
   const working = fixtureTasks();
   const isWorking = (id: string) => working.some((t) => t.id === id);
   const task = named(key, working) ?? named(key, fixtureArchive());

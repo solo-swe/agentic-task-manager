@@ -15,12 +15,16 @@
     void dashboard.loadedAt;
     void shown.show(dashboard.projectId, dashboard.detailOpen ? dashboard.detailId : null, dashboard.collection);
   });
-  const task = $derived(shown.current?.task);
+  const answered = $derived(shown.current?.task);
+  const card = $derived(
+    answered || shown.missing || !dashboard.detailOpen ? null : dashboard.cardOf(dashboard.detailId),
+  );
+  const task = $derived(answered ?? card ?? undefined);
   $effect(() => {
-    const answered = task;
+    const named = answered;
     const missing = shown.missing;
     untrack(() => {
-      if (answered) dashboard.nameShownTask(answered);
+      if (named) dashboard.nameShownTask(named);
       else if (missing) dashboard.shownTaskMissing();
     });
   });
@@ -77,7 +81,13 @@
 <div class="detail-overlay" class:open={dashboard.detailOpen} id="detail-overlay" onclick={onOverlayClick}>
   <div class="detail-panel" id="detail-panel" bind:this={panel}>
     {#if task}
-      <TaskDetails {task} {archived} linked={shown.current?.linked} onclose={() => dashboard.closeDetail()}>
+      <TaskDetails
+        {task}
+        {archived}
+        linked={shown.current?.linked}
+        partial={!answered}
+        onclose={() => dashboard.closeDetail()}
+      >
         {#snippet actions()}
           {#if pageHref}
             <a

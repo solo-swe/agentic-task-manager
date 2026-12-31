@@ -68,7 +68,7 @@
   <a
     class="kanban-card-name card-link"
     {href}
-    onclick={(e) => followInPlace(e, () => dashboard.showDetail(taskLabel(task)))}>{task.name}</a
+    onclick={(e) => followInPlace(e, () => dashboard.showDetail(taskLabel(task), task))}>{task.name}</a
   >
   {#if loop && claim}
     <div class="kanban-claim" title="Claimed by {claim.agent}">{claimSummary(claim, dashboard.loadedAt)}</div>

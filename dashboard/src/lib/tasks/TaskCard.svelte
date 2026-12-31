@@ -46,7 +46,7 @@
     <a
       class="task-name"
       href={dashboard.taskAddress(task)}
-      onclick={(e) => followInPlace(e, () => dashboard.showDetail(taskLabel(task)))}>{task.name}</a
+      onclick={(e) => followInPlace(e, () => dashboard.showDetail(taskLabel(task), task))}>{task.name}</a
     >
     {#if excerpt}<div class="task-excerpt">{excerpt}</div>{/if}
     <div class="task-meta">
