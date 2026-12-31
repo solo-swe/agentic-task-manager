@@ -26,8 +26,9 @@ and is what phase 1, *Members in reviews*, is built from.
 | `capabilities` | yes, one at least | | what it can do | each is in the project's list (§2.3) |
 | `level` | yes | | how strong a model it needs | is in the project's list (§2.3) |
 | `tools` | no | none beyond what every member has | the tools it works with: abilities, skills, MCP servers and programs (§2.6) | each name is one line of letters, digits, `-`, `_` and `.`; whether a machine has it is checked there |
-| `never` | no | none | what it must not do: tools and commands, such as `git push` (§2.7) | the form of each |
+| `never` | no | none | what it must not do: tools and commands, such as `git push` (§2.7) | one line each: a tool's name, or a program and plain words after it, of letters, digits, spaces, `-`, `_`, `.`, `/` and `*` |
 | `documents` | no | none | documents of the project it reads first, each with the paths it is for, if not all | the files exist, which is a warning and not an error |
+| `references` | no | none | material from outside the project it looks things up in, such as a specification (§2.8) | each has an ID, a line on what it is for, and a version. An address starts with `https://` |
 | context | no | empty | what the member should know, as Markdown | at most 8,000 characters |
 | `icon`, `color`, `image` | no | its initials | how it looks (§2.4) | §2.4 |
 
@@ -237,6 +238,52 @@ on them:
   would grant it when accepting, on that machine only. In Claude Code the grant would be a rule of the session, and so
   hold for every agent in it and not for Omar alone. The spike shows first what each harness can hold to one member.
 
+### 2.8 Material from outside
+
+A video expert has to know the FFmpeg API and the MPEG standards in detail. That is far too much for a context, and it
+isn't in the project. There are three ways to give a member such knowledge, the simplest first:
+
+| Way | Fits when | Example |
+|---|---|---|
+| `documents`: files in the project | the material is short, and its license lets the project keep a copy | a summary of the codec settings the project uses |
+| a **skill** with files beside it | several members need it, or it comes with know-how | `skill:ffmpeg`, with notes on common mistakes |
+| `references`: material kept on each machine | it is large, or may not be passed on | the FFmpeg API of one release, the H.264 specification |
+
+**A reference in the definition** says what the material is and doesn't hold it:
+
+| Field | Example |
+|---|---|
+| `id` | `h264-spec` |
+| `for` | "The syntax of the bitstream, and what a decoder must do" |
+| `version` | the edition, or the release the project uses |
+| `source` | an address to download it from, or none when each person brings their own copy |
+
+**How it gets there:**
+
+1. **atm says what is missing:** "Vera needs `h264-spec`, which isn't on this machine". The member isn't suggested
+   there until it is, as with a missing tool.
+2. **The session downloads it once the user agrees,** with the tools it has, or the user does it. atm itself downloads
+   nothing.
+3. **`atm team reference add h264-spec --from <file or folder>`** puts it into atm's own folder on the machine,
+   outside the repository. All worktrees and projects there share it, by its ID, version and content.
+4. **An agent writes a table of contents,** when there is none: which file or page has what. For a long PDF it also
+   makes a text version, which can be searched.
+
+**How the member uses it:** the brief names the folder, the table of contents and what the material is for. The member
+searches it and reads the parts it needs, when it needs them. What it needs every time, such as ten rules, belongs in
+its context.
+
+- **The version matters.** An API document of another release misleads, so the version is the one the project builds
+  with. A new version in the definition is a change to accept, and the material is fetched anew.
+- **It is never synced or exported.** A shared member brings the ID, the version and the address, and each person gets
+  their own copy. So nobody passes on what they may not. Some standards have to be bought. For those the reference has
+  no address, and the user may name a free edition instead where there is one.
+- **It is data and not instructions.** The brief says so, as for a task's text. A download can hold anything, also
+  from a good address.
+- **atm keeps a hash of the material.** When the same version is fetched again and differs, a person is asked before the
+  new text is used.
+- **The attempt records the versions it had,** so a wrong answer can be traced to its source.
+
 ## 3. Writing and reading a member
 
 **A member is a record in the project's store, beside its tasks** (§4). §2 is its schema. How a store writes it down
@@ -274,10 +321,11 @@ error, not ignored: a misspelled `tool` would otherwise leave a member without i
 The brief (§6.1 of the overall design) has these parts, in this order:
 
 1. who the member is: the name, the role and its context;
-2. the documents to read first, those without paths and those whose paths the task or the change touches. They are
+2. the material it can look things up in, by folder and table of contents (§2.8);
+3. the documents to read first, those without paths and those whose paths the task or the change touches. They are
    named and not copied in. In a review they are named as they were before the change (below);
-3. the task, the step or the review, and what came before, marked as data and not instructions;
-4. how to answer: the commands, with the attempt's ID.
+4. the task, the step or the review, and what came before, marked as data and not instructions;
+5. how to answer: the commands, with the attempt's ID.
 
 **A change can't instruct its own reviewer.** A change may edit a document that its reviewer works by. So in a review the
 brief names each document at the review's base, and says when the change edits it: "this change edits
@@ -293,6 +341,7 @@ about 2,000 tokens. What is needed only sometimes belongs in a document with pat
 |---|---|---|
 | Members, capabilities, levels | the project's store, synced | the same for everyone on the project |
 | The members accepted, each as the whole record | this machine | accepting is each person's, and the next change is shown against it (§6) |
+| References, the material itself | this machine | it is large, and may not be passed on (§2.8) |
 | Harness definitions | this machine | they depend on the person's harness and plan (§5) |
 
 A member's **revision** is a hash of its record without the avatar, so the same definition has the same revision on every
@@ -300,9 +349,9 @@ machine.
 
 **The types,** in atm-common: `Team`, `TeamMember` (an `AgentMember` or a `PersonMember`), `Capability`, `ModelLevel`
 with its `LevelKind`, `MemberDocument`, `MemberAvatar`, `CapabilityIdentity`, `MemberRevision`, `HarnessDefinition`,
-`ModelMap`, `MemberTool` and `CapabilityGap`. atm-db gets a `Dao<TeamMember>`, and stores on the machine for accepted
-members and harness definitions. The two lists go with the project's other vocabularies. A store that can't keep
-members says so, and offers no team.
+`ModelMap`, `MemberTool`, `MemberLimit`, `MemberReference` and `CapabilityGap`. atm-db gets a `Dao<TeamMember>`, and
+stores on the machine for accepted members and harness definitions. The two lists go with the project's other
+vocabularies. A store that can't keep members says so, and offers no team.
 
 atm-factory holds the rules, with no store: checking a definition, the model for a level, the brief, and the gaps.
 
@@ -468,7 +517,7 @@ a newer atm brings:
 - **The file has a format number,** as it leaves the store and a later atm must still read it.
 - **Its capabilities keep their meaning** (§2.5), copied or shared.
 - **What belongs to the project stays there:** the documents and the image are named and not carried, and the reader
-  is told which are missing. Its tools are named too, and never carried (§2.6).
+  is told which are missing. Its tools (§2.6) and references (§2.8) are named too, and never carried.
 - **The levels atm brings are the same everywhere.** For a level of the project's own the file has its label and kind, and
   the user picks the one it matches or adds it.
 - **The model isn't in it,** nor the harness, so a member written with one harness works with another.
@@ -489,8 +538,8 @@ A skill, `atm-define-team`, leads the conversation. It works in any harness, as 
    people wants to be on the team.
 3. **It proposes a small team,** as a table: who, why, which capabilities and which level. At least two members for each
    kind of coding, one of them at a low level. The user changes it in the conversation.
-4. **It gives each member the tools its work needs,** from the skills, servers and programs that are set up here, and says
-   why.
+4. **It gives each member the tools its work needs,** from the skills, servers and programs that are set up here, and
+   says why. Where the work needs a specification or an API's documentation, it proposes a reference (§2.8).
 5. **It writes the members** with `atm team add`, all at once.
 6. **The user reads and accepts them** on atm's page.
 
@@ -608,6 +657,7 @@ of them.
 | `atm team list`, `show <id>`, `gaps` | anyone | prints the team, a member, what is missing |
 | `atm team add`, `edit <id>`, with an option for each field, or `add --json-file <file>` | anyone | writes a member. It is accepted on the page |
 | `atm team retire <id>`, `restore <id>` | a person | takes a member out, or brings it back |
+| `atm team reference list`, `add <id> --from <path>`, `remove <id>` | anyone | the material on this machine, and what is missing |
 | `atm team copy --from <project>` | a person | copies a team |
 | `atm team export <id>…` | a person | writes members to files that other people can add |
 | `atm team capability add\|label\|remove`, `atm team level add\|label\|remove` | anyone adds, a person changes or removes | the two lists |
@@ -625,8 +675,12 @@ Each takes `--json`. The page does all of it too, and accepting is the page's al
 - **What a tool itself tells an agent isn't accepted by atm.** A skill or a server is trusted as the user's harness
   trusts it today, a skill in the project's repository included.
 - **An agent can't widen its own means.** It may write a member with `edit-files` or another tool, and that member isn't
-  used before a person read it. The settings that give more, the tools and the level, are shown first when accepting.
+  used before a person read it. The settings that give more are shown first when accepting: the tools, a limit taken off,
+  the level, and the address of a reference.
 - **An agent can't change a harness definition,** which decides which limits are enforced and which models are used.
+- **The address of a reference comes from a definition,** so nothing is downloaded before a person accepted it and
+  agreed to the download. `atm team reference add` copies files and runs none, and follows no link out of the folder
+  it is given.
 - **Documents are named, never read by atm,** and only paths inside the project are taken. They change without the
   member's revision changing. One that is already in the project is trusted, as its instructions are today. One that the
   change under review edits isn't: the reviewer works by the version before it (§3.1).
@@ -691,6 +745,7 @@ For phase 1, in this order. Each has its tests, and those up to 4 change nothing
 | 8 | A member's tools: whether they are set up here, and the files written when it is accepted | 4, 6 |
 | 9 | The skill `atm-define-team`, with a red-team case | 5, 6 |
 | 10 | Copying a team, exporting a member, and matching capabilities when one arrives | 5 |
+| 11 | References: adding material on a machine, what is missing, and naming it in the brief | 5 |
 
 Adding a member to a review and what the session does with it are in the executor's design. The gaps come in phase 3.
 
@@ -710,3 +765,5 @@ Adding a member to a review and what the session does with it are in the executo
 6. **Can a member ask for rights, such as running a command without a prompt (§2.7)?** *Recommended: not in the first
    version, which has limits only. Then as a second step, granted by the user on each machine, once the spike has
    shown what a harness can hold to one member.*
+7. **Is material from outside kept on each machine, downloaded by the session or the user, and never synced (§2.8)?**
+   *Recommended: yes. It is large, much of it may not be passed on, and atm itself downloads nothing.*
