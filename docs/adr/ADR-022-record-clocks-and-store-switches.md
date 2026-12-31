@@ -88,7 +88,7 @@ can't decide a sidedb merge. From sidedb's advice (SDB-IN-27), **each task field
 the same change. A resolve rule keeps the later stamp. **After each sync, every task pulled or clashing is repaired**:
 a clash on a stamp is settled by the later clock, and a field that differs from its stamp's value, or clashes, is
 written from it. A repair cut short is done by the next sync. A field an atm from before stamps wrote since its stamp
-(its clock in the clocks map is later) is left as it is, and stamped by the next write.
+(its clock in the clocks map is later) is left as it is, and stamped when an atm with stamps next changes it.
 
 Two fields keep sidedb's own merge rather than one whole version: **text** (a task's description) merges character by
 character, its stamp holding its clock alone; **the lists only ever added to** (notes, blocks, review rounds,

@@ -109,15 +109,11 @@ pub fn field_shown(field: &str) -> &str {
 }
 
 /// The rule that keeps the later of two stamps written on replicas apart: the one whose clock no other's passes, a
-/// clock's text sorting as the clocks do.
+/// clock's text sorting as the clocks do. As short as it can be, as sidedb compiles every rule whenever it opens the
+/// database: a side that isn't a stamp fails it, and the clash it leaves is settled by the repair after the sync.
 #[must_use]
 pub fn stamp_rule() -> String {
-    let stamps = format!(
-        "values.filter(v, v != null && type(v) == map && has(v.{CLOCK}) && type(v.{CLOCK}) == string)"
-    );
-    format!(
-        "{stamps}.size() == 0 ? null : {stamps}.filter(v, {stamps}.all(o, v.{CLOCK} >= o.{CLOCK}))[0]"
-    )
+    format!("values.filter(v, values.all(o, v.{CLOCK} >= o.{CLOCK}))[0]")
 }
 
 fn clock_of(stamp: &Scalar) -> Option<Hlc> {
@@ -323,7 +319,7 @@ fn written_since_stamped(
 /// that differs from its stamp's value, or clashes, written from it; an add-only list that lacks an entry pushed, or
 /// clashes, written whole. Unset first, as a field set to the value it holds writes nothing and keeps its clash. A
 /// field whose clock in the clocks field is later than its stamp's was written by an atm from before stamps: it is
-/// left as it is, and stamped by the next write.
+/// left as it is, and stamped when this atm next changes it.
 #[must_use]
 pub fn repair_ops(fields: &BTreeMap<String, Scalar>, clashing: &BTreeSet<String>) -> Vec<ItemOp> {
     let mut ops = Vec::new();

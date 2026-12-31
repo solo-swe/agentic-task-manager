@@ -137,10 +137,7 @@ mod the_stamped_fields {
     fn the_rule_should_keep_the_stamp_whose_clock_no_other_passes() {
         assert_eq!(
             stamp_rule(),
-            "values.filter(v, v != null && type(v) == map && has(v.at) && type(v.at) == string).size() == 0 ? \
-             null : values.filter(v, v != null && type(v) == map && has(v.at) && type(v.at) == string)\
-             .filter(v, values.filter(v, v != null && type(v) == map && has(v.at) && type(v.at) == string)\
-             .all(o, v.at >= o.at))[0]"
+            "values.filter(v, values.all(o, v.at >= o.at))[0]"
         );
     }
 }
