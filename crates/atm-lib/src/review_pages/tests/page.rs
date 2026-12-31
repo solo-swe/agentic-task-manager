@@ -44,7 +44,13 @@ fn repository_changing(
     files: Vec<ChangedFile>,
     lib: Option<Vcs>,
 ) -> Vcs {
-    repository_counting(working, patch, files, lib, &Arc::default())
+    repository_counting(
+        working,
+        patch,
+        files,
+        lib,
+        (&Arc::default(), &Arc::default()),
+    )
 }
 
 fn repository_counting(
@@ -52,14 +58,20 @@ fn repository_counting(
     patch: &str,
     files: Vec<ChangedFile>,
     lib: Option<Vcs>,
-    diffs: &Arc<std::sync::atomic::AtomicUsize>,
+    (diffs, listings): (
+        &Arc<std::sync::atomic::AtomicUsize>,
+        &Arc<std::sync::atomic::AtomicUsize>,
+    ),
 ) -> Vcs {
     let mut git = MockVersionControl::new();
     git.expect_in_repository().return_const(true);
     git.expect_shown_folder().return_const(None);
     git.expect_data_folder().return_const(None);
-    git.expect_file_changes()
-        .returning(|_, _, _| Ok(Vec::new()));
+    let listed = Arc::clone(listings);
+    git.expect_file_changes().returning(move |_, _, _| {
+        listed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(Vec::new())
+    });
     git.expect_submodules_at().returning(|_| Ok(Vec::new()));
     git.expect_keep()
         .returning(|_, commit| ObjectId::parse(commit.as_str()));
@@ -383,6 +395,42 @@ fn a_change_is_the_chain_it_was_in_and_the_review_as_the_page_shows_them() {
 }
 
 #[test]
+fn a_changes_answer_should_ask_version_control_for_no_rounds_files() {
+    let working = Arc::new(Mutex::new(String::new()));
+    let (diffs, listings) = (Arc::default(), Arc::default());
+    let a_rs = ChangedFile {
+        path: "a.rs".into(),
+        status: 'M',
+        from: None,
+        binary: false,
+    };
+    let reviewed = opened_in(project_on(
+        &tasks(&[in_progress("T-1")]),
+        AGENT,
+        repository_counting(&working, PATCH, vec![a_rs], None, (&diffs, &listings)),
+    ));
+    let asked = || {
+        (
+            diffs.load(std::sync::atomic::Ordering::SeqCst),
+            listings.load(std::sync::atomic::Ordering::SeqCst),
+        )
+    };
+    let whole = NewComment {
+        path: None,
+        lines: None,
+        side: Side::New,
+        quote: None,
+        round: None,
+        body: "Overall fine?".into(),
+    };
+    let comment = add_comment(&reviewed, &cr1(), whole).unwrap();
+    let before = asked();
+    let change = super::super::review_change(&reviewed, &cr1(), Some(&comment)).unwrap();
+    assert_eq!(asked(), before);
+    assert_eq!(change.chain.unwrap().comments.len(), 1);
+}
+
+#[test]
 fn the_readers_drafts_are_placed_in_the_view() {
     let dir = atm_common::test_dir::TestDir::new();
     let working = Arc::new(Mutex::new(String::new()));
@@ -484,7 +532,7 @@ fn a_stored_rounds_view_is_made_once_while_its_runtime_lives() {
     let reviewed = opened_in(project_on(
         &tasks(&[in_progress("T-1")]),
         AGENT,
-        repository_counting(&working, PATCH, vec![a_rs], None, &diffs),
+        repository_counting(&working, PATCH, vec![a_rs], None, (&diffs, &Arc::default())),
     ));
     let first = review_page(&reviewed, &cr1(), None, None).unwrap();
     let again = review_page(&reviewed, &cr1(), Some(1), None).unwrap();

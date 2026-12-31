@@ -191,7 +191,7 @@ pub fn review_change(
     comment: Option<&CommentId>,
 ) -> Result<ReviewChange> {
     let model = reviews::store(project)?.review(reference)?;
-    let review = reviews::served(project, &model);
+    let review = atm_review::wire::review(&model);
     let me = me(project);
     let chain = comment
         .map(|id| {
