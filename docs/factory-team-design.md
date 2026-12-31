@@ -191,7 +191,7 @@ atm brings three:
 
 | Tool set | For | Allows | Doesn't allow |
 |---|---|---|---|
-| `reviews` | reviewers, architects, auditors | reading the project, building and running it and its tests, commenting and giving a verdict | editing the project's files, committing |
+| `reviews` | reviewers, architects, auditors | reading the project, building and running it and its tests (but see §10 for a change from outside), commenting and giving a verdict | editing the project's files, committing |
 | `changes-code` | developers, test writers | the above, editing files, committing | |
 | `uses-browser` | UX, manual testing | `reviews`, and driving a browser | editing the project's files, committing |
 
@@ -381,7 +381,6 @@ of them.
 | `atm team list`, `show <id>`, `gaps` | anyone | prints the team, a member as a file, what is missing |
 | `atm team add --file <file>…`, `edit <id> --file <file>` | anyone | writes a member. It is accepted on the page |
 | `atm team retire <id>`, `restore <id>` | a person | takes a member out, or brings it back |
-
 | `atm team copy --from <project>` | a person | copies a team |
 | `atm team capability add\|label\|remove`, `atm team level add\|label\|remove` | anyone adds, a person changes or removes | the two lists |
 | `atm harness show`, `edit` | anyone reads, a person edits | this machine's harness definition |
@@ -402,8 +401,13 @@ Each takes `--json`. The page does all of it too, and accepting is the page's al
   member's revision changing. One that is already in the project is trusted, as its instructions are today. One that the
   change under review edits isn't: the reviewer works by the version before it (§3.1).
 - **A review attempt's ID is good for reviewing only** (§5.3).
+- **A reviewer that builds a change runs its code,** build scripts and tests included, on the user's machine and with what
+  the session may do. For work of the user's own agents that is no more than today, as the builder ran it already. A
+  change from outside, such as a fork's, has been run by nobody here. For such a change the brief tells the member to
+  read only, until a person says on the review that it may be run.
 - **What stays a risk:** an agent with an unrestricted shell could act as the user and accept a definition, as it could
-  decide a review today (§9 of the overall design).
+  decide a review today (§9 of the overall design). And a brief's words don't hold a member that a change persuades to
+  run something.
 
 The threat model gets an entry point (a definition arriving with a sync) and an invariant (no member is used at a revision
 no person accepted on this machine), with a test for each refusal.

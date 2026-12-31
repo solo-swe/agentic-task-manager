@@ -284,7 +284,7 @@ for a member or committed to the repository:
 | A harness's own tool limits | in the file | through a tool set, below |
 
 **Tool sets** cover the one thing a brief can't enforce. In Claude Code, what a subagent may use is set in a file and
-not when it is started. So atm brings a few general ones, such as *reads only*, *changes code* and *uses a browser*,
+not when it is started. So atm brings a few general ones, such as *reviews*, *changes code* and *uses a browser*,
 and a member names the one it works with. `atm agents install` writes them for the user, outside the repository, as it
 writes the skills. A harness without such limits gets them in words (§7).
 
