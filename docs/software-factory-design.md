@@ -7,7 +7,7 @@ sprint's workflow (§6.8) and how much to run at once (§10).
 ## 1. In short
 
 The user defines a **team** of agents and people, and a **factory workflow**. For each task, atm makes the workflow into
-**steps**: design, build, review, test, approval. It says which steps are ready and suggests a team member for each. The user's
+**steps**: prototype, design, build, review, test, approval. It says which steps are ready and suggests a team member for each. The user's
 own agent session starts those members as its subagents and records what came of each step. atm updates the steps, and
 sends work back until every verification passes. **Metrics** record how the agents did, and improve the suggestions.
 
@@ -84,7 +84,10 @@ writes tasks. atm makes the steps from the workflow, and they show inside their 
 
 ```mermaid
 flowchart TB
-  task["Task: export a report as PDF"] --> design["Step: design<br/>(when the task needs one)"]
+  task["Task: export a report as PDF"] --> proto["Step: prototype<br/>(when the task needs one)"]
+  proto --> protoReview[Step: prototype review]
+  protoReview -- approved --> design["Step: design<br/>(when the task needs one)"]
+  protoReview -. "changes asked for" .-> proto
   design --> designReview[Step: design review]
   designReview -- approved --> build[Step: build]
   designReview -. "changes asked for" .-> design
@@ -101,15 +104,16 @@ What a step can be. A workflow names its steps as it likes, and each is of one o
 
 | Kind | Examples | What shows it passed |
 |---|---|---|
+| **Prototype** | try a library, compare two approaches, a screen to click through | what was learned, and a commit with the prototype |
 | **Design** | the approach, an API, a screen | a commit with the design |
 | **Build** | write the code and its unit tests, write a document | a commit |
-| **Review** | design review, code review, UI review, security audit, API review | a verdict and comments, in a code review |
+| **Review** | prototype review, design review, code review, UI review, security audit, API review | a verdict and comments, in a code review |
 | **Test** | unit, integration, e2e, UI automation | the command, its result and the commit it ran on |
 | **Manual test** | on a VM, in the browser | a report with screenshots |
 | **User approval** | | a person's decision |
 | **Merge** | the task's branch into the shared one (§6.6) | the merge commit |
 
-All but design, build and merge are **verifications**. A security audit or a UI review needs no kind of its own: it is a review by a
+All but prototype, design, build and merge are **verifications**. A security audit or a UI review needs no kind of its own: it is a review by a
 member who has that capability.
 
 The names the detailed designs use. `atm project workflow` already means how a project pushes, so the new one is always
@@ -143,8 +147,8 @@ Each task gets a **profile**, proposed by an agent and settled with the user whe
 
 - **An agent may raise a settled profile, and only a person may lower it.** Removing a capability that brings in a
   review is lowering it. A profile lowered on another clone counts here once a person accepts it (§8).
-- **A task whose profile nobody settled** gets the workflow's fullest set of steps, user approval included, until a
-  person settles it. Tasks added in the middle of a sprint start this way.
+- **A task whose profile nobody settled** gets every verification the workflow has, user approval included, until a
+  person settles it. A prototype or a design isn't added for this alone. Tasks added in the middle of a sprint start this way.
 - **atm raises it from the files changed.** When they show a wider impact than stated, or touch paths the workflow names
   for a capability (`docs/security-architecture.md` always needs security), atm says so and adds the steps that follow.
   It never removes one that way.
@@ -193,6 +197,8 @@ workflow could say:
 
 | Step | Applies when | Suggested member |
 |---|---|---|
+| Prototype | Highly complex, or the team has a question only trying can answer | has the capabilities the question needs |
+| Prototype review | there is a prototype | those who review the design, and the user when it is something to look at or try |
 | Design | Complex or above, or impact Layer or above | has architecture |
 | Design review | there is a design | has design review, such as the Philosopher |
 | Code, with its unit tests | always | has the task's coding capabilities, such as Rust and Svelte |
@@ -206,12 +212,18 @@ workflow could say:
 
 So a task without UX gets no UX Specialist, and a small isolated fix gets a coder, tests and one reviewer.
 
-**Whether a task is designed first** is decided for each task:
+**Whether a task gets a prototype or a design first** is decided for each task, and for each of the two:
 
 1. the workflow's rule proposes it from the profile, as above;
-2. the team may ask for a design that the rule doesn't, in refinement or later. A builder who finds the task less clear
-   than it looked can ask for one too;
-3. the user has the last word, and only a person may leave out a design the rule asks for.
+2. the team may ask for one that the rule doesn't, in refinement or later. A builder who finds the task less clear than
+   it looked can ask for one too;
+3. the user has the last word, and only a person may leave out one the rule asks for.
+
+**A prototype answers a question,** such as "can this library do it?" or "does this screen feel right?". The question
+is written down before it starts, with a limit on time or tokens. Its review asks whether the question is answered, not
+whether the code is good. What was learned goes into the brief of the design and the build. The code is never merged:
+it stays on a branch of its own, and the build starts afresh. A prototype usually comes before the design, which needs
+its answer. The workflow, or whoever asks for it, can put it after the design instead, to try a designed screen.
 
 A design is made as a build is: a member makes it, others review it, and it goes back until the review passes (§6.2).
 The build starts only then, with the design in its brief. The design's reviewers are chosen like any others: the
@@ -318,9 +330,9 @@ A budget with no reset, such as a sprint's, waits for the user.
   unless the fix touches what it looked at (§6.2);
 - every step it depends on, in its own task, has passed;
 - every task its task depends on is done, or an early start is the better plan (§6.7);
-- its worktree is free: a design or a build doesn't start while a verification runs there, nor the other way round.
+- its worktree is free: a prototype, a design or a build doesn't start while a verification runs there, nor the other way round.
 
-A failed verification makes the step it verified, the build or the design, ready again, and the steps after it wait for
+A failed verification makes the step it verified (the prototype, the design or the build) ready again, and the steps after it wait for
 the new result. That is
 the build-verify loop (§6.2), seen from here.
 
@@ -341,7 +353,7 @@ this way, or one costly step would stop all the cheap ones.
 
 **4. Answered:** the steps to start now, each with its suggested member and brief, and what waits and why.
 
-**An example.** Three tasks of equal priority, none of which needs a design. ATM-8 depends on ATM-5. The limits are two open tasks, one build and one
+**An example.** Three tasks of equal priority, none of which needs a prototype or a design. ATM-8 depends on ATM-5. The limits are two open tasks, one build and one
 heavy test at a time.
 
 | What just happened | Ready steps, in order | atm says start | What waits, and why |
@@ -442,7 +454,7 @@ passes it on, so what a member is told doesn't depend on what the session rememb
 
 Today an approval stops counting at any new commit. For a task with steps, the rule for reviews above replaces that.
 
-**A design goes through the same loop first,** on its own: design, design review, and the user's approval where the
+**A prototype and a design go through the same loop first,** each on its own. For a design: design, design review, and the user's approval where the
 workflow asks for it. The build waits for all of them. When the build or a later review shows that the design is wrong,
 the design step opens again with the reason, its review runs again, and the build goes on from the new design. The code
 review checks the code against the design.
@@ -466,8 +478,8 @@ Steps add no task statuses, so the board, the sprint and dependencies work as to
 
 | The task's steps | The task is |
 |---|---|
-| a design, a build, a test or the merge is ready or going on | in progress |
-| only a review or a user approval is ready or going on, of the design or of the work | in review, on the reviewers or the user |
+| a prototype, a design, a build, a test or the merge is ready or going on | in progress |
+| only a review or a user approval is ready or going on, of the prototype, the design or the work | in review, on the reviewers or the user |
 | waiting for an answer, or stopped at a limit | blocked, on the user |
 | all passed | done |
 
@@ -532,7 +544,7 @@ gantt
 **How many at once,** in the first version, are limits the user sets for the project on this machine: tasks open
 together, builds together, and heavy tests together. A sensible start is two tasks, one build and one heavy test: one
 task is built while another is verified. A limit of one task gives one at a time. A design doesn't count as a build, as
-it needs little of the machine.
+it needs little of the machine. A prototype does.
 
 A task that waits only for a person doesn't count as open, as it uses no machine and no tokens. Otherwise two approvals
 would stop the work overnight. Such tasks have a limit of their own, five to start with, so the user doesn't come back
