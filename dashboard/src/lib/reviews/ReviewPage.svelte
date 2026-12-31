@@ -270,6 +270,7 @@
   let threadsTop = leftAt?.threads ?? 0;
   let pageRoot = $state<HTMLElement | null>(null);
   let threadsPane = $state<HTMLElement | null>(null);
+  let threadsHeadHeight = $state(0);
   onDestroy(() => park(shownOn, placeKey, { file, comment, diffs: readAt, tree: treeTop, threads: threadsTop }));
   $effect(() => {
     const tree = pageRoot?.querySelector<HTMLElement>('.review-files') ?? null;
@@ -324,19 +325,36 @@
     await scrollToStartOnceDrawn(`#review-threads [data-comment="${CSS.escape(next.id)}"] > .chain-meta`);
     seen = withSeen(seen, [next.id]);
   }
+  function toBelowStickyHeads(head: HTMLElement | null) {
+    const pane = threadsPane;
+    if (!pane || !head) return;
+    const covered =
+      (pane.querySelector<HTMLElement>('.review-threads-head')?.offsetHeight ?? 0) +
+      (pane.querySelector<HTMLElement>('#review-threads-heading')?.offsetHeight ?? 0);
+    const off = head.getBoundingClientRect().top - pane.getBoundingClientRect().top - covered;
+    if (Math.abs(off) >= 1) pane.scrollTop += off;
+  }
   async function scrollToStartOnceDrawn(selector: string) {
+    let readerScrolled = false;
+    const stop = () => (readerScrolled = true);
+    const pane = threadsPane;
+    const readerMoves = ['wheel', 'touchstart'] as const;
+    for (const move of readerMoves) pane?.addEventListener(move, stop, { passive: true });
+    window.addEventListener('keydown', stop);
     let still = 0;
     let height = -1;
-    for (let frame = 0; frame < SETTLING_FRAMES_MAX && still < STILL_FRAMES; frame++) {
+    for (let frame = 0; frame < SETTLING_FRAMES_MAX && still < STILL_FRAMES && !readerScrolled; frame++) {
       const head = document.querySelector<HTMLElement>(selector);
-      head?.scrollIntoView({ block: 'start' });
-      const now = threadsPane?.scrollHeight ?? 0;
+      toBelowStickyHeads(head);
+      const now = pane?.scrollHeight ?? 0;
       const drawing = !!head?.closest('.chain')?.querySelector('.compmd-waiting');
       still = now === height && !drawing ? still + 1 : 0;
       height = now;
       await new Promise((r) => requestAnimationFrame(r));
     }
-    document.querySelector<HTMLElement>(selector)?.scrollIntoView({ block: 'start' });
+    for (const move of readerMoves) pane?.removeEventListener(move, stop);
+    window.removeEventListener('keydown', stop);
+    if (!readerScrolled) toBelowStickyHeads(document.querySelector<HTMLElement>(selector));
   }
 
   async function showComment(id: string) {
@@ -1127,8 +1145,9 @@
       hidden={!threadsOpen}
       bind:this={threadsPane}
       onclick={linkFromThreads}
+      style:--threads-head-height="{threadsHeadHeight}px"
     >
-      <div class="review-threads-head">
+      <div class="review-threads-head" bind:clientHeight={threadsHeadHeight}>
         {#if threadsOpen}{@render threadsToggle()}{/if}
       </div>
       <ReviewOverview
@@ -1257,9 +1276,13 @@
     background: var(--surface2);
   }
   .review-threads-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
     display: flex;
     justify-content: flex-end;
     padding: var(--space-3) var(--space-6) 0;
+    background: var(--bg);
   }
   .review-toggle {
     position: relative;

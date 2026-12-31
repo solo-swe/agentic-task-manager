@@ -3397,8 +3397,17 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect(page.locator('#review-new-round')).toHaveCount(0);
     await badge.click();
     await expect(page.locator('#review-threads [data-filter="all"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#review-threads [data-comment="c12"] > .chain-meta')).toBeInViewport();
+    const c12Head = page.locator('#review-threads [data-comment="c12"] > .chain-meta');
+    await expect(c12Head).toBeInViewport();
+    await expect
+      .poll(async () => {
+        const head = await c12Head.boundingBox();
+        const heading = await page.locator('#review-threads-heading').boundingBox();
+        return head && heading ? head.y - (heading.y + heading.height) : null;
+      })
+      .toBeGreaterThanOrEqual(0);
     await expect(badge).toHaveText('1 new');
+    await expect(badge).toBeInViewport();
     await badge.click();
     await expect(page.locator('#review-threads [data-comment="c11"]')).toBeInViewport();
     await expect(badge).toHaveCount(0);

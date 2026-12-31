@@ -188,7 +188,7 @@
      conversation and the comments scroll under it (c14) */
   .review-conversation-heading {
     position: sticky;
-    top: 0;
+    top: var(--threads-head-height, 0);
     z-index: 2;
     display: flex;
     align-items: center;
