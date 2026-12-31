@@ -39,7 +39,9 @@
     fileTotals,
     filterChains,
     hasOthers,
+    inDocumentOrder,
     isOpen,
+    reviewChains,
     roundNote,
     scopedFiles,
     treeOrder,
@@ -55,7 +57,7 @@
   import { TOAST_MS, type UpdatesNotice } from './updates';
   import { fly } from 'svelte/transition';
   import type { ReviewPage, ViewFile } from '$generated/api';
-  import type { Chain, LineSelection, PlacedChain } from './types';
+  import type { Chain, LineSelection, PlacedChain, ReviewComment } from './types';
 
   let {
     page,
@@ -163,6 +165,8 @@
       remove: (id) => ondrafts?.remove(id) ?? Promise.resolve(refusedHere),
     });
   const LAYOUT_KEY = 'atm-review-layout';
+  const SETTLING_FRAMES_MAX = 120;
+  const STILL_FRAMES = 3;
   const stored = readStored(LAYOUT_KEY);
   let mode = $state<DiffMode>(isDiffMode(stored.mode) ? stored.mode : 'split');
   let rendered = $state<'source' | 'rendered'>(stored.view === 'rendered' ? 'rendered' : 'source');
@@ -302,20 +306,41 @@
     if (!id || id === commentShown) return;
     untrack(() => void showComment(id));
   });
+  const commentIds = (c: ReviewComment): string[] => [c.id, ...c.replies.flatMap(commentIds)];
+  const threadOf = (id: string) => allChains.find((c) => c.comments.flatMap(commentIds).includes(id));
+  const inThreadsOrder = $derived([
+    ...reviewChains(allChains),
+    ...inDocumentOrder(
+      allChains.filter((c) => !!c.anchor.path),
+      files.map((f) => f.path),
+    ),
+  ]);
   async function showNextNew() {
-    const next = unseen.comments.values().next().value;
-    const has = (list: Chain['comments']): boolean => list.some((c) => c.id === next || has(c.replies));
-    const thread = next ? allChains.find((c) => has(c.comments)) : undefined;
-    if (!next || !thread) return;
-    await openThread(thread, false);
-    document
-      .querySelector<HTMLElement>(`#review-threads [data-comment="${CSS.escape(next)}"]`)
-      ?.scrollIntoView({ block: 'center' });
+    const next = inThreadsOrder
+      .flatMap((chain) => chain.comments.flatMap(commentIds).map((id) => ({ id, chain })))
+      .find(({ id }) => unseen.comments.has(id));
+    if (!next) return;
+    await openThread(next.chain, false);
+    await scrollToStartOnceDrawn(`#review-threads [data-comment="${CSS.escape(next.id)}"] > .chain-meta`);
+    seen = withSeen(seen, [next.id]);
+  }
+  async function scrollToStartOnceDrawn(selector: string) {
+    let still = 0;
+    let height = -1;
+    for (let frame = 0; frame < SETTLING_FRAMES_MAX && still < STILL_FRAMES; frame++) {
+      const head = document.querySelector<HTMLElement>(selector);
+      head?.scrollIntoView({ block: 'start' });
+      const now = threadsPane?.scrollHeight ?? 0;
+      const drawing = !!head?.closest('.chain')?.querySelector('.compmd-waiting');
+      still = now === height && !drawing ? still + 1 : 0;
+      height = now;
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    document.querySelector<HTMLElement>(selector)?.scrollIntoView({ block: 'start' });
   }
 
   async function showComment(id: string) {
-    const has = (list: Chain['comments']): boolean => list.some((c) => c.id === id || has(c.replies));
-    const thread = allChains.find((c) => has(c.comments));
+    const thread = threadOf(id);
     if (thread) threadFolds.open(thread);
     for (let i = 0; i < 120; i++) {
       const el = document.querySelector<HTMLElement>(`#review-page [data-comment="${CSS.escape(id)}"]`);

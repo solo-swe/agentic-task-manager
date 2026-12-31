@@ -137,13 +137,7 @@
 </script>
 
 {#snippet comment(c: ReviewComment, depth: number)}
-  <li
-    class="chain-comment"
-    class:unseen={marks?.isNew(c.id)}
-    data-comment={c.id}
-    data-depth={depth}
-    {@attach seenInView(c.id, marks)}
-  >
+  <li class="chain-comment" class:unseen={marks?.isNew(c.id)} data-comment={c.id} data-depth={depth}>
     {#if c.resolved !== null && onresolve && !c.resolved}
       <div class="chain-state">
         <button class="chain-button chain-resolve" onclick={() => onresolve?.(c.id, true)}
@@ -161,7 +155,7 @@
         {/if}
       </div>
     {/if}
-    <div class="chain-meta">
+    <div class="chain-meta" {@attach seenInView(c.id, marks)}>
       <span class="chain-avatar" aria-hidden="true">{initials(c.author)}</span>
       <strong class="chain-author">{c.author}</strong>
       {#if c.poke}<span class="chain-poke" title="A nudge its agent answers, saying where the review stands"
