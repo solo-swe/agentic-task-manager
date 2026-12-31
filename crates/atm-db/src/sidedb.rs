@@ -456,8 +456,12 @@ fn sharing_numbers(db: &Database, collection: Collection, numbers: &[u64]) -> Re
 }
 
 fn settled_after_changes(db: &Database, changed: &[sidedb::ItemId]) {
-    let _ = repair_from_stamps(db, changed);
-    let _ = settle_keys(db);
+    if let Err(e) = repair_from_stamps(db, changed) {
+        eprintln!("atm: the tasks synced couldn't be made to agree with their stamps: {e}");
+    }
+    if let Err(e) = settle_keys(db) {
+        eprintln!("atm: the keys two clones gave alike couldn't be settled: {e}");
+    }
 }
 
 fn every_task_clash(db: &Database) -> Result<Vec<sidedb::Clash>> {

@@ -79,3 +79,22 @@ by start). The field's clock is the later of the two. Each record says which of 
 The files' merge driver, which also has the two versions' common ancestor, uses `resolve_from_base`: a field only one
 side changed comes from that side, so a field written before clocks isn't lost to the other side's later
 `updated_at`; a field both changed goes by `resolve`.
+
+## Amendment: on sidedb, each field's clock is a stamp beside it, repaired after a sync (2026-12-31, Hakan, ATM-1457)
+
+sidedb merges a task's fields one by one and can't read one field's clock in another field's rule, so the clocks map
+can't decide a sidedb merge. From sidedb's advice (SDB-IN-27), **each task field with a clock has a stamp beside it**:
+`<field>_stamp`, holding the field's value and its clock (zero-padded, so its text sorts as the clocks do), written in
+the same change. A resolve rule keeps the later stamp. **After each sync, every task pulled or clashing is repaired**:
+a clash on a stamp is settled by the later clock, and a field that differs from its stamp's value, or clashes, is
+written from it. A repair cut short is done by the next sync. A field an atm from before stamps wrote since its stamp
+(its clock in the clocks map is later) is left as it is, and stamped by the next write.
+
+Two fields keep sidedb's own merge rather than one whole version: **text** (a task's description) merges character by
+character, its stamp holding its clock alone; **the lists only ever added to** (notes, blocks, review rounds,
+attempts, sprint history) are pushed, entry by entry, to a sidedb list field beside each (`<field>_added`), which keeps
+every replica's entries, and read as the union of the two by the amendment above's rules.
+
+**Related tasks and commits keep the later change's whole list on sidedb**, not the union: a person can take a related
+task out, and reopening a task clears its commits, while sidedb's list fields can only be appended to. They become
+unions once sidedb can take an entry out of a list field (asked in SDB-IN-28).

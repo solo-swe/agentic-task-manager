@@ -59,10 +59,12 @@ what atm serves.
 - **On sidedb, two clones changing one task field at once agree on the later change** (ATM-1457): beside each task field
   with a clock, a stamp (`<field>_stamp`, schema version 10) holds its value and clock, the later of two kept by a
   resolve rule; after `atm sync`, and after the dashboard server's own syncs, each task pulled or clashing is written
-  from its stamps, so no clash is left for a person to settle. Notes, commits, blocks, attempts, review rounds and the
-  sprint history are pushed to a list field (`<field>_added`) as well, so entries added on both clones are all kept.
-  Related tasks keep the later change whole until sidedb can take an entry out of a list (SDB-IN-28). The clock's text
-  in a stamp is zero-padded, so its order is the clocks'. Every clone needs this atm before it writes again.
+  from its stamps, so no clash is left for a person to settle. Notes, blocks, attempts, review rounds and the sprint
+  history are pushed to a list field (`<field>_added`) as well, so entries added on both clones are all kept, united by
+  atm's own rules. Related tasks and commits keep the later change whole until sidedb can take an entry out of a list
+  (SDB-IN-28). The clock's text in a stamp is zero-padded, so its order is the clocks'. A field an older atm changed
+  since its stamp is left as it changed, and a repair that fails in the dashboard server is written to its log.
+  ADR-022 has an amendment on all this.
 - **A comment keeps its place as the document changes** (ATM-1478): its lines are followed through each round in turn,
   as a CRDT keeps a position. Lines added above move it and lines added among them widen it. Text that moved is found
   again by its quote; text rewritten in place keeps it there, its thread saying its text changed. A comment a later

@@ -135,9 +135,7 @@ fn typed_with<T: DeserializeOwned>(
     let mut object: Vec<(&str, &Scalar)> = known
         .iter()
         .filter_map(|field| {
-            let value = in_place
-                .get(field)
-                .or_else(|| field_value(fields, field))?;
+            let value = in_place.get(field).or_else(|| field_value(fields, field))?;
             Some((field.as_str(), value))
         })
         .chain(read_at.map(|version| (RecordVersion::READ_FIELD, version)))
@@ -193,12 +191,7 @@ pub fn decode(
             entry: typed(fields, &RELEASE_FIELDS, read_at)?,
         }),
         TASK => ProjectItem::Task(Box::new(TaskItem {
-            task: typed_with(
-                fields,
-                &stamp::read_in_place(fields),
-                &TASK_FIELDS,
-                read_at,
-            )?,
+            task: typed_with(fields, &stamp::read_in_place(fields), &TASK_FIELDS, read_at)?,
             links,
             rank: match fields.get(RANK) {
                 Some(Scalar::Int(rank)) => Some(*rank),

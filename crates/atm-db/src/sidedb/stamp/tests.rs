@@ -34,11 +34,23 @@ fn stamp(clock: &str, value: Scalar) -> Scalar {
     map(&[("at", ordered(clock)), ("v", value)])
 }
 
-fn interval(from: &str, to: Option<&str>) -> Scalar {
-    match to {
-        Some(to) => map(&[("from", text(from)), ("to", text(to))]),
-        None => map(&[("from", text(from))]),
-    }
+fn at(minute: u32) -> String {
+    format!("2026-12-31T10:{minute:02}:00Z")
+}
+
+fn interval(from: u32, to: Option<u32>) -> Scalar {
+    let entry: HistoryEntry = serde_json::from_value(match to {
+        Some(to) => json!({"from": at(from), "to": at(to)}),
+        None => json!({"from": at(from)}),
+    })
+    .unwrap();
+    to_scalar(&entry).unwrap()
+}
+
+fn note(minute: u32, words: &str) -> Scalar {
+    let note: Note =
+        serde_json::from_value(json!({"at": at(minute), "kind": "note", "text": words})).unwrap();
+    to_scalar(&note).unwrap()
 }
 
 fn task(value: serde_json::Value) -> Task {
@@ -81,27 +93,27 @@ mod the_stamped_fields {
     }
 
     #[test]
-    fn add_only_lists_should_merge_by_entry_text_by_character_and_the_rest_by_the_latest_value() {
+    fn add_only_lists_should_merge_by_atms_union_text_by_character_and_the_rest_by_the_latest_value()
+     {
         let merge = |name: &str| STAMPED.iter().find(|f| f.clock_name == name).unwrap().merge;
-        assert_eq!(merge("notes"), FieldMerge::Entries(EntryIdentity::Whole));
-        assert_eq!(merge("commits"), FieldMerge::Entries(EntryIdentity::Whole));
-        assert_eq!(merge("blocks"), FieldMerge::Entries(EntryIdentity::Start));
+        assert_eq!(merge("notes"), FieldMerge::Entries(ListUnion::Dated));
+        assert_eq!(merge("blocks"), FieldMerge::Entries(ListUnion::Intervals));
         assert_eq!(
             merge("sprint_history"),
-            FieldMerge::Entries(EntryIdentity::Start)
+            FieldMerge::Entries(ListUnion::Intervals)
         );
         assert_eq!(merge("description"), FieldMerge::Text);
         assert_eq!(merge("status"), FieldMerge::LatestValue);
+        assert_eq!(merge("related"), FieldMerge::LatestValue, "taken out of");
         assert_eq!(
-            merge("related"),
+            merge("commits"),
             FieldMerge::LatestValue,
-            "taken out of too"
+            "cleared on a reopening"
         );
         let added: Vec<&str> = STAMPED.iter().filter_map(|f| f.added.as_deref()).collect();
         assert_eq!(
             added,
             [
-                "commits_added",
                 "blocks_added",
                 "reviews_added",
                 "attempts_added",
@@ -117,7 +129,7 @@ mod the_stamped_fields {
         assert_eq!(field_shown("notes_added"), "notes");
         assert_eq!(field_shown("status"), "status");
         assert!(is_bookkeeping("type_stamp") && is_bookkeeping("reviews_added"));
-        assert!(!is_bookkeeping("related_added"));
+        assert!(!is_bookkeeping("related_added") && !is_bookkeeping("commits_added"));
         assert!(!is_bookkeeping("status") && !is_bookkeeping("clocks"));
     }
 
@@ -179,21 +191,21 @@ mod a_task_written {
 
     #[test]
     fn entries_a_list_gains_should_be_pushed_to_its_added_field() {
-        let before = fields(&[("commits", Scalar::List(vec![text("a")]))]);
+        let before = fields(&[("blocks", Scalar::List(vec![interval(1, None)]))]);
         let after = fields(&[
-            ("commits", Scalar::List(vec![text("a"), text("b")])),
-            ("notes", Scalar::List(vec![text("n")])),
+            ("blocks", Scalar::List(vec![interval(1, Some(2))])),
+            ("notes", Scalar::List(vec![note(3, "n")])),
         ]);
         assert_eq!(
             list_ops(&before, &after),
             [
                 ItemOp::Push {
-                    field: "commits_added".into(),
-                    value: text("b")
+                    field: "blocks_added".into(),
+                    value: interval(1, Some(2))
                 },
                 ItemOp::Push {
                     field: "notes_added".into(),
-                    value: text("n")
+                    value: note(3, "n")
                 },
             ]
         );
@@ -201,11 +213,13 @@ mod a_task_written {
     }
 
     #[test]
-    fn related_tasks_taken_out_should_push_nothing_as_they_are_kept_by_their_stamp() {
-        let before = fields(&[("related", Scalar::List(vec![text("T-2")]))]);
-        let after = fields(&[("related", Scalar::List(vec![text("T-2"), text("T-3")]))]);
-        assert_eq!(list_ops(&before, &after), []);
-        assert_eq!(list_ops(&after, &before), []);
+    fn related_tasks_and_commits_should_push_nothing_as_they_are_kept_by_their_stamp() {
+        for list in ["related", "commits"] {
+            let before = fields(&[(list, Scalar::List(vec![text("a")]))]);
+            let after = fields(&[(list, Scalar::List(vec![text("a"), text("b")]))]);
+            assert_eq!(list_ops(&before, &after), [], "{list}");
+            assert_eq!(list_ops(&after, &before), [], "{list}");
+        }
     }
 }
 
@@ -253,22 +267,33 @@ mod a_task_read {
         let clocks = task.clocks().unwrap();
         assert_eq!(clocks.of("status"), Hlc::parse(LATE).as_ref());
         assert_eq!(clocks.of("name"), Hlc::parse(LATE).as_ref());
-        assert_eq!(clocks.of("sprint"), None, "a clock that can't be read is missing");
+        assert_eq!(
+            clocks.of("sprint"),
+            None,
+            "a clock that can't be read is missing"
+        );
     }
 
     #[test]
-    fn an_add_only_list_should_hold_its_entries_then_those_pushed_each_once() {
+    fn an_add_only_list_should_hold_its_entries_with_those_pushed_by_atms_union() {
         let held = fields(&[
-            ("commits", Scalar::List(vec![text("a"), text("b")])),
-            ("commits_added", Scalar::List(vec![text("b"), text("c")])),
-            ("notes_added", Scalar::List(vec![text("n")])),
+            ("notes", Scalar::List(vec![note(2, "b")])),
+            (
+                "notes_added",
+                Scalar::List(vec![note(2, "b"), note(1, "a")]),
+            ),
+            ("blocks", Scalar::List(vec![interval(1, None)])),
+            ("blocks_added", Scalar::List(vec![interval(1, None)])),
         ]);
         let read = read_in_place(&held);
         assert_eq!(
-            read["commits"],
-            Scalar::List(vec![text("a"), text("b"), text("c")])
+            read["notes"],
+            Scalar::List(vec![note(1, "a"), note(2, "b")])
         );
-        assert_eq!(read["notes"], Scalar::List(vec![text("n")]));
+        assert!(
+            !read.contains_key("blocks"),
+            "every pushed entry held: read as it is"
+        );
         assert!(!read.contains_key("clocks"));
     }
 }
@@ -276,36 +301,52 @@ mod a_task_read {
 mod entries_united {
     use super::*;
 
-    #[test]
-    fn the_same_whole_entry_should_be_kept_once_where_it_came_first() {
-        let held = [text("b"), text("a")];
-        let pushed = [text("c"), text("b"), text("c")];
-        assert_eq!(
-            united(&held, &pushed, EntryIdentity::Whole),
-            [text("b"), text("a"), text("c")]
-        );
-        assert_eq!(united(&[], &[], EntryIdentity::Whole), []);
+    fn typed<T: serde::de::DeserializeOwned>(entries: &[Scalar]) -> Vec<T> {
+        entries.iter().map(|e| from_scalar(e).unwrap()).collect()
     }
 
     #[test]
-    fn an_interval_that_ended_should_take_the_place_of_the_same_one_still_open() {
-        let held = [interval("t1", None), interval("t2", Some("t3"))];
-        let pushed = [
-            interval("t1", Some("t4")),
-            interval("t2", None),
-            interval("t5", None),
-            text("no start"),
-            text("no start"),
-        ];
+    fn notes_should_be_atms_dated_union_ordered_by_when_written_each_once() {
+        let held = [note(2, "b"), note(1, "a")];
+        let pushed = [note(3, "c"), note(2, "b")];
+        let mine = united(&held, &pushed, ListUnion::Dated).unwrap();
+        let atms = dated_union(
+            Some(&typed::<Note>(&held)),
+            Some(&typed::<Note>(&pushed)),
+            Note::at,
+        );
+        assert_eq!(typed::<Note>(&mine), atms);
+        assert_eq!(mine, [note(1, "a"), note(2, "b"), note(3, "c")]);
+    }
+
+    #[test]
+    fn intervals_should_be_atms_interval_union_an_ended_one_over_the_same_one_open() {
+        let held = [interval(1, None), interval(2, Some(3))];
+        let pushed = [interval(1, Some(4)), interval(2, None), interval(5, None)];
+        let mine = united(&held, &pushed, ListUnion::Intervals).unwrap();
+        let atms = interval_union(
+            Some(&typed::<HistoryEntry>(&held)),
+            Some(&typed::<HistoryEntry>(&pushed)),
+            HistoryEntry::from,
+            |e| e.to().is_some(),
+        );
+        assert_eq!(typed::<HistoryEntry>(&mine), atms);
         assert_eq!(
-            united(&held, &pushed, EntryIdentity::Start),
+            mine,
             [
-                interval("t1", Some("t4")),
-                interval("t2", Some("t3")),
-                interval("t5", None),
-                text("no start"),
+                interval(1, Some(4)),
+                interval(2, Some(3)),
+                interval(5, None)
             ]
         );
+    }
+
+    #[test]
+    fn a_list_holding_every_pushed_entry_or_one_atm_cant_read_should_be_left_as_it_is() {
+        let held = [note(1, "a"), note(2, "b")];
+        assert_eq!(united(&held, &[note(2, "b")], ListUnion::Dated), None);
+        assert_eq!(united(&[], &[], ListUnion::Dated), None);
+        assert_eq!(united(&held, &[text("not a note")], ListUnion::Dated), None);
     }
 }
 
@@ -391,11 +432,14 @@ mod after_a_sync {
     #[test]
     fn a_list_lacking_a_pushed_entry_should_be_written_whole() {
         let held = fields(&[
-            ("notes", Scalar::List(vec![text("a")])),
-            ("notes_added", Scalar::List(vec![text("a"), text("b")])),
-            ("commits", Scalar::List(vec![text("c")])),
-            ("commits_added", Scalar::List(vec![text("c")])),
-            ("blocks_added", Scalar::List(vec![interval("t1", None)])),
+            ("notes", Scalar::List(vec![note(1, "a")])),
+            (
+                "notes_added",
+                Scalar::List(vec![note(1, "a"), note(2, "b")]),
+            ),
+            ("attempts", Scalar::List(vec![interval(4, None)])),
+            ("attempts_added", Scalar::List(vec![interval(4, None)])),
+            ("blocks_added", Scalar::List(vec![interval(1, None)])),
         ]);
         assert_eq!(
             repair_ops(&held, &none()),
@@ -405,14 +449,37 @@ mod after_a_sync {
                 },
                 ItemOp::Set {
                     field: "blocks".into(),
-                    value: Scalar::List(vec![interval("t1", None)])
+                    value: Scalar::List(vec![interval(1, None)])
                 },
                 ItemOp::Unset {
                     field: "notes".into()
                 },
                 ItemOp::Set {
                     field: "notes".into(),
-                    value: Scalar::List(vec![text("a"), text("b")])
+                    value: Scalar::List(vec![note(1, "a"), note(2, "b")])
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_field_an_older_atm_wrote_since_its_stamp_should_be_left_as_it_is() {
+        let held = fields(&[
+            ("priority", text("P0")),
+            ("priority_stamp", stamp(EARLY, text("P1"))),
+            ("clocks", map(&[("priority", text(LATE))])),
+            ("name", text("Old")),
+            ("name_stamp", stamp(LATE, text("New"))),
+        ]);
+        assert_eq!(
+            repair_ops(&held, &none()),
+            [
+                ItemOp::Unset {
+                    field: "name".into()
+                },
+                ItemOp::Set {
+                    field: "name".into(),
+                    value: text("New")
                 },
             ]
         );

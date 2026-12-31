@@ -131,7 +131,7 @@ fn a_write_following_another_should_keep_its_value_whatever_the_wall_clocks_say(
 }
 
 #[test]
-fn notes_and_commits_added_on_both_clones_should_all_be_kept_and_the_same_commit_once() {
+fn notes_added_on_both_clones_should_all_be_kept_in_the_order_written_and_commits_the_later_list() {
     let dir = atm_common::test_dir::TestDir::new();
     let (a, b) = two_clones(dir.path(), json!({}));
     let note = |at: &str, text: &str| json!({"at": at, "text": text});
@@ -159,14 +159,30 @@ fn notes_and_commits_added_on_both_clones_should_all_be_kept_and_the_same_commit
         .iter()
         .map(|n| n["text"].as_str().unwrap())
         .collect();
-    assert_eq!(texts.len(), 2, "{notes}");
-    assert!(
-        texts.contains(&"from A") && texts.contains(&"from B"),
-        "{notes}"
+    assert_eq!(texts, ["from A", "from B"], "{notes}");
+    assert_eq!(agreed(&a, &b, "commits"), json!(["bbbb222", "cccc333"]));
+}
+
+#[test]
+fn a_task_reopened_should_keep_no_commit_from_before() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let a = store_behind(dir.path(), "refs/*");
+    a.task_dao()
+        .unwrap()
+        .create(&task(json!({
+            "status": "done",
+            "commit": "aaaa111",
+            "commits": ["aaaa111"],
+            "clocks": {"status": ON_A, "commit": ON_A, "commits": ON_A}
+        })))
+        .unwrap();
+    write(
+        &a,
+        json!({"status": "todo", "clocks": {"status": LATEST_ON_A, "commit": LATEST_ON_A, "commits": LATEST_ON_A}}),
     );
-    let mut commits: Vec<String> = serde_json::from_value(agreed(&a, &b, "commits")).unwrap();
-    commits.sort();
-    assert_eq!(commits, ["aaaa111", "bbbb222", "cccc333"]);
+    let read = read(&a).unwrap();
+    assert_eq!(read.get("commit"), None);
+    assert_eq!(read.get("commits"), None, "{read}");
 }
 
 #[test]
