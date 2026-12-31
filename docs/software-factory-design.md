@@ -283,10 +283,11 @@ to the repository, and what the member knows is in no file:
 | Changing a member | edit a file for each harness, and keep them the same | edit it once, in atm |
 | A harness's own tool limits | in the file | through a small file on the machine, below |
 
-**A member lists its own tools:** abilities such as editing files or using a browser, skills, MCP servers and programs. They
-are the one thing a brief can't enforce. In Claude Code, what a subagent may use is set in a file and not when it is started.
-So atm writes a small file with a member's tools for the user, outside the repository, when the member is accepted. A harness
-without such limits gets them in words (§7). What a step allows counts too: nobody edits files in a review.
+**A member lists its own tools:** abilities such as editing files or using a browser, skills, MCP servers and
+programs. They are the one thing a brief can't enforce. In Claude Code, what a subagent may use is set in a file and
+not when it is started. So atm writes a small file with a member's tools for the user, outside the repository, when
+the member is accepted. A harness without such limits gets them in words (§7). What a step allows counts too: nobody
+edits files in a review.
 
 **Members themselves aren't made up for each task.** They keep their names and definitions, or there would be nothing
 to accept (§8), to measure, or to improve in the retro. When the team lacks a capability, a change to it is recommended
@@ -755,8 +756,9 @@ rule can name either: "Ava and Hakan".
 
 ### 5.3 Adding a member to a review
 
-The user can add a member of the team to any code review, on atm's page, in the app or with a command. The review needs
-no workflow and no task profile. The member then takes part in it as a person would:
+[Members in reviews](factory-reviews-design.md) has the detail of this section. The user can add a member of the team
+to any code review, on atm's page, in the app or with a command. The review needs no workflow and no task profile. The
+member then takes part in it as a person would:
 
 ```mermaid
 sequenceDiagram
@@ -1263,7 +1265,7 @@ Each phase ends with something that works and can be used, and the next starts o
 | Phase | What it brings | What it builds on | Done when |
 |---|---|---|---|
 | **0. Prove it** | the spike of §7 on Claude Code and Codex, thrown away after | | each unproven row of §7 has an answer, and the design is changed where the answer is no |
-| **1. Members in reviews** | the team, with levels and capabilities; harness definitions, with model maps and how members get their tools; accepting a definition; adding a member to a review (§5.3); the executor's first part, which listens for reviews, starts the member and brings it back to follow up; attempts, with their IDs and leases; several verdicts on a review, the rules it has to satisfy, and a person's override (WF-11, WF-12); the `atm-factory` crate, with its ADR, which holds the brief and the choice of a model for a level | the agent reviewers design, the team's and the executor's designs | the user adds Ava to a review on atm's page, sees Ava's comments, replies to one and gets an answer, in Claude Code and in Codex; a review needs two approvals, one of them a named member's; a review the user approved first is approved by itself with the last reviewer's approval, and one still waiting for Ava can be overridden |
+| **1. Members in reviews** | the team, with levels and capabilities; harness definitions, with model maps and how members get their tools; accepting a definition; adding a member to a review (§5.3); the executor's first part, which listens for reviews, starts the member and brings it back to follow up; attempts, with their IDs and leases; several verdicts on a review, the rules it has to satisfy, and a person's override (WF-11, WF-12); the `atm-factory` crate, with its ADR, which holds the brief and the choice of a model for a level | the agent reviewers design, the team's design and that of [members in reviews](factory-reviews-design.md) | the user adds Ava to a review on atm's page, sees Ava's comments, replies to one and gets an answer, in Claude Code and in Codex; a review needs two approvals, one of them a named member's; a review the user approved first is approved by itself with the last reviewer's approval, and one still waiting for Ava can be overridden |
 | **2a. One task, start to done** | two workflows that atm brings: the default, and a fixed one for flows 1 and 2 of §3.4, which only a person gives a task or takes from it; profiles, settled by the user on the task; build-verify loops; the loop of §4.3 for one task; the status driven by the steps (§4.4); suggestions by capability and level; the rest of the executor's skill, and the hook; a task's steps on the board | phase 1, the executor's and the broker's designs | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents; a project that defines nothing works as before, on the same code |
 | **2b. The project's own workflow** | the grammar and its checks (WF-1 to WF-10, WF-13 to WF-19); a workflow's own parameters and the project's own vocabularies; accepting a workflow, and its revisions (§8) | phase 2a, the workflow's design | atm's own project defines two workflows with an agent's help, and tasks go through both |
 | **3. A sprint** | refinement, which settles profiles and workflows with the team; which priorities go first (WF-20); capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2b, the metrics' design | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |

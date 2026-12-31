@@ -1,7 +1,7 @@
 # Software factories: the team
 
-ATM-1469, 2026-12-31. Draft. It details §3.2, §3.3, §5.2, §5.3 and §8 of [the overall design](software-factory-design.md),
-and is what phase 1, *Members in reviews*, is built from.
+ATM-1469, 2026-12-31. Approved. It details §3.2, §3.3, §5.2, §5.3 and §8 of [the overall
+design](software-factory-design.md), and is what phase 1, *Members in reviews*, is built from.
 
 ## 1. In short
 
@@ -514,8 +514,8 @@ a newer atm brings:
 }
 ```
 
-- **When the ID or the name is taken,** copied or shared, the user gives the arriving member another one. It never replaces
-  the member that is there.
+- **When the ID or the name is taken,** copied or shared, the user gives the arriving member another one. It never
+  replaces the member that is there.
 - **The file has a format number,** as it leaves the store and a later atm must still read it.
 - **Its capabilities keep their meaning** (§2.5), copied or shared.
 - **What belongs to the project stays there:** the documents and the image are named and not carried, and the reader
@@ -749,23 +749,21 @@ For phase 1, in this order. Each has its tests, and those up to 4 change nothing
 | 10 | Copying a team, exporting a member, and matching capabilities when one arrives | 5 |
 | 11 | References: adding material on a machine, what is missing, and naming it in the brief | 5 |
 
-Adding a member to a review and what the session does with it are in the executor's design. The gaps come in phase 3.
+Adding a member to a review and what the session does with it are in [Members in reviews](factory-reviews-design.md).
+The gaps come in phase 3.
 
-## 13. Open questions
+## 13. Decided
 
-1. **Does a member have no cost of its own (§2.1)?** *Recommended: yes. Prices are stated for each model, and a member's
-   cost is what its work did cost.*
-2. **Does a changed member stop being used until a person accepts it (§6.1)?** *Recommended: yes. It interrupts work after
-   a sync, and no agent acts on text nobody here has read.*
-3. **Are harness definitions kept on each machine, and not in the project (§4)?** *Recommended: yes, as people on one
-   project have different harnesses and plans.*
-4. **Does atm bring example teams, or only the skill that proposes one (§7)?** *Recommended: only the skill. A ready team
-   would be taken as it is, and wouldn't know the project.*
-5. **Does a capability get an identity that travels with it, whether atm brought it or a project added it (§2.5)?**
-   *Recommended: yes. Anyone adds what they need at once, and a member keeps its meaning in any project. The identity has
-   to be there from the first version, as members shared without one couldn't be matched later.*
-6. **Can a member ask for rights, such as running a command without a prompt (§2.7)?** *Recommended: not in the first
-   version, which has limits only. Then as a second step, granted by the user on each machine, once the spike has
-   shown what a harness can hold to one member.*
-7. **Is material from outside kept on each machine, downloaded by the session or the user, and never synced (§2.8)?**
-   *Recommended: yes. It is large, much of it may not be passed on, and atm itself downloads nothing.*
+1. **A member has no cost of its own** (§2.1). Prices are stated for each model, and a member's cost is what its work
+   did cost.
+2. **A changed member isn't used until a person accepts it** (§6.1). It interrupts work after a sync, and no agent
+   acts on text nobody here has read.
+3. **Harness definitions are kept on each machine,** and not in the project (§4), as people on one project have different
+   harnesses and plans.
+4. **atm brings no example teams,** only the skill that proposes one (§7). A ready team would be taken as it is, and
+   wouldn't know the project.
+5. **A capability has an identity that travels with it** (§2.5), from the first version. Members shared without one
+   couldn't be matched later.
+6. **A member has limits and can't ask for rights** in the first version (§2.7). Asking comes as a second step,
+   granted by the user on each machine, once the spike has shown what a harness can hold to one member.
+7. **Material from outside is kept on each machine** and never synced (§2.8). The session or the user downloads it.
