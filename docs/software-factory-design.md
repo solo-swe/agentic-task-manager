@@ -1270,10 +1270,11 @@ Each phase ends with something that works and can be used, and the next starts o
 | **4. Several tasks at once** | a branch and a worktree for each task (ATM-1149); the merge's loop; limits set by the user, counted from the leases | phase 3 | one task is built while another is verified, with no limit exceeded when two steps end together |
 | **5. Better plans** | atm works out how much to run at once; early starts; ranking members by their results | phase 4 and its numbers, a design of its own | the same sprint's work takes less time for the same tokens, by the metrics |
 
-**The first version is phases 0 to 4.** Each phase is released when it is done, and nothing waits for phase 4. Its
-build tasks come from the detailed designs it builds on, and go into sprints of their own. Phase 2 comes in two parts,
-as the change for every project is the riskiest: 2a brings it alone, where a mistake is easy to see, and the grammar
-is written once a real task has gone through.
+**The first version is phases 0 to 4,** with steps of several tasks at once as its last. Most of the time saved comes
+from building one task while another is verified, and that needs no weighing of resources or tokens. Each phase is
+released when it is done, and nothing waits for phase 4. Its build tasks come from the detailed designs it builds on,
+and go into sprints of their own. Phase 2 comes in two parts, as the change for every project is the riskiest: 2a
+brings it alone, where a mistake is easy to see, and the grammar is written once a real task has gone through.
 
 ### 10.2 Phase 5: how much to run at once
 
@@ -1293,12 +1294,6 @@ starts with real numbers. As atm runs nothing, what a step needs of the machine 
 
 **Left for later:** early starts on a chain of unfinished tasks, a program as the driver (§4.2), teams shared between
 projects.
-
-## 11. Open question
-
-**Is the first version phases 0 to 4 (§10.1), with steps of several tasks at once as its last?** *Recommended: yes.*
-Most of the time saved comes from building one task while another is verified, and that needs no weighing of resources
-or tokens.
 
 ## Sources
 
