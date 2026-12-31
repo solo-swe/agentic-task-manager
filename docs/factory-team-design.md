@@ -56,9 +56,9 @@ person's record is accepted like an agent's (§6.1): a changed name could let an
 Both are vocabularies of the project, as task types are: a list of values with an ID and a label.
 
 **Capabilities** also have a line saying what they cover, which helps an agent choose the right one. The list atm
-brings: `rust`, `typescript`, `svelte`, `web`, `python`, `api-design`, `architecture`, `design-review`, `ux`,
-`unit-testing`, `e2e-testing`, `manual-testing`, `ci`, `docker-vm`, `security`, `documentation`, `workflows`. A
-project keeps what fits it.
+brings comes from research (ATM-1481, §2.5). A first sketch of it: `rust`, `typescript`, `svelte`, `web`, `python`,
+`api-design`, `architecture`, `design-review`, `ux`, `unit-testing`, `e2e-testing`, `manual-testing`, `ci`, `docker-vm`,
+`security`, `documentation`, `workflows`. A project keeps what fits it.
 
 - **Anyone adds one at any time,** a person or an agent, as they add a label: an ID, a label and the line saying what it
   covers. It works at once and in everything, as those atm brings do. No list, no standard and no new atm is waited for.
@@ -129,6 +129,18 @@ already shared from either clone are still known.
 second case above: the project's stays its own, and the Team page asks whether the two are one. If they aren't, a person
 gives the project's a new ID, and atm changes it wherever it is used. This is the one case in which an ID changes, and the
 members that have it are accepted again.
+
+**atm's list is a small product of its own,** as its identities go wherever members go:
+
+- **It starts from research** (ATM-1481): what work there is in projects of different kinds, what open vocabularies name, and
+  how finely to divide.
+- **It has a version of its own.** A later version can add a capability, or mark one as no longer proposed. It never removes
+  one, reuses its ID or changes its meaning. So a newer list understands every member written with an older one.
+- **It can have a repository of its own,** public and under an open license, where others propose capabilities and other
+  tools can take the list from. It starts as a data file beside atm's other vocabularies, and moves once it has settled
+  and before members are shared widely. The identities don't depend on where it is.
+- **atm brings a fixed version with it** and looks nothing up on the web. A project never waits for the list, as it adds
+  what it needs itself.
 
 **Public vocabularies.** atm refers only to those that are open source: no payment, no contract, and no limit on commercial
 use. Two are used, as neither covers the list alone:
@@ -575,11 +587,12 @@ The Philosopher, the Problem Solver and the Process Improver join when workflows
 
 ## 12. What it splits into
 
-For phase 1, in this order. Each has its tests, and the first four change nothing a user sees:
+For phase 1, in this order. Each has its tests, and those up to 4 change nothing a user sees:
 
 | | Task | Builds on |
 |---|---|---|
-| 1 | The types and vocabularies in atm-common, with the defaults atm brings | |
+| 0 | The research for atm's list of capabilities, and its first version (ATM-1481) | |
+| 1 | The types and vocabularies in atm-common, with the defaults atm brings | 0 |
 | 2 | `atm-factory`: checking a definition, the revision, the model for a level, the brief. With its ADR | 1 |
 | 3 | Members in the project's store; accepted members and harness definitions on the machine | 1 |
 | 4 | Harness definitions for Claude Code and Codex, from what the spike proved | 2, 3, the spike |
@@ -606,3 +619,6 @@ Adding a member to a review and what the session does with it are in the executo
 6. **Does a capability get an identity that travels with it, whether atm brought it or a project added it (§2.5)?**
    *Recommended: yes. Anyone adds what they need at once, and a member keeps its meaning in any project. The identity has
    to be there from the first version, as members shared without one couldn't be matched later.*
+7. **Does atm's list of capabilities get a repository of its own (§2.5)?** *Recommended: yes, as a second step. It starts in
+   atm's repository with a version of its own, and moves once it has settled. Until others use the list, a second
+   repository would mean two places to change for every capability.*
