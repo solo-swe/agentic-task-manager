@@ -1068,6 +1068,14 @@ function echoedView(page: unknown, url: URL): unknown {
   return { ...page, view: { ...view, round, against: Number.isInteger(against) && against > 0 ? against : null } };
 }
 
+/** What each platform's window has of its own (`shell`): macOS's menu bar and traffic lights, nothing on Linux, and
+ * Windows' title bar (`system_title_bar`, ATM-1026) */
+export const WINDOW_SHELLS = {
+  macos: { system_menu_bar: true, system_window_buttons: true, system_title_bar: false },
+  linux: { system_menu_bar: false, system_window_buttons: false, system_title_bar: false },
+  windows: { system_menu_bar: false, system_window_buttons: false, system_title_bar: true },
+};
+
 /**
  * Plays atm serve for the dashboard: api/projects lists one project by default (its id is the served data's meta.id,
  * else FIXTURE_PROJECT), more with addProject(), and each project's tasks.json, claims.json, tasks-archive.json and
@@ -2225,9 +2233,8 @@ export class TasksServer {
   agentCalls: string[] = [];
   /** The titles the page gave its window (`set_title`, T-511), in order */
   windowTitles: string[] = [];
-  /** What the window has of the platform's own (`shell`): macOS's by default; Linux's has none of it, Windows' its
-   * title bar (`system_title_bar`, ATM-1026) */
-  windowShell = { system_menu_bar: true, system_window_buttons: true, system_title_bar: false };
+  /** What the window has of the platform's own (`shell`, one of `WINDOW_SHELLS`): macOS's by default */
+  windowShell = WINDOW_SHELLS.macos;
   /** The window commands the page called (T-513), in order */
   windowCalls: string[] = [];
   /** The addresses the page opened a new window at (`open_window`), in order */

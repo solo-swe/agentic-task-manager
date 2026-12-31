@@ -9,6 +9,7 @@ import {
   projectDocument,
   test,
   type TasksServer,
+  WINDOW_SHELLS,
 } from './helpers';
 import { ReviewFake } from './review-fake';
 
@@ -26,6 +27,30 @@ async function inTheApp(tasksServer: TasksServer, zoom = true) {
 const pathOf = (page: Page) => addressOf(page).split('?')[0];
 const crumbs = (page: Page) => page.locator('#crumb-bar .crumb');
 const crumb = (page: Page, level: string) => page.locator(`#crumb-bar a.crumb[data-level="${level}"]`);
+const tabNames = (page: Page) =>
+  page.locator('#tab-strip [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.ariaLabel));
+
+const reviewPage = (status: string) => ({
+  review: {
+    id: 'r2',
+    reference: 'CR-2',
+    number: 2,
+    title: 'Trim the names',
+    status,
+    tasks: ['T-004'],
+    author: 'claude:a',
+    reviewers: [],
+    created: '2026-11-17T10:00:00Z',
+    updated: '2026-11-17T10:00:00Z',
+  },
+  summary: '',
+  branch: null,
+  rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
+  chains: [],
+  view: { round: 1, against: null, files: [] },
+  needs_you: true,
+  you: 'Ana',
+});
 
 test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
   test('from a Kanban: the crumbs in place of the sidebar and tabs; each opens its level, a tile and a card what they name', async ({
@@ -328,28 +353,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
   }) => {
     await inTheApp(tasksServer);
     const id = tasksServer.projectId;
-    const pageOf = (status: string) => ({
-      review: {
-        id: 'r2',
-        reference: 'CR-2',
-        number: 2,
-        title: 'Trim the names',
-        status,
-        tasks: ['T-004'],
-        author: 'claude:a',
-        reviewers: [],
-        created: '2026-11-17T10:00:00Z',
-        updated: '2026-11-17T10:00:00Z',
-      },
-      summary: '',
-      branch: null,
-      rounds: [{ number: 1, kind: { kind: 'files' }, files: [], by: 'claude:a', at: '' }],
-      chains: [],
-      view: { round: 1, against: null, files: [] },
-      needs_you: true,
-      you: 'Ana',
-    });
-    tasksServer.setReview('CR-2', pageOf('waiting'));
+    tasksServer.setReview('CR-2', reviewPage('waiting'));
     await page.goto(`/projects/${id}/reviews/CR-2`);
     const head = page.locator('#review-page .review-top .review-title-row');
     await expect(head.locator('.review-ref')).toHaveText('CR-2');
@@ -366,7 +370,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     const crumbsEnd = (await page.locator('#toolbar').boundingBox())!;
     const top = (await head.boundingBox())!;
     expect(Math.abs(top.y - (crumbsEnd.y + crumbsEnd.height))).toBeLessThanOrEqual(1);
-    tasksServer.setReview('CR-2', pageOf('approved'));
+    tasksServer.setReview('CR-2', reviewPage('approved'));
     const made = tasksServer.reviewChanges.length;
     await decide(page, 'approve', '', head);
     await expect.poll(() => tasksServer.reviewChanges.length).toBeGreaterThan(made);
@@ -651,7 +655,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     tasksServer.addProject('second', 'minimal', 'Second Project');
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/kanban`);
-    const names = () => page.locator('#tab-strip [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.ariaLabel));
+    const names = () => tabNames(page);
     await expect.poll(names).toEqual(['Kanban · Standard Project']);
     await page.locator('#tab-strip-new').click();
     await expect.poll(() => pathOf(page)).toBe('/workspaces');
@@ -674,7 +678,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     tasksServer.addProject('second', 'minimal', 'Second Project');
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/kanban`);
-    const names = () => page.locator('#tab-strip [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.ariaLabel));
+    const names = () => tabNames(page);
     await expect.poll(names).toEqual(['Kanban · Standard Project']);
     await page.locator('#tab-strip-new').click();
     await expect.poll(names).toEqual(['Kanban · Standard Project', 'Workspaces']);
@@ -701,7 +705,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     tasksServer.addProject('second', 'minimal', 'Second Project');
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/kanban`);
-    const names = () => page.locator('#tab-strip [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.ariaLabel));
+    const names = () => tabNames(page);
     await expect.poll(() => tasksServer.menuState?.zoom_shell).toBe(true);
 
     await tasksServer.chooseMenu({ kind: 'new_tab' });
@@ -733,13 +737,16 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     const id = tasksServer.projectId;
     await page.goto(`/projects/${id}/kanban`);
     const tabs = page.locator('#tab-strip [role="tab"]');
-    await expect(tabs).toHaveCount(1);
+    await page.locator('#tab-strip-new').click();
+    await expect.poll(() => tabNames(page)).toEqual(['Kanban · Standard Project', 'Standard Project']);
+    await tabs.first().click();
     await page
       .locator('.kanban-card[data-id="T-001"] a')
       .first()
-      .click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
-    await expect(tabs).toHaveCount(2);
+      .click({ modifiers: ['ControlOrMeta'] });
+    await expect(tabs).toHaveCount(3);
     await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.last()).toHaveAccessibleName('Standard Project');
     await expect(page.locator('#detail-overlay')).not.toHaveClass(/open/);
 
     await tabs.nth(1).click();
@@ -748,9 +755,9 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     await crumb(page, 'project').click();
     await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
     await tasksServer.chooseMenu({ kind: 'close_tab' });
-    await expect(tabs).toHaveCount(1);
-    await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
     await expect(tabs).toHaveCount(2);
+    await tasksServer.chooseMenu({ kind: 'reopen_closed_tab' });
+    await expect(tabs).toHaveCount(3);
     await expect.poll(() => pathOf(page)).toBe(`/projects/${id}`);
     await page.locator('#app-back').click();
     await expect.poll(() => addressOf(page)).toBe(opened);
@@ -786,7 +793,7 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
       const id = tasksServer.projectId;
       await page.goto(`/projects/${id}/kanban`);
       await page.locator('#tab-strip-new').click();
-      const names = () => page.locator('#tab-strip [role="tab"]').evaluateAll((tabs) => tabs.map((t) => t.ariaLabel));
+      const names = () => tabNames(page);
       await expect.poll(names).toEqual(['Kanban · Standard Project', 'Workspaces']);
       const [from, to] = [page.locator('#tab-strip .strip-tab').nth(1), page.locator('#tab-strip .strip-tab').first()];
       const [a, b] = [(await from.boundingBox())!, (await to.boundingBox())!];
@@ -805,37 +812,36 @@ test.describe('the zoom shell (ATM-1398, docs/zoom-shell-design.md)', () => {
     tasksServer,
   }) => {
     await inTheApp(tasksServer);
+    tasksServer.addProject('second', 'minimal', 'Second Project');
     const id = tasksServer.projectId;
     tasksServer.setDocument(projectDocument('docs/design.md', '# The design\n\nOne part.\n'));
+    tasksServer.setReview('CR-2', reviewPage('waiting'));
     const screens = [
-      '/workspaces',
-      '/projects',
-      `/projects/${id}`,
-      `/projects/${id}/kanban`,
-      `/projects/${id}/list`,
-      `/projects/${id}/reviews`,
-      `/projects/${id}/reviews/CR-2`,
-      `/projects/${id}/tasks/T-001`,
-      `/projects/${id}/documents`,
-      `/projects/${id}/documents/docs/design.md`,
-      '/settings',
+      { address: '/workspaces', shown: '.workspaces-level-card' },
+      { address: '/projects', shown: '#workspace-level' },
+      { address: `/projects/${id}`, shown: '#project-level' },
+      { address: `/projects/${id}/kanban`, shown: '#kanban .kanban-card' },
+      { address: `/projects/${id}/list`, shown: '#panel-list .task-card' },
+      { address: `/projects/${id}/reviews`, shown: '#review-list' },
+      { address: `/projects/${id}/reviews/CR-2`, shown: '#review-page .review-title-row .review-ref' },
+      { address: `/projects/${id}/tasks/T-001`, shown: '#task-page .detail-head #detail-key' },
+      { address: `/projects/${id}/documents`, shown: '#documents-page' },
+      { address: `/projects/${id}/documents/docs/design.md`, shown: '#doc-page #doc-title' },
+      { address: '/settings', shown: '#settings-look' },
     ];
     const row = () =>
       page.locator('#app-titlebar').evaluate((bar) => [...bar.children].map((part) => part.id || part.className));
     const platforms = [
-      { name: 'macOS', shell: tasksServer.windowShell, parts: ['tab-strip'] },
-      {
-        name: 'Linux',
-        shell: { system_menu_bar: false, system_window_buttons: false, system_title_bar: false },
-        parts: ['app-menus', 'tab-strip', 'window-buttons'],
-      },
+      { name: 'macOS', shell: WINDOW_SHELLS.macos, parts: ['tab-strip'] },
+      { name: 'Linux', shell: WINDOW_SHELLS.linux, parts: ['app-menus', 'tab-strip', 'window-buttons'] },
+      { name: 'Windows', shell: WINDOW_SHELLS.windows, parts: ['app-menus', 'tab-strip'] },
     ];
     for (const { name, shell, parts } of platforms) {
       tasksServer.windowShell = shell;
-      for (const screen of screens) {
-        await page.goto(screen);
-        await expect(page.locator('#tab-strip')).toBeVisible();
-        await expect.poll(row, { message: `${screen} on ${name}` }).toEqual(parts);
+      for (const { address, shown } of screens) {
+        await page.goto(address);
+        await expect(page.locator(shown).first(), `${address} on ${name}`).toBeVisible();
+        expect(await row(), `${address} on ${name}`).toEqual(parts);
       }
     }
   });

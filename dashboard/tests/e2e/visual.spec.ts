@@ -13,6 +13,7 @@ import {
   summary,
   test,
   follow,
+  WINDOW_SHELLS,
 } from './helpers';
 
 async function sectionScreenshot(page: Page, name: string) {
@@ -553,12 +554,6 @@ test.describe('visual: the numbers while the keys are held (ATM-1321)', () => {
 });
 
 test.describe('visual: the zoom shell’s rows on each platform’s look (ATM-1455)', () => {
-  const platforms = [
-    { name: 'macos', shell: { system_menu_bar: true, system_window_buttons: true, system_title_bar: false } },
-    { name: 'linux', shell: { system_menu_bar: false, system_window_buttons: false, system_title_bar: false } },
-    { name: 'windows', shell: { system_menu_bar: false, system_window_buttons: false, system_title_bar: true } },
-  ];
-
   test.beforeEach(async ({ page, tasksServer }) => {
     await page.clock.setFixedTime(new Date('2026-04-14T12:00:00Z'));
     await tasksServer.asApp();
@@ -569,7 +564,7 @@ test.describe('visual: the zoom shell’s rows on each platform’s look (ATM-14
     tasksServer.use('standard');
   });
 
-  for (const { name, shell } of platforms) {
+  for (const [name, shell] of Object.entries(WINDOW_SHELLS)) {
     test(`row 1, the tabs, on ${name}`, async ({ page, tasksServer }) => {
       tasksServer.windowShell = shell;
       await page.goto(`/projects/${tasksServer.projectId}/kanban`);
@@ -582,9 +577,7 @@ test.describe('visual: the zoom shell’s rows on each platform’s look (ATM-14
   test('rows 2 and 3, the toolbar and the screen’s own bar', async ({ page, tasksServer }) => {
     await page.goto(`/projects/${tasksServer.projectId}/kanban`);
     await expect(page.locator('#scope-bar #task-search')).toBeVisible();
-    await expect(page.locator('#toolbar')).toHaveScreenshot('zoom-row-2.png', {
-      mask: [page.locator('#version-chip')],
-    });
+    await expect(page.locator('#toolbar')).toHaveScreenshot('zoom-row-2.png');
     await expect(page.locator('#scope-bar')).toHaveScreenshot('zoom-row-3.png');
   });
 });

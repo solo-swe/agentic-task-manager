@@ -14,6 +14,7 @@ import {
   projectDocument,
   test,
   type TasksServer,
+  WINDOW_SHELLS,
 } from './helpers';
 import { PREFS_KEY } from '../../src/lib/prefs';
 
@@ -178,7 +179,7 @@ test.describe('the dashboard in the atm app', () => {
       await page.mouse.click(sidebar.x + sidebar.width - 10, strip.y + 10);
       await expect.poll(() => tasksServer.windowCalls).toContain('start_dragging');
 
-      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: false };
+      tasksServer.windowShell = WINDOW_SHELLS.linux;
       tasksServer.windowCalls = [];
       await page.reload();
       await expect(page.locator('#window-buttons')).toBeVisible();
@@ -193,7 +194,7 @@ test.describe('the dashboard in the atm app', () => {
       await page.keyboard.press('Control+Shift+Digit1');
       await expect.poll(() => addressOf(page)).toMatch(/\/kanban(\?|$)/);
 
-      tasksServer.windowShell = { system_menu_bar: false, system_window_buttons: false, system_title_bar: true };
+      tasksServer.windowShell = WINDOW_SHELLS.windows;
       await page.reload();
       await expect(page.locator('#app-menus')).toBeVisible();
       await expect(page.locator('#window-buttons')).toHaveCount(0);
