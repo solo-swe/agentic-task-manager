@@ -1281,7 +1281,7 @@
     z-index: 3;
     display: flex;
     justify-content: flex-end;
-    padding: var(--space-3) var(--space-6) 0;
+    padding: var(--space-6) var(--space-6) 0;
     background: var(--bg);
   }
   .review-toggle {

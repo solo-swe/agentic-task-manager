@@ -3408,6 +3408,9 @@ test.describe('the diff viewer on a review’s page', () => {
       .toBeGreaterThanOrEqual(0);
     await expect(badge).toHaveText('1 new');
     await expect(badge).toBeInViewport();
+    const badgeBox = await badge.boundingBox();
+    const paneBox = await page.locator('#review-threads').boundingBox();
+    expect(badgeBox!.y).toBeGreaterThanOrEqual(paneBox!.y);
     await badge.click();
     await expect(page.locator('#review-threads [data-comment="c11"]')).toBeInViewport();
     await expect(badge).toHaveCount(0);
