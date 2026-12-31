@@ -393,6 +393,7 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 | WF-17 | It holds no scripts. atm can check all of it before a task starts: every step exists, nothing goes in circles, every build is verified, and the team can meet every approval rule |
 | WF-18 | atm can show, before a task starts, which steps it would get and why |
 | WF-19 | A changed workflow says what happens to tasks part way through the old one |
+| WF-20 | It says which priorities go before tasks already open, if any (§4.3) |
 
 **Flows it has to support.** `{ build ⇄ verifications }` is a loop, repeated until all its verifications pass. `→` is
 "then", `|` separates what runs side by side, and `[ … ]` is only under a condition:
@@ -510,12 +511,14 @@ loop starts only when every verification of this one has passed.
 
 **2. Sorted,** each rule deciding only between steps the ones before it leave equal:
 
-1. steps of tasks already open, before a task not begun yet. Finishing comes before starting, or the sprint ends up with
+1. tasks whose workflow says their priority goes first, open or not. In a workflow that says so for P0, a new P0 task
+   takes the next free place. Nothing that runs is stopped for it;
+2. steps of tasks already open, before a task not begun yet. Finishing comes before starting, or the sprint ends up with
    many tasks begun and none merged;
-2. the task's priority, or that of the most urgent task waiting for it;
-3. the fewest steps left until the task is done;
-4. the most work waiting for it;
-5. the lowest task number, so the same facts always give the same order.
+3. the task's priority, or that of the most urgent task waiting for it;
+4. the fewest steps left until the task is done;
+5. the most work waiting for it;
+6. the lowest task number, so the same facts always give the same order.
 
 **3. Fitted:** atm goes down the list and takes each step that the limits, the things there is one of (§6.6) and the
 token budget (§6.9) still leave room for. A step that doesn't fit is passed over. One kept from a place or the machine
@@ -1072,15 +1075,13 @@ projects.
 
 1. **May atm's hook keep a session going while steps are ready (§4.2)?** *Recommended: yes, installed only when the user
    asks for it.*
-2. **Does a new P0 task go before the steps of tasks already open?** *Recommended: yes.* Nothing running is stopped for
-   it: it takes the next free place. §4.3 has the other order until this is decided.
-3. **Is the first version phases 0 to 4 (§10.1), with steps of several tasks at once as its last?** *Recommended: yes.*
+2. **Is the first version phases 0 to 4 (§10.1), with steps of several tasks at once as its last?** *Recommended: yes.*
    Most of the time saved comes from building one task while another is verified, and that needs no weighing of
    resources or tokens.
-4. **Does the broker suggest agents only, and people when named or when no agent can (§5.2)?** *Recommended: yes.*
-5. **Does the approval rule replace the agent reviewers design's `person` setting (§6.5)?** *Recommended: yes, so there
+3. **Does the broker suggest agents only, and people when named or when no agent can (§5.2)?** *Recommended: yes.*
+4. **Does the approval rule replace the agent reviewers design's `person` setting (§6.5)?** *Recommended: yes, so there
    is one way to say who must approve.*
-6. **Are teams per project only at first (§8)?** *Recommended: yes, with copying between projects.*
+5. **Are teams per project only at first (§8)?** *Recommended: yes, with copying between projects.*
 
 ## Sources
 
