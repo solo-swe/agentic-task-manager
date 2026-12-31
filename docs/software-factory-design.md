@@ -115,16 +115,16 @@ flowchart TB
   designReview --> code
   subgraph loop3[" "]
     code[Build: code and unit tests] --> unit[Unit tests]
-    unit --> review[Code review, UI review]
+    unit --> review["Code review, UI review,<br/>existing e2e tests"]
     review -. fails .-> code
   end
   review --> tests
   subgraph loop4[" "]
-    tests["Build: e2e tests<br/>(when needed)"] --> testReview[Test review]
-    testReview --> e2e[Run the e2e tests]
+    tests["Build: new e2e tests<br/>(when needed)"] --> testReview[Test review]
+    testReview --> e2e[Run the new tests]
     e2e -. fails .-> tests
   end
-  e2e --> approval[User approval]
+  e2e --> approval["User approval<br/>of the whole task"]
   approval --> merge[Merge]
 ```
 
@@ -147,14 +147,21 @@ A verification is one of four kinds, by what shows that it passed:
 | **Manual test** | on a VM, in the browser | a report with screenshots |
 | **User approval** | of a design, or of the finished work | a person's decision |
 
-**Merge** is neither: it brings the task's branch into the shared one (§6.6), and its merge commit shows it is done.
+**Some verifications are of the whole task** and not of one build step, such as a manual test or the user's approval of
+the finished work. They come after its last loop and before the merge. Each names the loop that opens again when it
+fails, usually the code's, and whoever finds the failure can name another (§6.2).
+
+**Merge** is neither a build step nor a verification: it brings the task's branch into the shared one (§6.6), and its
+merge commit shows it is done.
 
 Each colored box in the diagram is one loop.
 
 **All of these are examples.** A project defines its own build steps, verifications, roles, capabilities, levels and
 parameters, new ones that nobody thought of here included. What atm fixes is the model they have to fit:
 
-- a workflow is a graph of build steps, each with verifications of its own, and a merge;
+- a workflow is a graph of build steps, each with verifications of its own, then verifications of the whole task, and
+  a merge;
+- a verification that fails opens a loop again: its own, or for one of the whole task the loop it names;
 - a verification passes by one of the four kinds of evidence above;
 - a member has capabilities and, when it is an agent, a level, context and tools;
 - a step needs capabilities, and atm matches the two.
@@ -191,7 +198,7 @@ Each task gets a **profile**, proposed by an agent and settled with the user whe
 | **Capabilities** | a list the project can extend: Rust, Svelte, web, UX, CI, unit testing, e2e testing, Docker and VM, manual testing, security, architecture, … | which members can do it, and which reviews it needs |
 
 **A profile also has the workflow's parameters:** the choices a workflow leaves to each task, such as *needs a
-prototype*, *needs a design* or *needs e2e tests*. The workflow names them, and proposes a value from the rest of the
+prototype*, *needs a design* or *needs new e2e tests*. The workflow names them, and proposes a value from the rest of the
 profile.
 
 **Nobody adds or removes a step.** atm makes every step, from the workflow and the task's profile. An agent, the team or
@@ -199,12 +206,14 @@ the user decides only the values in the profile, and atm works out again which s
 
 **The profile decides which loops and checks a task gets, so not everyone may change it:**
 
-- **An agent may raise a settled profile, and only a person may lower it.** Removing a capability that brings in a
-  review, or turning a parameter off, is lowering it. A profile lowered on another clone counts here once a person
-  accepts it (§8).
-- **A task whose profile nobody settled** gets every verification the workflow has, user approval included, until a
-  person settles it. It gets no prototype or design loop for this alone. Tasks added in the middle of a sprint start
-  this way.
+- **An agent may raise a settled profile, and only a person may lower it.** A lower complexity or impact is lowering it,
+  and so is any change that takes a step away, whatever else it adds. For a parameter the effect counts and not the
+  direction: turning *needs a design* off lowers the profile, and so does turning *documentation only* on. atm works
+  out the steps before and after the change, and compares them. A profile lowered on another clone counts here once a
+  person accepts it (§8).
+- **A task whose profile nobody settled** gets every verification of the loops it goes through and of the whole task,
+  user approval included, until a person settles it. It gets no optional loop for this alone: no prototype, no design
+  and no new tests. Tasks added in the middle of a sprint start this way.
 - **atm raises it from the files changed.** When they show a wider impact than stated, or touch paths the workflow names
   for a capability (`docs/security-architecture.md` always needs security), atm says so and raises the profile, which
   brings in the steps that follow. It never lowers one that way.
@@ -289,11 +298,12 @@ workflow could say:
 | | the task needs UX | UI review | has UX |
 | | impact Layer or above | architecture review | has architecture |
 | | the task needs security | security audit | has security |
-| Tests | *needs e2e tests*: proposed when the task needs e2e testing | build | has e2e testing, and didn't write the code |
+| | the change touches files the e2e tests cover, or impact Module or above | run of the existing e2e tests | the session, as it is a command |
+| Tests | *needs new e2e tests*: proposed when the task needs e2e testing | build | has e2e testing, and didn't write the code |
 | | | test review | has e2e testing or the coding capabilities, and didn't write the tests |
-| | | run of the tests | the session, as it is a command |
-| The task | the task needs manual testing | manual test | has manual testing |
-| | every task at first, later only Highly complex or impact Architecture (below) | user approval | the person the workflow names |
+| | | run of the new tests | the session, as it is a command |
+| The whole task | the task needs manual testing | manual test; a failure opens the code loop | has manual testing |
+| | every task at first, later only Highly complex or impact Architecture (below) | user approval; a refusal opens the code loop, or the one the person names | the person the workflow names |
 | | the task has a branch of its own (§6.6) | merge | the session |
 
 So a task without UX gets no UX Specialist, and a small isolated fix gets a coder, tests and one reviewer.
@@ -301,9 +311,9 @@ So a task without UX gets no UX Specialist, and a small isolated fix gets a code
 **Whether a task gets a prototype, a design or new tests** is a parameter of its profile (§3.1):
 
 1. the workflow proposes the value from the rest of the profile, as above;
-2. the team may turn it on, in refinement or later. A builder who finds the task less clear than it looked can ask for a
+2. the team may add one, in refinement or later. A builder who finds the task less clear than it looked can ask for a
    design;
-3. the user has the last word, and only a person turns one off.
+3. the user has the last word, and only a person takes one away.
 
 **A prototype answers a question,** such as "can this library do it?" or "does this screen feel right?". The question
 is written down before it starts, with a limit on time or tokens. Its review asks whether the question is answered, not
@@ -354,7 +364,7 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 
 | | A workflow can say |
 |---|---|
-| WF-1 | its build steps and the verifications of each, named as the project likes. None of the names or examples in this document is a fixed list |
+| WF-1 | its build steps, the verifications of each, and those of the whole task, named as the project likes. None of the names or examples in this document is a fixed list |
 | WF-2 | what each step needs: the member's capabilities, whether a specialist does it at their own level, a command to run, a VM or another thing there is one of, and whether it is heavy or needs the machine to itself |
 
 **Order**
@@ -363,7 +373,7 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 |---|---|
 | WF-3 | **what comes after what:** each step names the steps it depends on, one or several. The steps and their dependencies are a graph without circles (a DAG) |
 | WF-4 | **what may run side by side** needs nothing of its own: it follows from the graph. Steps with no path between them may run at once, and a step that depends on several is where they come together |
-| WF-5 | **loops:** each build step has its own verifications, and the work goes back to it until they all pass. A verification can also send it further back, such as from the code to the design, or from a test run to the code. Going back isn't a dependency, which would make a circle: it opens an earlier step again, and the graph stays as it is |
+| WF-5 | **loops:** each build step has its own verifications, and the work goes back to it until they all pass. A verification can also send it further back, such as from the code to the design, or from a test run to the code. A verification of the whole task names the loop it opens. Going back isn't a dependency, which would make a circle: it opens an earlier step again, and the graph stays as it is |
 | WF-6 | for each loop: what runs again after a fix, or on the merged result when the shared branch moved, what still stands, and the limits of rounds, time and tokens at which it stops for the user |
 
 **Conditions**
@@ -390,7 +400,7 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 | WF-14 | A project can have several workflows, and says which tasks each is for, with one as the default. It is always clear which one a task gets |
 | WF-15 | A task keeps the workflow it was settled with in refinement. A new type, label or component doesn't change it, and only a person may give it another. Until it is settled, it gets the verifications of the default workflow and of each one it matches |
 | WF-16 | It is text a person can read and an agent can write, and atm can draw it as a graph |
-| WF-17 | It holds no scripts. atm can check all of it before a task starts: every step exists, nothing goes in circles, every build is verified, and the team can meet every approval rule |
+| WF-17 | It holds no scripts. atm can check all of it before a task starts: every step exists, nothing goes in circles, every build is verified, every verification has a loop to open when it fails, and the team can meet every approval rule |
 | WF-18 | atm can show, before a task starts, which steps it would get and why |
 | WF-19 | A changed workflow says what happens to tasks part way through the old one |
 | WF-20 | It says which priorities go before tasks already open, if any (§4.3) |
@@ -400,8 +410,8 @@ defined in [the workflow's design](factory-workflow-design.md) (task ATM-1471).
 
 1. **A small fix:** { code ⇄ unit tests → code review } → merge.
 2. **A feature:** [{ prototype ⇄ prototype review }] → [{ design ⇄ design review | [UX review] }] → { code ⇄ unit
-   tests → ( code review | [UI review] | [security audit] ) } → [{ e2e tests ⇄ test review → run them }] → user
-   approval → merge.
+   tests → ( code review | [UI review] | [security audit] | [existing e2e tests] ) } → [{ new e2e tests ⇄ test review →
+   run them }] → user approval → merge.
 3. **A change with high impact:** { design ⇄ review by two → user approval } → { code ⇄ unit tests → ( integration
    tests | code review with two approvals, one of them the Architect's ) } → manual test on a VM → user approval →
    merge.
@@ -506,8 +516,8 @@ A budget with no reset, such as a sprint's, waits for the user.
 - every task its task depends on is done, or an early start is the better plan (§6.7);
 - its worktree is free: a build step doesn't start while a verification runs there, nor the other way round.
 
-A failed verification makes its loop's build step ready again, and the steps after it wait for the new result. The next
-loop starts only when every verification of this one has passed.
+A failed verification makes its loop's build step ready again, or that of the loop it names, and the steps after it
+wait for the new result. The next loop starts only when every verification of this one has passed.
 
 **2. Sorted,** each rule deciding only between steps the ones before it leave equal:
 
@@ -722,6 +732,10 @@ members of its own, and gets what this one made in its brief.
 **Going further back.** A verification can find that an earlier loop's work is wrong: the code review a wrong design, or
 a test run wrong code. That loop opens again with the reason. The loops after it go through their verifications again,
 by the same rules, so what still stands is kept.
+
+**After the last loop come the verifications of the whole task,** such as a manual test and the user's approval. A
+failure opens the loop the workflow names for it, or the one named by whoever found it. From there it goes on as above,
+and the whole task's verifications follow the same rules after a fix. The user's approval is the last of them.
 
 **The loop stops for the user** at the workflow's limit of rounds, time or tokens. Tokens are those the harness reports,
 else an estimate (§6.9).
@@ -1044,8 +1058,8 @@ Each phase ends with something that works and can be used, and the next starts o
 |---|---|---|---|
 | **0. Prove it** | the spike of §7 on Claude Code and Codex, thrown away after | | each unproven row of §7 has an answer, and the design is changed where the answer is no |
 | **1. Reviews and the team** | several verdicts and an approval rule on a review (WF-11, WF-12); the team with levels, model maps and tool sets; accepting a definition; the `atm-factory` crate, with its ADR | the agent reviewers design | a review needs two approvals, one of them a named member's; a member of the team, started by hand with atm's brief, does a review |
-| **2. One task, start to done** | the workflow and its grammar (WF-1 to WF-10, WF-13, WF-14, WF-16 to WF-18); profiles and parameters; build-verify loops; the loop of §4.3 for one task; suggestions by capability and level; the skill; a task's steps on the board | phase 1, the workflow's design | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents |
-| **3. A sprint** | refinement, which settles profiles and workflows (WF-15, WF-19); the hook; capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2, the metrics' and the sprint workflow's designs | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |
+| **2. One task, start to done** | the workflow and its grammar (WF-1 to WF-10, WF-13 to WF-19); profiles and parameters, settled by the user on the task; build-verify loops; the loop of §4.3 for one task; suggestions by capability and level; the skill; a task's steps on the board | phase 1, the workflow's design | a real task of atm goes through design, code and tests with their loops, and the user approves it on atm's page; the same task goes through a harness without subagents |
+| **3. A sprint** | refinement, which settles profiles and workflows with the team; which priorities go first (WF-20); the hook; capability gaps; metrics and the token budget with estimates; the attempts' notes; demo and retro | phase 2, the metrics' and the sprint workflow's designs | a sprint of atm runs from refinement to retro, and its report says what each member, model and task type cost |
 | **4. Several tasks at once** | a branch and a worktree for each task (ATM-1149); the merge step, and what runs again after it (WF-6); limits set by the user; the record of steps running | phase 3 | one task is built while another is verified, with no limit exceeded when two steps end together |
 | **5. Better plans** | atm works out how much to run at once; early starts; ranking members by their results | phase 4 and its numbers, a design of its own | the same sprint's work takes less time for the same tokens, by the metrics |
 
