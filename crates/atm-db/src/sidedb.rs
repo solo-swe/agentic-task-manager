@@ -10,14 +10,17 @@ mod project_dao;
 pub mod record;
 pub mod renumber;
 pub mod schema;
+pub mod stamp;
 mod sync_failure;
 mod task_dao;
 mod updates;
 
-use atm_fs::sidedb::lines::{ImportLine, import};
+use atm_fs::sidedb::lines::{ImportLine, LineTarget, import};
+use atm_fs::sidedb::scalar::field_scalar;
 use atm_fs::sidedb::{DatabaseName, SyncInterval, feed};
 
 use std::cell::OnceCell;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
@@ -296,23 +299,16 @@ impl<R: Repository> SidedbStore<R> {
 
     fn task_clashes(&self) -> Result<Vec<atm_common::clash::FieldClash>> {
         let db = self.data()?;
-        let tasks = || ClashQuery::new().kind(schema::TASK).limit(FULL_SCAN_PAGE);
-        let mut query = tasks();
-        let mut clashes = Vec::new();
-        loop {
-            let page = db.clashes().list(&query).map_err(|e| failed(&e))?;
-            let items: Vec<sidedb::ItemId> = page.entries.iter().map(|c| c.item).collect();
-            let ids = lazy::task_ids_of(db, &items)?;
-            for c in &page.entries {
-                if let Some(id) = ids.get(&c.item) {
-                    clashes.push(clash::field_clash(c, id.clone()));
-                }
-            }
-            match page.next {
-                Some(next) => query = tasks().after(next),
-                None => return Ok(clashes),
-            }
-        }
+        let listed: Vec<sidedb::Clash> = every_task_clash(db)?
+            .into_iter()
+            .filter(|c| !stamp::is_bookkeeping(&c.field))
+            .collect();
+        let items: Vec<sidedb::ItemId> = listed.iter().map(|c| c.item).collect();
+        let ids = lazy::task_ids_of(db, &items)?;
+        Ok(listed
+            .iter()
+            .filter_map(|c| Some(clash::field_clash(c, ids.get(&c.item)?.clone())))
+            .collect())
     }
 
     fn revisions(
@@ -370,6 +366,8 @@ impl<R: Repository> crate::Replica for SidedbStore<R> {
         if synced.is_none() && urgency == SyncUrgency::WhenDue {
             return Ok(SyncOutcome::NothingToSync("no sync is due"));
         }
+        let pulled = synced.map(|report| report.pulled).unwrap_or_default();
+        repair_from_stamps(db, &pulled)?;
         settle_keys(db)?;
         Ok(SyncOutcome::Synced)
     }
@@ -457,8 +455,79 @@ fn sharing_numbers(db: &Database, collection: Collection, numbers: &[u64]) -> Re
     Ok(sharing)
 }
 
-fn settle_keys_followed(db: &Database) {
+fn settled_after_changes(db: &Database, changed: &[sidedb::ItemId]) {
+    let _ = repair_from_stamps(db, changed);
     let _ = settle_keys(db);
+}
+
+fn every_task_clash(db: &Database) -> Result<Vec<sidedb::Clash>> {
+    let tasks = || ClashQuery::new().kind(schema::TASK).limit(FULL_SCAN_PAGE);
+    let mut query = tasks();
+    let mut clashes = Vec::new();
+    loop {
+        let page = db.clashes().list(&query).map_err(|e| failed(&e))?;
+        clashes.extend(page.entries);
+        match page.next {
+            Some(next) => query = tasks().after(next),
+            None => return Ok(clashes),
+        }
+    }
+}
+
+fn repair_from_stamps(db: &Database, pulled: &[sidedb::ItemId]) -> Result<()> {
+    let _t = phase("sidedb sync: fields repaired from their stamps");
+    let clashes = every_task_clash(db)?;
+    let mut clashing: HashMap<sidedb::ItemId, BTreeSet<String>> = HashMap::new();
+    for clash in &clashes {
+        if stamp::is_bookkeeping(&clash.field) {
+            let sides = clash.sides.iter().map(|side| side.value.as_ref());
+            if let Some(latest) = stamp::latest_stamp(sides) {
+                match db.clashes().settle(&clash.id, Some(latest)) {
+                    Ok(()) | Err(sidedb::Error::ClashChanged(_)) => {}
+                    Err(e) => return Err(failed(&e)),
+                }
+            }
+        } else {
+            clashing
+                .entry(clash.item)
+                .or_default()
+                .insert(clash.field.clone());
+        }
+    }
+    let mut items: Vec<sidedb::ItemId> = pulled
+        .iter()
+        .copied()
+        .chain(clashes.iter().map(|clash| clash.item))
+        .collect();
+    items.sort_unstable();
+    items.dedup();
+    let none = BTreeSet::new();
+    for batch in items.chunks(lazy::IDS_PER_QUERY) {
+        let shown = db.items().show(batch).map_err(|e| failed(&e))?;
+        for item in shown.filter_map(std::result::Result::ok) {
+            if item.kind().as_str() != schema::TASK || item.is_deleted() {
+                continue;
+            }
+            let fields = item
+                .fields()
+                .map(|(name, value)| (name.to_owned(), field_scalar(value)))
+                .collect();
+            let ops = stamp::repair_ops(&fields, clashing.get(&item.id()).unwrap_or(&none));
+            if ops.is_empty() {
+                continue;
+            }
+            let line = ImportLine {
+                target: LineTarget::Update(item.id(), item.version().clone()),
+                ops,
+            };
+            match import(db, &[line]) {
+                Ok(_)
+                | Err(sidedb::Error::Conflict { .. } | sidedb::Error::UnknownVersion { .. }) => {}
+                Err(e) => return Err(failed(&e)),
+            }
+        }
+    }
+    Ok(())
 }
 
 fn settle_keys(db: &Database) -> Result<()> {
@@ -637,7 +706,7 @@ impl<R: Repository> Store for SidedbStore<R> {
             name,
             start,
             "atm-sidedb-sync",
-            settle_keys_followed,
+            settled_after_changes,
         )?;
         feed::subscribe(db, syncer, start, on_change, "atm-sidedb-feed")
     }

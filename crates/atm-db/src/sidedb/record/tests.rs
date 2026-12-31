@@ -108,6 +108,7 @@ fn ops_of(line: &ImportLine) -> Vec<&'static str> {
             ItemOp::Set { .. } => "set",
             ItemOp::SetText { .. } => "set_text",
             ItemOp::Unset { .. } => "unset",
+            ItemOp::Push { .. } => "push",
             ItemOp::Link { .. } => "link",
             ItemOp::Unlink { .. } => "unlink",
             ItemOp::Delete => "delete",

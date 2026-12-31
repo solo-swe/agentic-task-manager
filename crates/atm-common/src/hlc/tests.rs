@@ -63,6 +63,26 @@ fn clocks_should_order_by_wall_time_then_count_then_replica() {
 }
 
 #[test]
+fn a_clocks_ordered_text_should_sort_as_the_clocks_do_and_read_back_the_same() {
+    let mut clocks = [
+        clock("1000.10@aa"),
+        clock("1000.9@aa"),
+        clock("999.0@bb"),
+        clock("18446744073709551615.4294967295@aa"),
+        clock("1000.9@"),
+    ];
+    clocks.sort();
+    let mut texts: Vec<String> = clocks.iter().map(Hlc::ordered_text).collect();
+    let in_clock_order = texts.clone();
+    texts.sort();
+    assert_eq!(texts, in_clock_order);
+    assert_eq!(texts[0], "00000000000000000999.0000000000@bb");
+    for (text, clock) in texts.iter().zip(&clocks) {
+        assert_eq!(Hlc::parse(text).as_ref(), Some(clock));
+    }
+}
+
+#[test]
 fn a_clock_should_write_as_its_text_and_read_back_the_same() {
     let written = clock("1798617977000.3@0193a1b2-c3d4");
     assert_eq!(

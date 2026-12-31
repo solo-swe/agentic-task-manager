@@ -7,6 +7,8 @@ use sidedb::{GitRepository, RepositoryOptions};
 use super::*;
 use crate::Replica as _;
 
+mod stamps;
+
 fn git(dir: &Path, args: &[&str]) {
     assert!(
         atm_fs::git::Git::system().ask(args, dir).is_some(),

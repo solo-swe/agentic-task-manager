@@ -16,6 +16,7 @@ use super::schema::{
     self, COLLECTION, DEPENDS_ON, EVENT_TIMES, EXTRA, FROM, IN, KEY, OPEN_ISSUES, PLACE, PROJECT,
     RANK, RELEASE, SPRINT, STATUS, TASK, TASK_STATUS,
 };
+use super::stamp;
 use atm_fs::sidedb::scalar::{field_scalar, from_fields, from_scalar, to_scalar};
 
 static TASK_FIELDS: LazyLock<Vec<String>> = LazyLock::new(schema::task_fields);
@@ -122,9 +123,23 @@ fn typed<T: DeserializeOwned>(
     known: &[String],
     read_at: Option<&Scalar>,
 ) -> Option<T> {
+    typed_with(fields, &BTreeMap::new(), known, read_at)
+}
+
+fn typed_with<T: DeserializeOwned>(
+    fields: &BTreeMap<String, Scalar>,
+    in_place: &BTreeMap<String, Scalar>,
+    known: &[String],
+    read_at: Option<&Scalar>,
+) -> Option<T> {
     let mut object: Vec<(&str, &Scalar)> = known
         .iter()
-        .filter_map(|field| Some((field.as_str(), field_value(fields, field)?)))
+        .filter_map(|field| {
+            let value = in_place
+                .get(field)
+                .or_else(|| field_value(fields, field))?;
+            Some((field.as_str(), value))
+        })
         .chain(read_at.map(|version| (RecordVersion::READ_FIELD, version)))
         .collect();
     if let Some(Scalar::Map(extra)) = fields.get(EXTRA) {
@@ -178,7 +193,12 @@ pub fn decode(
             entry: typed(fields, &RELEASE_FIELDS, read_at)?,
         }),
         TASK => ProjectItem::Task(Box::new(TaskItem {
-            task: typed(fields, &TASK_FIELDS, read_at)?,
+            task: typed_with(
+                fields,
+                &stamp::read_in_place(fields),
+                &TASK_FIELDS,
+                read_at,
+            )?,
             links,
             rank: match fields.get(RANK) {
                 Some(Scalar::Int(rank)) => Some(*rank),
@@ -341,6 +361,7 @@ impl RecordItem<'_> {
                         fields.insert(field.into(), value);
                     }
                 }
+                stamp::put_stamps(task, &mut fields);
                 fields
             }
         }
@@ -465,7 +486,9 @@ fn field_ops(
     after: &BTreeMap<String, Scalar>,
 ) -> Vec<ItemOp> {
     if matches!(item, RecordItem::Task(_)) {
-        lines::field_ops(before, after, schema::is_text)
+        let mut ops = lines::field_ops(before, after, schema::is_text);
+        ops.extend(stamp::list_ops(before, after));
+        ops
     } else {
         lines::field_ops(before, after, |_| false)
     }

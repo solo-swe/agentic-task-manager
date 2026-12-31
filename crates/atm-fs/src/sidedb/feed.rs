@@ -7,7 +7,9 @@ use std::time::Duration;
 use atm_common::subscription::{OnChange, Subscription};
 use atm_common::timings::phase;
 use atm_common::{Error, Result};
-use sidedb::{ChangesQuery, Cursor, Database, Repository, SyncControl, SyncOptions, Update};
+use sidedb::{
+    ChangesQuery, Cursor, Database, ItemId, Repository, SyncControl, SyncOptions, Update,
+};
 
 const FOLLOW_TIMEOUT: Duration = Duration::from_millis(250);
 
@@ -71,7 +73,8 @@ static SYNCERS: LazyLock<Mutex<HashMap<SyncedDatabase, Weak<Syncer>>>> =
 
 /// The syncer of database `name` of `repo`, the repository of the working copy at `root`: the one this process runs
 /// already, else one started on a thread named `thread`, which runs `after_changes` on its handle after each run of
-/// changes it followed. None for a repository with no working copy (in memory), which has no remote to sync with.
+/// changes it followed, with the items those changes wrote or found clashing. None for a repository with no working
+/// copy (in memory), which has no remote to sync with.
 ///
 /// # Errors
 /// The database can't be opened, or the thread started.
@@ -81,7 +84,7 @@ pub fn syncer<R: Repository>(
     name: &str,
     start: Option<Cursor>,
     thread: &str,
-    after_changes: fn(&Database),
+    after_changes: fn(&Database, &[ItemId]),
 ) -> Result<Option<Arc<Syncer>>> {
     let Some(root) = root else {
         return Ok(None);
@@ -105,7 +108,7 @@ fn start_syncer<R: Repository>(
     name: &str,
     start: Option<Cursor>,
     thread: &str,
-    after_changes: fn(&Database),
+    after_changes: fn(&Database, &[ItemId]),
 ) -> Result<Arc<Syncer>> {
     let db = repo
         .database(name)
@@ -122,7 +125,7 @@ fn keep_synced(
     db: &Database,
     start: Option<Cursor>,
     stopped: &Receiver<()>,
-    after_changes: fn(&Database),
+    after_changes: fn(&Database, &[ItemId]),
 ) {
     let mut cursor = start;
     while let Err(TryRecvError::Empty) = stopped.try_recv() {
@@ -132,15 +135,23 @@ fn keep_synced(
             continue;
         };
         let before = cursor;
+        let mut changed = Vec::new();
         for update in updates {
             let Ok(update) = update else { break };
             cursor = Some(update.cursor());
+            match &update {
+                Update::Item { item, .. } => changed.push(item.id()),
+                Update::Clashes { item, .. } => changed.push(*item),
+                _ => {}
+            }
             if matches!(stopped.try_recv(), Err(TryRecvError::Disconnected)) {
                 return;
             }
         }
         if cursor != before {
-            after_changes(db);
+            changed.sort_unstable();
+            changed.dedup();
+            after_changes(db, &changed);
         }
     }
 }

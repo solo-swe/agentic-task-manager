@@ -767,7 +767,7 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
             self.database.as_str(),
             start,
             "atm-reviews-sync",
-            |_| {},
+            |_, _| {},
         )?;
         Ok(syncer.map(Subscription::new))
     }
@@ -892,7 +892,7 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
             name,
             start,
             "atm-reviews-sync",
-            |_| {},
+            |_, _| {},
         )?;
         feed::subscribe(db, syncer, start, on_change, "atm-reviews-feed")
     }

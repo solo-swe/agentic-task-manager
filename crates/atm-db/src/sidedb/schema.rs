@@ -202,7 +202,7 @@ fn scalars(kind: KindSchema, fields: &[String]) -> KindSchema {
 /// can't change.
 pub const COMMITS: &str = "commits";
 
-/// A task's fields' clocks (ADR-022): a field of the ninth version.
+/// A task's fields' clocks (ADR-022): a field of the ninth version, written until the tenth's stamps keep them.
 pub const CLOCKS: &str = "clocks";
 
 /// When a task was deleted (ADR-022): a field of the ninth version.
@@ -462,7 +462,25 @@ pub fn clocks_lens() -> Lens {
         .add_field(TASK, DELETED, FieldType::Scalar, None)
 }
 
-const VERSIONS: usize = 9;
+/// The tenth version, from the clocks lens's (ATM-1457): beside each task field with a clock, its stamp, holding its
+/// value and its clock, the later of two kept by [`stamp_rule`](super::stamp::stamp_rule); beside each list only ever
+/// added to, a list field its new entries are pushed to.
+#[must_use]
+pub fn stamps_lens() -> Lens {
+    let rule = super::stamp::stamp_rule();
+    let mut lens = Lens::new();
+    for field in super::stamp::STAMPED.iter() {
+        lens = lens
+            .add_field(TASK, &field.stamp, FieldType::Scalar, None)
+            .resolve(TASK, &field.stamp, &rule);
+        if let Some(added) = &field.added {
+            lens = lens.add_field(TASK, added, FieldType::List, None);
+        }
+    }
+    lens
+}
+
+const VERSIONS: usize = 10;
 
 /// `db`'s schema brought to atm's latest version: each lens from the version before it, from the database's first,
 /// which names it the same on every replica, so a version the database keeps already adds nothing. A database with
@@ -501,8 +519,11 @@ pub fn upgrade(db: &Database) -> sidedb::Result<()> {
         let release_order = db
             .schema()
             .update(&SchemaChange::new(release_order_lens()).parent(manual_order))?;
-        db.schema()
+        let clocks = db
+            .schema()
             .update(&SchemaChange::new(clocks_lens()).parent(release_order))?;
+        db.schema()
+            .update(&SchemaChange::new(stamps_lens()).parent(clocks))?;
     }
     Ok(())
 }

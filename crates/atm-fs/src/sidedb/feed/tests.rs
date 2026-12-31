@@ -89,7 +89,7 @@ fn a_subscription_is_told_of_each_change_after_its_start_until_it_is_dropped() {
     let (on_change, received) = told();
     let handle = manual(&repo, "notes").unwrap();
     let start = latest(&db, None);
-    let syncing = syncer(&repo, None, "notes", start, "test-sync", |_| {}).unwrap();
+    let syncing = syncer(&repo, None, "notes", start, "test-sync", |_, _| {}).unwrap();
     assert!(syncing.is_none(), "in memory: nothing to sync with");
     let subscription = subscribe(handle, syncing, start, on_change, "test-feed").unwrap();
     assert!(
@@ -117,10 +117,10 @@ fn a_database_of_a_working_copy_has_one_syncer_while_it_is_held() {
     let db = notes(&repo);
     let start = latest(&db, None);
     let root = std::path::Path::new("/a/working/copy");
-    let first = syncer(&repo, Some(root), "notes", start, "test-sync", |_| {})
+    let first = syncer(&repo, Some(root), "notes", start, "test-sync", |_, _| {})
         .unwrap()
         .unwrap();
-    let second = syncer(&repo, Some(root), "notes", start, "test-sync", |_| {})
+    let second = syncer(&repo, Some(root), "notes", start, "test-sync", |_, _| {})
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&first, &second), "one per database");
@@ -134,12 +134,12 @@ fn a_database_of_a_working_copy_has_one_syncer_while_it_is_held() {
 
 static FOLLOWED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-fn count_followed(_: &Database) {
-    FOLLOWED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+fn count_followed(_: &Database, items: &[ItemId]) {
+    FOLLOWED.fetch_add(items.len(), std::sync::atomic::Ordering::SeqCst);
 }
 
 #[test]
-fn a_syncer_runs_its_work_after_a_run_of_changes_past_its_start() {
+fn a_syncer_runs_its_work_after_a_run_of_changes_past_its_start_with_the_items_changed() {
     let repo = InMemoryRepository::new();
     let db = notes(&repo);
     add_note(&db);
@@ -163,7 +163,11 @@ fn a_syncer_runs_its_work_after_a_run_of_changes_past_its_start() {
     while followed() == 0 && std::time::Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(followed() > 0, "run after the change");
+    assert_eq!(
+        followed(),
+        1,
+        "run after the change, with the note it added"
+    );
     drop(syncing);
 }
 

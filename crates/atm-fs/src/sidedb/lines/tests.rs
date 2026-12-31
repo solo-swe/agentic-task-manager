@@ -38,7 +38,8 @@ fn notes() -> Database {
         KindSchema::new()
             .field("body", FieldType::Text)
             .field("title", FieldType::Scalar)
-            .field("n", FieldType::Scalar),
+            .field("n", FieldType::Scalar)
+            .field("tags", FieldType::List),
     );
     InMemoryRepository::new()
         .create_with("notes")
@@ -109,12 +110,17 @@ fn each_line_is_as_sidedbs_import_reads_it() {
                     target: item_id(3)
                 },
                 ItemOp::Unlink { link },
+                ItemOp::Push {
+                    field: "tags".into(),
+                    value: text("a")
+                },
                 ItemOp::Delete,
             ],
         }),
         format!(
             "{{\"update\":\"{}\",\"read_at\":\"7:12\",\"ops\":[{{\"op\":\"link\",\"rel\":\"in\",\"target\":\"{}\"}},\
-             {{\"op\":\"unlink\",\"link\":\"{link}\"}},{{\"op\":\"delete\"}}]}}\n",
+             {{\"op\":\"unlink\",\"link\":\"{link}\"}},{{\"op\":\"push\",\"field\":\"tags\",\"value\":\"a\"}},\
+             {{\"op\":\"delete\"}}]}}\n",
             item_id(1),
             item_id(3)
         )
@@ -211,4 +217,34 @@ fn an_import_creates_and_changes_its_items_in_one_or_writes_nothing() {
         "an ID for each line, an update's its item's"
     );
     assert_eq!(mixed[0], ids[0]);
+}
+
+#[test]
+fn entries_pushed_to_a_list_field_should_read_back_in_the_order_pushed() {
+    let db = notes();
+    let push = |tag: &str| ItemOp::Push {
+        field: "tags".into(),
+        value: text(tag),
+    };
+    let ids = import(
+        &db,
+        &[ImportLine {
+            target: LineTarget::Create("note"),
+            ops: vec![push("a")],
+        }],
+    )
+    .unwrap();
+    import(
+        &db,
+        &[ImportLine {
+            target: LineTarget::Update(ids[0], read_at(&db, ids[0])),
+            ops: vec![push("b"), push("a")],
+        }],
+    )
+    .unwrap();
+    let item = db.items().show(&ids).unwrap().next().unwrap().unwrap();
+    assert_eq!(
+        crate::sidedb::scalar::field_scalar(item.field("tags").unwrap()),
+        Scalar::List(vec![text("a"), text("b"), text("a")])
+    );
 }

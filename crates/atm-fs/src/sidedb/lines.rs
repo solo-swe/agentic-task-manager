@@ -49,6 +49,11 @@ pub enum ItemOp {
     Unset {
         field: String,
     },
+    /// An entry appended to a list field, which keeps the entries every replica appends.
+    Push {
+        field: String,
+        value: Scalar,
+    },
     Link {
         rel: &'static str,
         #[serde(serialize_with = "as_text")]

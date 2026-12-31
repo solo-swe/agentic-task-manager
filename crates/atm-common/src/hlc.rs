@@ -71,6 +71,13 @@ impl Hlc {
         }
     }
 
+    /// As text whose order is the clocks' order: its wall time and count zero-padded to a fixed width
+    /// (`000001798617977000.0000000003@0193…`), which [`Self::parse`] reads back.
+    #[must_use]
+    pub fn ordered_text(&self) -> String {
+        format!("{:020}.{:010}@{}", self.wall, self.count, self.replica.0)
+    }
+
     /// The clock `text` says (`1798617977000.3@0193…`), read strictly.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {

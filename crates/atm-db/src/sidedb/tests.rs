@@ -630,13 +630,13 @@ fn the_schema_is_upgraded_once_from_the_first_version() {
     schema::upgrade(&db).unwrap();
     schema::upgrade(&db).unwrap();
     let after = versions();
-    assert_eq!(after.len(), 9, "{after:?}");
+    assert_eq!(after.len(), 10, "{after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
     let parents: std::collections::HashSet<_> = after
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 8, "one chain: {after:?}");
+    assert_eq!(parents.len(), 9, "one chain: {after:?}");
 }
 
 #[test]
@@ -802,7 +802,7 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
         .map(|v| v.unwrap())
         .map(|v| (v.parent, v.head))
         .collect();
-    assert_eq!(after.len(), 9, "{after:?}");
+    assert_eq!(after.len(), 10, "{after:?}");
     assert!(
         after
             .iter()
@@ -813,7 +813,7 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 8, "one chain: {after:?}");
+    assert_eq!(parents.len(), 9, "one chain: {after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
 }
 
