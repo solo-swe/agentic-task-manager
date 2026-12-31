@@ -49,7 +49,7 @@ blocked question, a review), and what comes next.
 
 Start the session's one **review watch** (`atm docs reviews`), unless one of yours already runs:
 **`atm review watch --json --once`** as a plain background command (never under a monitor with a short cap). It ends
-as soon as it has something to tell: each comment a person adds about your work and each decision on your reviews,
+as soon as it has something to tell: each comment a person or another agent adds about your work and each decision on your reviews,
 one JSON object a line. **Its ending is what tells you**: read what it printed, answer it as `/atm-do-task` Step 7b
 says, and **start it again at once**. A new watch first prints what came while none ran, so nothing is missed.
 

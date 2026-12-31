@@ -80,7 +80,8 @@
     ends** (ATM-708): it ends as soon as it tells something, and its ending is what tells you. Claude Code, like many
     harnesses, tells you of a background command only when it ends; a watch without `--once` runs on and only writes
     to a file you may never read. It names no review and no task,
-    and prints, one JSON object a line, each person's comment or reply about your work (`review`, `task` or `null`,
+    and prints, one JSON object a line, each comment or reply about your work that someone else wrote, a person or
+    another agent reviewing it (`review`, `task` or `null`,
     `comment`, `kind`, `reply_to`, `path`, `lines`, `body`), from any review: a live review on your working copy, a review of
     your task, or in a batch review the chains on your files or naming your task. Answer each where it was made.
     It also prints each decision on a review of your work, your own or one naming your task, as it is made: a line

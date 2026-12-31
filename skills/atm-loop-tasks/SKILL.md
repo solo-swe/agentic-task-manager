@@ -151,8 +151,8 @@ ok, 3 no task available, 4 another agent took over a task you worked on, 1 other
 
 Before the first task, start the session's one **review watch** (`atm docs reviews`), unless one of yours already
 runs: **`atm review watch --json --once`** as a plain background command (never under a monitor with a short cap). It
-ends as soon as it has something to tell: one JSON object a line, each comment a person adds about your work in any
-review (a live review of your working copy, a review of a task you worked), with the review and the task (or `null`),
+ends as soon as it has something to tell: one JSON object a line, each comment a person or another agent adds about
+your work in any review (a live review of your working copy, a review of a task you worked), with the review and the task (or `null`),
 and each decision on such a review (a line with `decision`: `approved`, `changes_requested` or `closed`). **Its ending
 is what tells you** (Claude Code, like many harnesses, tells you of a background command only when it ends; a watch
 that runs on only writes to a file you may never read): read what it printed, answer it (step 7), and **start it again

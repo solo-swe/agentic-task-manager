@@ -17,8 +17,9 @@ pub enum ListenCommand {
         #[arg(long)]
         agent: Option<String>,
     },
-    /// The agent's one watch for its session: each person's comment about the agent's work, from any review, as it is
-    /// added (a JSON object a line with --json), until the time is up. Names no review and no task.
+    /// The agent's one watch for its session: each comment someone else (a person or another agent) adds about the
+    /// agent's work, from any review, as it is added (a JSON object a line with --json), until the time is up. Names
+    /// no review and no task.
     Watch {
         #[arg(long, default_value = "8h")]
         timeout: String,
@@ -29,7 +30,7 @@ pub enum ListenCommand {
         #[arg(long)]
         agent: Option<String>,
     },
-    /// What you haven't read about your work in the reviews (ATM-708): each person's comment and decision since you
+    /// What you haven't read about your work in the reviews (ATM-708): each comment by someone else and decision since you
     /// last read them, as a watch prints them (a JSON object a line with --json), oldest first; read from then on. A
     /// watch with --once counts as read; one that runs on doesn't (its lines may never be read).
     Inbox {

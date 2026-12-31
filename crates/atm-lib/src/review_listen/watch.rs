@@ -246,9 +246,7 @@ fn judge(
                 if seen.contains(&key) || seen.contains(&old_seen_key(identity, comment)) {
                     continue;
                 }
-                if comment.content.author == *me
-                    || comment.content.author.is_agent()
-                    || review.data().status.ended()
+                if comment.content.author == *me || review.data().status.ended()
                 {
                     seen.insert(key);
                     continue;

@@ -95,8 +95,8 @@ reviews (`atm review comments <CR> --open` lists what is still open in one).
 start **`atm review watch --json --once`** as a plain background command (never under a monitor with a short cap). It
 ends as soon as it has something to tell, and **its ending is what tells you** (Claude Code, like many harnesses, tells
 you of a background command only when it ends): read what it printed and **start it again at once**, whatever you are
-in the middle of; it first prints what came meanwhile. It prints, one JSON object a line, each comment a person adds
-about your work in any review (a live review of your working copy, a review of your task), with the review and the
+in the middle of; it first prints what came meanwhile. It prints, one JSON object a line, each comment a person or
+another agent adds about your work in any review (a live review of your working copy, a review of your task), with the review and the
 task it is about (or `null`), and each decision on such a review (a line with `decision`: `approved`,
 `changes_requested` or `closed`). Answer each comment as Step 7b says, and act on a decision as it says for the
 review's outcome. An atm line on stderr saying you aren't watching your reviews means start it now; one saying you

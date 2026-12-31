@@ -85,7 +85,8 @@ describe('agents listening (ATM-567)', () => {
       watching = background(['review', 'watch', '--json', '--timeout', '60s'], root, A);
       await until(() => /Watching the reviews for claude:A/.test(watching.stderr()), 'the watch to start');
 
-      // On B's file: not A's; on A's: T-1; naming T-2 at the whole review: not A's; A's own and B's: never
+      // On B's file: not A's; on A's: T-1, from a person or another agent (a reviewer agent, ATM-1466); naming T-2 at
+      // the whole review: not A's; A's own: never
       ok(['review', 'comment', 'CR-1', '--file', 'b.txt', '--lines', '1', '--body', 'For B.'], root, HAKAN);
       ok(['review', 'comment', 'CR-1', '--file', 'a.txt', '--lines', '1', '--body', 'For A.'], root, HAKAN);
       ok(['review', 'comment', 'CR-1', '--body', 'T-2: rename the flag.'], root, HAKAN);
@@ -96,10 +97,10 @@ describe('agents listening (ATM-567)', () => {
       ok(['review', 'live'], root, B);
       ok(['review', 'comment', 'CR-2', '--file', 'c.txt', '--lines', '1', '--body', 'Live, no task.'], root, HAKAN);
 
-      await until(() => watching.lines.length >= 2, 'two comments heard');
+      await until(() => watching.lines.length >= 3, 'three comments heard');
       // A decision on a review of A's work is heard too, once (ATM-600)
       ok(['review', 'submit', 'CR-1', '--request-changes'], root, HAKAN);
-      await until(() => watching.lines.length >= 3, 'the decision heard');
+      await until(() => watching.lines.length >= 4, 'the decision heard');
       await new Promise((resolve) => setTimeout(resolve, 1500)); // nothing else comes
       // (in the order written within what is heard at once; a slow machine may hear them in two batches)
       const heard = watching.lines
@@ -107,6 +108,7 @@ describe('agents listening (ATM-567)', () => {
         .map((h) => [h.review, h.task, h.body ?? h.decision])
         .sort();
       assert.deepEqual(heard, [
+        ['CR-1', 'T-1', 'B on A.'],
         ['CR-1', 'T-1', 'For A.'],
         ['CR-1', 'T-1', 'changes_requested'],
         ['CR-2', null, 'Live, no task.'],
