@@ -17,7 +17,8 @@ example" or "Example", or is a quoted message, a code block or a wireframe.
    carry its name (§5).
 4. **Each reviewer has a verdict of their own.** The review is approved by itself when its rules hold, and a person can
    override them (§6).
-5. **Agents alone never approve a review** in phase 1. A person's approval is always one of the rules (§6.1).
+5. **Agents alone never approve a review** in phase 1. A person's approval is always one of the rules. From phase 2 on,
+   the workflow decides for each task whether it is (§6.1).
 6. **Nothing runs without a session,** and the review says so when it waits for one (§8).
 
 ## 2. From adding to the verdict
@@ -213,8 +214,10 @@ own, these are:
 | **Reviewers** | everyone added as a reviewer has approved, and the approval still stands (§6.3) |
 | **A person** | a person who isn't the author has approved. When people are named as reviewers, it is one of them |
 
-In phase 2 a workflow brings rules of its own in place of the last two. For example: two approvals, one of them the
-Architect's.
+**From phase 2 on the last two are dynamic.** The workflow brings rules of its own in their place, and they can differ
+from task to task. So it also decides whether a review needs a person, or whether members' approvals are enough (§3.3
+of the overall design). For example: two approvals, one of them the Architect's, and a person's only for a change with high
+impact.
 
 **Naming members leaves people's part as it is.** Today, once somebody is named as a reviewer, only those named decide
 and resolve others' comments. That stays so for the people named. With only members named, any person but the author
