@@ -33,8 +33,8 @@ design, with Nia from §11 of the team's design. Their answers come from a trial
 | what the user set (§6) | the task and the project |
 | the harness's models, and what is left to spend | the harness definition, the token budget |
 
-**It answers with** the ranking, each member with its level, its model and one line of reasons; who was left out, and why;
-and what is missing when nobody fits well.
+**It answers with** the ranking, each member with its level, its model and one line of reasons; who would come first once
+the user has set something up (§3); who was left out, and why; and what is missing when nobody fits well.
 
 - **It is worked out each time and never stored,** as the steps are. What is stored is who did the step (§8).
 - **It is asked for a step that is ready.** In refinement it is asked for the steps a task would get, so the user sees
@@ -54,7 +54,6 @@ and what is missing when nobody fits well.
 
 | Reason | What is said, by example |
 |---|---|
-| a tool of its own isn't set up here | "Annya needs the skill `frontend-design`". Its brief says what is missing (§2.6 of the team's design) |
 | the user left it out (§6) | "left out by Hakan" |
 | its level is above the highest allowed (§6) | "above L3" |
 | it has none of the capabilities the step needs | only in the full answer, as it is the usual case |
@@ -67,9 +66,20 @@ needs `edit-files`, and a review needs none. A workflow can add others, for exam
 Whoever added a commit to the loop's build can't review it, whichever round it was in. A workflow can ask for more, for
 example that the tests are written by somebody who didn't write the code.
 
-**What the user can put right comes first.** When a member who has every capability is left out only because it isn't
-accepted or lacks a tool, the answer says that before anything else. For example: "Annya would do this. Accept its new
-definition, or Hakan can." Else a person would be asked for work that one click gives to an agent.
+**A missing tool is something to fix, and no measure of who fits best.** It says something about the machine and nothing
+about the member. It only means that the member can't start yet, and is flagged with what to do:
+
+- **At the step:** when the member would come first with its tool, the answer starts with that. For example: "Annya would
+  do this, and needs the skill `frontend-design`, which isn't set up here".
+- **Before the sprint starts:** refinement asks for every step (§2), so it shows the same while there is time to fix it.
+- **On the team's page,** beside the member's tools, whether or not a step needs it.
+
+Until it is fixed, the ranking holds only who can start now, and the next one does the step, so the work doesn't stop for
+a setup. The user can also choose the member without the tool, and its brief then says what is missing (§2.6 of the
+team's design). When nobody else is left, the step waits for the user.
+
+**A definition that isn't accepted is flagged in the same way,** as one click puts it right: "Annya would do this. Accept
+its new definition, or Hakan can." Only nobody can start that member before, the user included.
 
 ## 4. The order of the rest
 
@@ -141,8 +151,8 @@ met. A workflow is checked for this before a task starts (WF-17), so it is rare:
 - **A person sets them,** on the page or with a command. An agent that could leave out a reviewer would choose its own.
 - **They belong to the task's profile.** One that lowers a task, such as a member below the level, counts on another
   machine only once a person accepted it there (§3.1 of the overall design).
-- **The user can choose whoever is only not suggested,** and nobody of the first table in §3. The brief says what the
-  member lacks.
+- **The user can choose whoever is only not suggested, or misses a tool here,** and nobody of the first table in §3. The
+  brief says what the member lacks.
 - **A highest level doesn't touch specialists,** as their levels stand outside the order.
 
 ## 7. The model, and when nobody fits
@@ -251,7 +261,7 @@ The broker is a module of **atm-factory,** and pure: it gets facts and returns a
 |---|---|
 | `StepNeeds` | the capabilities and abilities the step needs, with the task's complexity and who built the failed rounds |
 | `MemberFacts` | a member with what this machine knows of it: accepted, tools, model, attempts |
-| `MemberSuggestion` | the answer: the ranking, who was left out, and the gap |
+| `MemberSuggestion` | the answer: the ranking, who would come first after a fix, who was left out, and the gap |
 | `MemberCandidate` | one of the ranking, with its model and its reasons |
 | `ExclusionReason`, `RankingReason` | the reasons, as enums. Their words are written in one place, for the command, the page and the brief |
 | `ReviewerChoice` | the members for all review places of a loop, with the places that stay empty |
