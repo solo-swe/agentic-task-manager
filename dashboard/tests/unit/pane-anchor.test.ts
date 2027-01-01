@@ -467,13 +467,32 @@ describe('the line at the pane’s top', () => {
 
   test('a line whose card is being drawn again should not be found until it is drawn, its card holding meanwhile', () => {
     const { pane, card } = paneWith();
+    anchorOn(pane);
     pane.scrollTop = 105;
     const target = lineAtTop(pane)!;
     card.drawing.push(new FakeBlock(pane, 80, 0));
+    mutated();
     expect(target.find()).toBeNull();
     expect(target.around?.()).toBe(card);
     card.drawing.splice(0);
+    mutated();
     expect(target.find()?.getAttribute('data-at')).toBe('o2');
+  });
+
+  test('whether a card is being drawn should be asked once until something in the pane changes', () => {
+    const { pane, card } = paneWith();
+    anchorOn(pane);
+    mutated();
+    pane.scrollTop = 105;
+    const asked = vi.spyOn(card, 'querySelector');
+    const target = lineAtTop(pane)!;
+    target.find();
+    target.find();
+    const drawingAsked = () => asked.mock.calls.filter(([selector]) => selector === DRAWING).length;
+    expect(drawingAsked()).toBe(1);
+    mutated();
+    target.find();
+    expect(drawingAsked()).toBe(2);
   });
 
   test('a card being drawn should be the anchor itself, its lines not laid out yet', () => {

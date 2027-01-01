@@ -47,7 +47,10 @@ export class PaneAnchor<P extends Pane = Pane> {
     private readonly now: () => number = () => performance.now(),
   ) {
     this.resized = new ResizeObserver(() => this.keep());
-    this.changed = new MutationObserver(() => this.keep());
+    this.changed = new MutationObserver(() => {
+      drawingSeen.generation++;
+      this.keep();
+    });
     pane.addEventListener('scroll', this.scrolled, { passive: true });
     for (const type of READER_INPUTS) pane.addEventListener(type, this.read, { passive: true });
   }
@@ -147,7 +150,18 @@ const CARD = '.review-file-card';
 /** What a card holds while its diff or page is being drawn: its lines are not laid out until it is gone */
 export const DRAWING = '.diff-loading, [data-compmd="loading"]';
 
-const drawing = (card: Container | null) => !card || card.querySelector(DRAWING) !== null;
+type DrawingNote = { generation: number; drawing: boolean };
+const drawingSeen = { generation: 0, byCard: new WeakMap<Container, DrawingNote>() };
+
+function drawing(card: Container | null): boolean {
+  if (!card) return true;
+  const { generation, byCard } = drawingSeen;
+  const note = byCard.get(card);
+  if (note?.generation === generation) return note.drawing;
+  const now = card.querySelector(DRAWING) !== null;
+  byCard.set(card, { generation, drawing: now });
+  return now;
+}
 
 /** A line, while its card is not being drawn: until then its place is not where it will be drawn */
 export function laidOut<E extends Element>(line: E | null): E | null {
