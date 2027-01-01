@@ -139,7 +139,7 @@ review, and the user is asked: go on, decide, or take the member off. A workflow
 tell. It gets one more kind of line, and nothing else has to be started. For example:
 
 ```json
-{"review": "CR-7", "kind": "job", "member": "ava", "name": "Ava", "why": ["round 2", "2 replies"]}
+{"review": "CR-7", "task": "ATM-12", "kind": "job", "member": "ava", "name": "Ava", "why": ["round 2", "2 replies"]}
 ```
 
 1. **Only on the machine where the member was added.** Adding a member spends tokens there, and a request that came with a
@@ -174,12 +174,13 @@ this machine, never all reviews, as it runs at the end of every turn.
 | the attempt's ID | the member passes it with every command: `--attempt <attempt>` |
 | the brief | §3.1 of the team's design, as text to hand over unread and unchanged |
 | the model | for the member's level (§5.2 of the team's design) |
-| the worktree | the path of the member's worktree on this review, named after both, and whether it is there already (§5.2) |
+| the worktree | the path of the member's worktree for this step, and whether it is there already (§5.2) |
 | the subagent | the file atm wrote for the member's reviews, where the harness takes tools from a file |
 | go on or start anew | whether this session had this member on this review before (§5.3) |
 
 **It refuses,** naming the reason, when the member isn't accepted here, a check fails (§6.3 of the team's design), the
-job is taken, or there is no job. The same command starts a workflow's step in phase 2.
+job is taken, or there is no job. In phase 2 the same command takes a workflow's step in place of the review,
+`atm factory start <task> <step> <member>`, and gives the same answer.
 
 ### 5.2 What the member does with it
 
@@ -208,14 +209,13 @@ job is taken, or there is no job. The same command starts a workflow's step in p
 brief names the commit. To build or run something, the member uses a worktree at that commit. The session
 makes it, at the path that the answer to the start names. Without one it reads through git and runs nothing.
 
-- **One worktree for each member and review,** moved to the new commit with each round. What was built in it stays, so
+- **One worktree for each task, step and member,** moved to the new commit with each round. What was built in it stays, so
   the next round builds only what changed. It is always cleaned up in the end (below). atm's lists of worktrees show it
   as a reviewer's, and not as somebody's work.
-- **It is named after the review and the member's ID,** `<review>-<member>`, for example `CR-7-ava`. It isn't named
-  after the attempt, as it stays through all of the member's attempts on the review. Both parts have a fixed form, which
-  atm checks before it makes a path of them. Two reviews can have the same number until a sync tells them apart. So
-  atm's record holds the review's unique ID, the path stays as it was first made, and a name that is taken gets a
-  suffix.
+- **Its name is `<task>-<step>-<member>`,** by their IDs, so it is the same in every phase (the table below). It isn't
+  named after the attempt, as it stays through all of the member's attempts on the step. Each part has a fixed form,
+  which atm checks before it makes a path of them. Two reviews can have the same number until a sync tells them apart.
+  So atm's record holds the unique IDs, the path stays as it was first made, and a name that is taken gets a suffix.
 - **It lies in `.agentic-task-manager/worktrees/` of the project's main checkout,** so it stays when the author's own
   worktree goes. atm adds the folder to the `.gitignore` it keeps there. The spike checks that each harness lets a
   session in another worktree use it without a prompt.
@@ -226,7 +226,18 @@ makes it, at the path that the answer to the start names. Without one it reads t
 - **A round of uncommitted changes has no commit.** There the member reads the change through atm and runs nothing.
   The page says so when a member is added.
 
-**Every member's worktree is removed, with its build:**
+| The work | The step in the name | Example |
+|---|---|---|
+| a workflow's step that checks something: a review, a test, a manual test (phase 2) | the step's ID in the workflow | `ATM-12-security-audit-sean` |
+| a review without a workflow (phase 1) | the review, which is the step there | `ATM-12-CR-7-ava` |
+| a review of several tasks | the review, with the first of the tasks | `ATM-12-CR-7-ava` |
+| a review of no task | the review alone, as there is no task to name | `CR-7-ava` |
+
+**A step that builds has no worktree of its own.** It changes the task's files, so its member works in the task's
+worktree, on the task's branch, as the overall design has it (§6.6). Members who build one after another go on from
+each other's work there. A step that checks reads a commit, so several can run side by side, each in its own.
+
+**Every such worktree is removed, with its build:**
 
 | When | Who removes it |
 |---|---|
@@ -234,6 +245,8 @@ makes it, at the path that the answer to the start names. Without one it reads t
 | the same, and that session is gone | the next session that listens on the project on this machine |
 | the same, and it is still there a day later | atm itself, from its service or the next `atm sync` |
 | the review is open, but the member had no job for two weeks | atm itself. A later job makes it again, and builds again |
+
+In phase 2 the end of the step's build-verify loop takes the place of the review's approval. The rest stays the same.
 
 atm removes only what is in its own record of this machine, at a path it gave itself, and never while an attempt is
 running. Nothing of value is lost, as a reviewer's findings are its comments.
@@ -249,7 +262,7 @@ changes isn't decided, as its next round follows.
 session that has the subagent gets a line for it, then ends the subagent and removes the worktree. For example:
 
 ```json
-{"review": "CR-7", "kind": "let_go", "member": "ava", "name": "Ava", "why": "approved", "worktree": "…/.agentic-task-manager/worktrees/CR-7-ava"}
+{"review": "CR-7", "task": "ATM-12", "kind": "let_go", "member": "ava", "name": "Ava", "why": "approved", "worktree": "…/.agentic-task-manager/worktrees/ATM-12-CR-7-ava"}
 ```
 
 - **When that session is gone,** its subagent is gone too, and only the worktree is left to remove (§5.2). Until then
@@ -470,7 +483,7 @@ session". A review waiting only for members isn't counted as waiting for the use
 | `JobNote`: a member was added on this machine | atm-db, on the machine |
 | `StepAttempt`, `AttemptId`, `AttemptOutcome` | atm-common; stored by atm-db with the project |
 | `AttemptLease` | atm-db, on the machine, beside the watches' leases |
-| `ReviewerWorktree`: the review's unique ID, the member, the path atm gave, and the session that has the subagent | atm-db, on the machine |
+| `MemberWorktree`: the unique IDs of the task, the step or review, and the member, the path atm gave, and the session that has the subagent | atm-db, on the machine |
 | Starting, ending, and the jobs of this machine's sessions | atm-lib, its `factory` module |
 
 **Verdicts are added and never changed,** each a record of its own, so two that come together from two clones don't
