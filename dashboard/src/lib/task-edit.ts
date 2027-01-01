@@ -15,6 +15,13 @@ export interface TaskDraft {
   files: string;
 }
 
+/** An edit under way: the fields as typed (`draft`) and as the task was when the edit began (`before`), which a save
+ * compares so that it sends only what the edit changed */
+export interface TaskDraftEdit {
+  before: TaskDraft;
+  draft: TaskDraft;
+}
+
 const LISTS = [
   ['labels', splitLabels],
   ['dependencies', splitLines],

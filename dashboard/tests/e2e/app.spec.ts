@@ -1022,6 +1022,29 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(review.whereLeft(left)).toEqual(left);
   });
 
+  test('two tabs on two tasks: an edit typed on one is open with its text when its tab is shown again, and not on the other (ATM-1491)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    tasksServer.use('standard');
+    const id = tasksServer.projectId;
+    tasksServer.link(`/projects/${id}/tasks/T-005`);
+    await page.goto('/');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]:not(#app-sidebar-projects *)');
+    await expect(page.locator('#task-page')).toHaveAttribute('data-task', 'T-005');
+    await page.locator('#detail-edit').click();
+    await page.locator('#edit-name').fill('Typed, not saved');
+
+    await tasksServer.pushLink(`/projects/${id}/tasks/T-001`);
+    await expect(tabs).toHaveCount(2);
+    await expect(page.locator('#task-page')).toHaveAttribute('data-task', 'T-001');
+    await expect(page.locator('#task-editor')).toHaveCount(0);
+    await tabs.nth(0).click();
+    await expect(page.locator('#task-page')).toHaveAttribute('data-task', 'T-005');
+    await expect(page.locator('#edit-name')).toHaveValue('Typed, not saved');
+  });
+
   test('a review left for another tab and shown again is as it was left: its threads’ filter, a file hidden, the find bar and its text (ATM-1491)', async ({
     page,
     tasksServer,

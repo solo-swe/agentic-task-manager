@@ -148,18 +148,40 @@ describe('the details’ Edit', () => {
     expect(again.container.querySelector<HTMLInputElement>('#edit-name')?.value).toBe('Typed, not saved');
   });
 
-  it('an edit left by showing another task should not come back when the page is made again', async () => {
+  it('an edit that came back should save only what it changed, not undo what others changed meanwhile', async () => {
     const first = render(DetailPanel);
     dashboard.showDetail('T-005');
     await shown();
     await fireEvent.click(first.container.querySelector('#detail-edit')!);
-    dashboard.showDetail('T-001');
-    await shown();
+    await fireEvent.input(first.container.querySelector('#edit-name')!, { target: { value: 'My name' } });
     first.unmount();
+    const tasks = standard.tasks.map((t) =>
+      t.id === 'T-005'
+        ? { ...t, description: 'An agent’s', labels: ['ui', 'api'], files: ['src/a.ts'], dependencies: ['T-001'] }
+        : t,
+    );
+    loadIntoDashboard({ ...standard, tasks } as TasksFile);
+    dashboard.projectId = 'fixture';
     const again = render(DetailPanel);
     dashboard.showDetail('T-005');
     await shown();
-    expect(again.container.querySelector('#task-editor')).toBeNull();
+    await fireEvent.click(again.container.querySelector('#edit-save')!);
+    await settled();
+    expect(fakes.sent).toEqual([['fixture', 'T-005', { name: 'My name' }]]);
+  });
+
+  it('an edit left by showing another task should be open again, with what was typed, once its task is shown', async () => {
+    const { container } = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    await shown();
+    await fireEvent.click(container.querySelector('#detail-edit')!);
+    await fireEvent.input(container.querySelector('#edit-name')!, { target: { value: 'Typed, not saved' } });
+    dashboard.showDetail('T-001');
+    await shown();
+    expect(container.querySelector('#task-editor')).toBeNull();
+    dashboard.showDetail('T-005');
+    await shown();
+    expect(container.querySelector<HTMLInputElement>('#edit-name')?.value).toBe('Typed, not saved');
   });
 
   it('opens the form in the sections’ place, and Cancel brings them back', async () => {

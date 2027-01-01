@@ -2,6 +2,7 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TaskPage from '../../src/lib/details/TaskPage.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
+import { forgetTab } from '../../src/lib/tab-parked';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 import type { Task } from '../../src/lib/types';
@@ -11,6 +12,8 @@ vi.mock('../../src/lib/compmd', async (actual) => ({
   ...(await actual()),
   loadCompmd: (await import('./compmd.helpers')).realCompmd,
 }));
+const tabs = vi.hoisted(() => ({ on: 'tab-1' }));
+vi.mock('../../src/lib/shown-tab', () => ({ shownTab: () => tabs.on }));
 const asked = vi.hoisted(() => [] as string[]);
 vi.mock('../../src/lib/task-detail', async (actual) => {
   const { fromLoaded } = await import('./task-detail.fakes');
@@ -80,6 +83,42 @@ describe('TaskPage', () => {
     const page = await show('T-999');
     expect(page.querySelector('#detail-key')).toBeNull();
     expect(page.querySelector('#task-page-missing')?.textContent).toContain('T-999');
+  });
+
+  describe('with two tabs on two tasks, one page switched between them', () => {
+    beforeEach(() => {
+      forgetTab('tab-1');
+      forgetTab('tab-2');
+      tabs.on = 'tab-1';
+    });
+    const open = (reference: string) => render(TaskPage, { props: { reference } });
+    const switchTo = async (page: ReturnType<typeof open>, tab: string, reference: string) => {
+      tabs.on = tab;
+      await page.rerender({ reference });
+      await shown();
+    };
+
+    it('an edit typed on the first tab’s task should be open with its text when that tab comes back', async () => {
+      const page = open('T-005');
+      await shown();
+      await fireEvent.click(page.container.querySelector('#detail-edit')!);
+      await fireEvent.input(page.container.querySelector('#edit-name')!, { target: { value: 'Typed, not saved' } });
+      await switchTo(page, 'tab-2', 'T-001');
+      expect(page.container.querySelector('#task-editor')).toBeNull();
+      await switchTo(page, 'tab-1', 'T-005');
+      expect(page.container.querySelector<HTMLInputElement>('#edit-name')?.value).toBe('Typed, not saved');
+    });
+
+    it('a comment typed on the first tab’s task should be neither in the other task’s box nor left there', async () => {
+      const page = open('T-005');
+      await shown();
+      await fireEvent.click(page.container.querySelector('#detail-comment')!);
+      await fireEvent.input(page.container.querySelector('#conversation-new')!, { target: { value: 'On T-005' } });
+      await switchTo(page, 'tab-2', 'T-001');
+      expect(page.container.querySelector<HTMLTextAreaElement>('#conversation-new')?.value ?? '').toBe('');
+      await switchTo(page, 'tab-1', 'T-005');
+      expect(page.container.querySelector<HTMLTextAreaElement>('#conversation-new')?.value).toBe('On T-005');
+    });
   });
 
   it('reads its task from atm by the key, again with each change', async () => {

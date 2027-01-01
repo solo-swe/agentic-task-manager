@@ -30,7 +30,7 @@
   import PageTitle from '../ui/PageTitle.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
   import TaskEditor from './TaskEditor.svelte';
-  import { editable, type TaskDraft } from '../task-edit';
+  import { editable, type TaskDraftEdit } from '../task-edit';
   import { shownTab } from '../shown-tab';
   import { park, unpark } from '../tab-parked';
   import { CONVERSATION_MARKS, conversationMark, threadsOf } from '../conversation';
@@ -132,7 +132,11 @@
   );
   const times = $derived(taskTimes(task, dashboard.loadedAt));
   const workPlace = $derived(workPlaceOf(task));
-  let starting = $state<string | null>(null);
+  const shownOn = untrack(shownTab);
+  const shownKey = untrack(() => task.key ?? task.id);
+  const shownId = untrack(() => task.id);
+  const STARTING_LEFT = `task-conversation-starting:${shownKey}`;
+  let starting = $state<string | null>(unpark<boolean>(shownOn, STARTING_LEFT) ? shownId : null);
   const talkable = $derived(threadsOf(task).length > 0 || (!archived && starting === task.id));
   const mark = $derived(conversationMark(task));
   const made = $derived(task.derived?.made_into ?? []);
@@ -210,32 +214,16 @@
   const collection = $derived(dashboard.collection);
   const canEdit = $derived(!partial && editable(task, archived, collection));
   const moves = $derived(collection === 'inbox' && !archived && !partial);
-  type EditLeft = { task: string; draft: TaskDraft };
-  const EDIT_LEFT = 'task-edit';
-  const shownOn = untrack(shownTab);
-  const left = untrack(() => unpark<EditLeft>(shownOn, EDIT_LEFT));
-  let leftDraft = $state.raw(left && left.task === untrack(() => task.key ?? task.id) ? left.draft : undefined);
-  let editDraft: EditLeft | null = null;
-  let editing = $state(false);
+  const EDIT_LEFT = `task-edit:${shownKey}`;
+  const editLeft = unpark<TaskDraftEdit>(shownOn, EDIT_LEFT);
+  let leftEdit = $state.raw(editLeft);
+  let editMade: TaskDraftEdit | null = null;
+  let editing = $state(!!editLeft);
   onDestroy(() => {
-    if (editing && editDraft) park(shownOn, EDIT_LEFT, editDraft);
+    if (editing && editMade) park(shownOn, EDIT_LEFT, editMade);
+    if (starting === shownId) park(shownOn, STARTING_LEFT, true);
   });
   let editFocus = $state<'name' | 'description'>('name');
-
-  let shownId: string | undefined;
-  $effect(() => {
-    const id = task.id;
-    if (id !== shownId) {
-      const first = shownId === undefined;
-      shownId = id;
-      spacer = 0;
-      jumpTo = null;
-      if (!first) leftDraft = undefined;
-      editing = first && !!leftDraft;
-      editFocus = 'name';
-      if (body) body.scrollTop = 0;
-    }
-  });
   $effect(() => {
     const id = task.id;
     if (id && canEdit && dashboard.editOnOpen === id && untrack(() => dashboard.takeEditOnOpen(id))) {
@@ -358,15 +346,15 @@
     {collection}
     focus={editFocus}
     refLabel={labelOf}
-    initial={leftDraft}
-    ondraft={(draft) => (editDraft = { task: task.key ?? task.id, draft })}
+    initial={leftEdit}
+    ondraft={(edit) => (editMade = edit)}
     onsaved={() => {
       editing = false;
-      leftDraft = undefined;
+      leftEdit = undefined;
     }}
     oncancel={() => {
       editing = false;
-      leftDraft = undefined;
+      leftEdit = undefined;
     }}
   />
 {:else}

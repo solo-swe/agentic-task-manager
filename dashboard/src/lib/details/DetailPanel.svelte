@@ -10,6 +10,7 @@
   import TaskDetails from './TaskDetails.svelte';
   import DetailFailed from './DetailFailed.svelte';
   import { DetailSource } from '../detail-source.svelte';
+  import { shownTab } from '../shown-tab';
 
   const shown = new DetailSource();
   const ask = () =>
@@ -86,27 +87,29 @@
 <div class="detail-overlay" class:open={dashboard.detailOpen} id="detail-overlay" onclick={onOverlayClick}>
   <div class="detail-panel" id="detail-panel" bind:this={panel}>
     {#if task}
-      <TaskDetails
-        {task}
-        {archived}
-        linked={shown.current?.linked}
-        partial={!answered}
-        onretry={shown.failed ? ask : undefined}
-        onclose={() => dashboard.closeDetail()}
-      >
-        {#snippet actions()}
-          {#if pageHref}
-            <a
-              class="detail-open-page"
-              id="detail-open-page"
-              href={pageHref}
-              title="Open as a page"
-              aria-label="Open as a page"
-              onclick={(e) => openPage(e, pageHref)}><Icon name="maximize-2" size={14} /></a
-            >
-          {/if}
-        {/snippet}
-      </TaskDetails>
+      {#key `${shownTab()}:${task.id}`}
+        <TaskDetails
+          {task}
+          {archived}
+          linked={shown.current?.linked}
+          partial={!answered}
+          onretry={shown.failed ? ask : undefined}
+          onclose={() => dashboard.closeDetail()}
+        >
+          {#snippet actions()}
+            {#if pageHref}
+              <a
+                class="detail-open-page"
+                id="detail-open-page"
+                href={pageHref}
+                title="Open as a page"
+                aria-label="Open as a page"
+                onclick={(e) => openPage(e, pageHref)}><Icon name="maximize-2" size={14} /></a
+              >
+            {/if}
+          {/snippet}
+        </TaskDetails>
+      {/key}
     {:else if shown.failed && dashboard.detailOpen}
       <DetailFailed onretry={ask} />
     {:else if shown.missing}

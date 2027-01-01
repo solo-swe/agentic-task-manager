@@ -3,7 +3,15 @@
   import { dashboard } from '../state.svelte';
   import { editTask } from '../api/task-edits';
   import type { Collection } from '../collections';
-  import { draftOf, draftProblem, hasTypes, isEmpty, requestOf, type TaskDraft } from '../task-edit';
+  import {
+    draftOf,
+    draftProblem,
+    hasTypes,
+    isEmpty,
+    requestOf,
+    type TaskDraft,
+    type TaskDraftEdit,
+  } from '../task-edit';
   import { taskLabel } from '../keys';
   import CompMd from '../documents/CompMd.svelte';
   import type { Task } from '../types';
@@ -22,17 +30,17 @@
     collection?: Collection;
     focus?: 'name' | 'description';
     refLabel: (id: string) => string;
-    initial?: TaskDraft;
-    ondraft?: (draft: TaskDraft) => void;
+    initial?: TaskDraftEdit;
+    ondraft?: (edit: TaskDraftEdit) => void;
     onsaved: () => void;
     oncancel: () => void;
   } = $props();
 
-  const before: TaskDraft = untrack(() => draftOf(task, refLabel));
-  let draft = $state<TaskDraft>(untrack(() => ({ ...(initial ?? before) })));
+  const before: TaskDraft = untrack(() => initial?.before ?? draftOf(task, refLabel));
+  let draft = $state<TaskDraft>(untrack(() => ({ ...(initial?.draft ?? before) })));
   $effect(() => {
     const now = $state.snapshot(draft);
-    untrack(() => ondraft?.(now));
+    untrack(() => ondraft?.({ before, draft: now }));
   });
   let preview = $state(false);
   let saving = $state(false);

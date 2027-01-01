@@ -6,6 +6,7 @@
   import DetailFailed from './DetailFailed.svelte';
   import { DetailSource } from '../detail-source.svelte';
   import { clashSource } from '../clash-source.svelte';
+  import { shownTab } from '../shown-tab';
 
   let { reference }: { reference: string } = $props();
 
@@ -29,14 +30,16 @@
 <div class="task-page" id="task-page" data-task={task?.id ?? ''}>
   {#if task}
     <div class="detail-panel task-page-panel">
-      <TaskDetails
-        {task}
-        {archived}
-        linked={shown.current?.linked}
-        partial={!answered}
-        onretry={shown.failed ? ask : undefined}
-        titleHost={dashboard.zoomShell ? undefined : inTitleBar}
-      />
+      {#key `${shownTab()}:${task.id}`}
+        <TaskDetails
+          {task}
+          {archived}
+          linked={shown.current?.linked}
+          partial={!answered}
+          onretry={shown.failed ? ask : undefined}
+          titleHost={dashboard.zoomShell ? undefined : inTitleBar}
+        />
+      {/key}
     </div>
   {:else if shown.failed}
     <DetailFailed onretry={ask} />

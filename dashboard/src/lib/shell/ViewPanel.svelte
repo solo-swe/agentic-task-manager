@@ -7,6 +7,7 @@
   import { customization, keepTab as keep } from '../customization.svelte';
   import { inboxBadge, inboxQuestions, reviewsWaiting } from '../projects';
   import { dashboard } from '../state.svelte';
+  import { shownTab } from '../shown-tab';
   import { clashSource } from '../clash-source.svelte';
   import { shownListQuery } from '../tasks/shown-list';
   import { listSource } from '../tasks/list-source.svelte';
@@ -156,7 +157,7 @@
     </div>
     <div class="view-panel" id="panel-inbox" role="tabpanel" aria-labelledby="tab-inbox" hidden={view !== 'inbox'}>
       <!-- Mounted only while selected: the inbox collection's board and list, over its items (ATM-1172) -->
-      {#if view === 'inbox'}<InboxView />{/if}
+      {#if view === 'inbox'}{#key `${shownTab()}:${dashboard.projectId}`}<InboxView />{/key}{/if}
     </div>
     <div
       class="view-panel"
