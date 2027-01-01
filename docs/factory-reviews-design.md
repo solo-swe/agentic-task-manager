@@ -143,8 +143,9 @@ tell. It gets one more kind of line, and nothing else has to be started. For exa
 ```
 
 1. **It starts on the machine where the session that answers the review runs,** wherever the person added the member. The
-   machine they used may have no session at all. The review names the session that answers it, so there is one such
-   machine, and a job doesn't start twice.
+   machine they used may have no session at all. Only one session answers a review, so there is one such machine, and
+   a job doesn't start twice. The machine knows it from its own record: a session opened the review or took it over by a
+   command that ran there. The name in the synced review isn't enough, as anyone who can push could have written it.
 2. **A member's first job goes first to that session,** as it is at work on the review. After two minutes, every other
    session that listens on the project on the same machine is told too.
 3. **Its later jobs go to the session that has its subagent,** for as long as that session listens. Others are told only
@@ -411,6 +412,7 @@ rules' own. The note on the task then says so, for example "Approved: by the rul
 | The harness has no subagents | a session that didn't write the change takes the member's part itself. The one that wrote it is refused | "Waits for another session" |
 | The harness can't listen in the background | the session asks at its next turn, or when told to look | as without a session |
 | The lease ran out | nothing yet, and after an hour the job is offered again (§5.4) | "No word from Ava for 12 min", with *Start again* |
+| A review had twenty attempts here in a day | no further job is offered here until a person says so (§12) | "CR-7 had 20 attempts today", with *Go on* |
 | The attempt takes over an hour and still gives signs of life | nothing is stopped | "Reviewing for 1 h 10 min", and one notification |
 | The review was decided and the session that had the member is gone | the next session here removes the member's worktree, or atm itself after a day (§5.2) | the worktree, listed as one that can go |
 | Two machines ran the same job, as *Run it here* was used on both | both verdicts are kept, and the later one counts | both, in the history |
@@ -499,7 +501,7 @@ session". A review waiting only for members isn't counted as waiting for the use
 |---|---|
 | `ReviewerRecord`, `ReviewerVerdict`, `ReviewRule`, and whether the rules hold | atm-review |
 | `MemberJob`, when there is one, and the brief | atm-factory |
-| `JobNote`: a person chose *Run it here* for a review on this machine | atm-db, on the machine |
+| `JobNote`: a review's jobs run on this machine, as a session here opened it or took it over, or a person chose *Run it here*, with the attempts of the day | atm-db, on the machine |
 | `StepAttempt`, `AttemptId`, `AttemptOutcome` | atm-common; stored by atm-db with the project |
 | `AttemptLease` | atm-db, on the machine, beside the watches' leases |
 | `MemberWorktree`: the unique IDs of the task, the step or review, and the member, the path atm gave, and the session that has the subagent | atm-db, on the machine |
@@ -525,9 +527,12 @@ stays decided.
 - **A person's approval is always needed** in phase 1. So a change that talks a member into approving gains nothing by
   it alone.
 - **Adding a member is a person's.** The addition may come with a sync, and then starts work on the machine of the
-  session that answers the review (§4). What it can do there is limited: the review is one that a session on that
-  machine answers or a person runs there, the member is one that a person accepted on it, with the tools they saw
-  (§6.1 of the team's design), and it stops after five rounds without a person's word.
+  session that answers the review (§4). What it can do there has three limits, and each rests on that machine's own
+  record, never on a synced one:
+  1. the review is one that a session there opened or took over, or that a person runs there;
+  2. the member is one that a person accepted there, with the tools they saw (§6.1 of the team's design);
+  3. a review gets at most twenty attempts a day there. Then the page asks the user whether to go on. The five rounds
+     of §3 don't serve for this, as a person's comment that came with a sync counts as a word too.
 - **An attempt's ID is good for one review,** from one session, until the attempt ends. It isn't synced before the
   attempt ended, and never stands for a person.
 - **What a member reads is data:** the change, the task and the comments, its own earlier ones too. The brief says so.
@@ -537,18 +542,17 @@ stays decided.
   takes the path from its own record of this machine only. Just before it deletes, it checks that the path is a worktree
   of this project inside `.agentic-task-manager/worktrees/`, and that neither it nor a folder above it is a link to
   somewhere else. If a check fails, it deletes nothing and says so.
-- **What stays a risk:** anyone who can push can add a member that was accepted on a machine, and so spend tokens there
-  within those limits; the session's word that the member was a subagent; a verdict that came with a sync, which
-  anyone who can push could have written; and a person's approval before the other reviewers', which stands for fixes
-  they haven't seen in files with comments.
+- **What stays a risk:** anyone who can push can add a member to such a review, or a round with a commit of theirs,
+  and so spend tokens there and have the commit built, within those limits; the session's word that the member was a
+  subagent; a verdict that came with a sync, which anyone who can push could have written; and a person's approval
+  before the other reviewers', which stands for fixes they haven't seen in files with comments.
 
 The threat model gets an entry point (a request for a member that came with a sync) and four invariants:
 
 1. An agent's verdict approves a review only as far as the review's rules let it. In phase 1 these always ask for a
    person.
 2. No agent's verdict counts without an attempt.
-3. A synced record starts a job only on a review that a session on this machine answers or a person runs here, and only
-   with a member accepted here.
+3. A synced record starts a job only within the three limits above, each by this machine's own record.
 4. atm deletes only a worktree that it recorded on this machine, checked again just before.
 
 I23 changes twice: an agent may give a verdict as a member, by an attempt, and a person's override lifts every rule.
