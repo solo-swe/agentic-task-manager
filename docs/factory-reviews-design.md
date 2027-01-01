@@ -218,7 +218,8 @@ makes it, at the path that the answer to the start names. Without one it reads t
 
 **A member's subagent stays until its review is decided,** as the overall design has it (§6.2). It keeps what it learned
 about the change and what it set up to check it, for example a test app it built. So the session doesn't end the
-subagent with an attempt, but leaves it idle between rounds.
+subagent with an attempt, but leaves it idle between rounds. *Decided* means approved or closed. A review sent back for
+changes isn't decided, as its next round follows.
 
 **The watch says when to let it go,** as no attempt may be running when a person decides, or takes the member off. The
 session that has the subagent gets a line for it, then ends the subagent and removes the worktree. For example:
