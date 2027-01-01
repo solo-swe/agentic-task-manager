@@ -146,6 +146,8 @@ tell. It gets one more kind of line, and nothing else has to be started. For exa
    machine they used may have no session at all. Only one session answers a review, so there is one such machine, and
    a job doesn't start twice. The machine knows it from its own record: a session opened the review or took it over by a
    command that ran there. The name in the synced review isn't enough, as anyone who can push could have written it.
+   It has to name that session still, though. So when a session on another machine takes the review over, this one
+   stops as soon as it hears of it.
 2. **A member's first job goes first to that session,** as it is at work on the review. After two minutes, every other
    session that listens on the project on the same machine is told too.
 3. **Its later jobs go to the session that has its subagent,** for as long as that session listens. Others are told only
