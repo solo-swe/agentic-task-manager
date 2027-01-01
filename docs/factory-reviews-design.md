@@ -198,14 +198,17 @@ sequenceDiagram
    - didn't start it within the waiting time after it came up. It gets that long as it can be busy, for example with a
      test run;
    - isn't listening;
-   - or can't start the member, as its harness has no subagents and it wrote the change itself (§8).
+   - can't start the member, as its harness has no subagents and it wrote the change itself (§8);
+   - or had the job and gave no word for an hour (§5.4). It isn't offered the job again, as its member may still be at
+     work. Its next command goes on with the attempt, if nobody took the job meanwhile.
 
-   For the last two nobody waits, and they are told at once.
+   Only the first of these waits. For the rest the others are told at once.
 6. **The user** is called when nobody took the job: a waiting time after the others were offered it, or after it came
    up where no session listens at all (§8). The offers stay open, so a session that starts later still gets it.
 7. **An offer ends** when the job is started, or when there is no job any more, as the review was decided or the member
    taken off. Starting it then is refused, with the reason.
-8. **A job whose attempt stopped** comes up again, and the protocol starts anew (§5.4).
+8. **A job whose attempt ended without a verdict** comes up again, and the protocol starts anew with the same first
+   session. After two such attempts in a row only a person starts it again (§5.4).
 
 **A session listens** while its watch runs, and for a waiting time after it ended. A watch ends each time it has
 something to tell, and the session starts it again when it has read that. Without that time a job would pass on for
