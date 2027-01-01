@@ -416,9 +416,14 @@ stays decided.
   anyone who can push could have written; and a person's early approval, which stands for fixes they haven't seen in
   files with comments.
 
-The threat model gets an entry point (a request for a member that came with a sync) and invariants. No agent's verdict
-approves a review alone, and none counts without an attempt. A third says that a synced record starts no job. I23
-changes twice: an agent may give a verdict as a member, by an attempt, and a person's override lifts every rule.
+The threat model gets an entry point (a request for a member that came with a sync) and three invariants:
+
+1. An agent's verdict approves a review only as far as the review's rules let it. In phase 1 these always ask for a
+   person.
+2. No agent's verdict counts without an attempt.
+3. A synced record starts no job.
+
+I23 changes twice: an agent may give a verdict as a member, by an attempt, and a person's override lifts every rule.
 
 ## 13. What it splits into
 
