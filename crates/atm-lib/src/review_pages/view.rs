@@ -384,7 +384,7 @@ pub(super) fn placement(
     let outdated_by = match by_origin(vcs, trees, place, (shown, made_on)) {
         Some(code_review::Placement::Outdated { by }) => Some(by.to_string()),
         Some(code_review::Placement::Lost) | None => None,
-        Some(found) => return of_origin(place, lines, made_on, found, in_view),
+        Some(found) => return of_origin(place, lines, (made_on, shown), found, in_view),
     };
     let (placed, drifted) = match rounds::place(vcs, &trees.trees, place, made_on, shown) {
         Ok(rounds::Placement::Whole) => (None, None),
@@ -415,12 +415,21 @@ pub(super) fn placement(
         ),
     };
     ViewPlacement {
+        in_view: in_view || placed_in_round(made_on, shown, placed.as_ref(), drifted.as_ref()),
         placed,
         drifted,
-        in_view,
         path: None,
         outdated_by,
     }
+}
+
+fn placed_in_round<P, D>(
+    made_on: u32,
+    shown: u32,
+    placed: Option<&P>,
+    drifted: Option<&D>,
+) -> bool {
+    made_on <= shown && (placed.is_some() || drifted.is_some())
 }
 
 fn by_origin(
@@ -443,7 +452,7 @@ fn by_origin(
 fn of_origin(
     place: &ChainPlace,
     lines: Option<(u32, u32)>,
-    made_on: u32,
+    (made_on, shown): (u32, u32),
     found: code_review::Placement,
     in_view: bool,
 ) -> ViewPlacement {
@@ -466,9 +475,9 @@ fn of_origin(
         code_review::Placement::Lost => (None, made, None, None),
     };
     ViewPlacement {
+        in_view: in_view || placed_in_round(made_on, shown, placed.as_ref(), drifted.as_ref()),
         placed,
         drifted,
-        in_view,
         path,
         outdated_by,
     }

@@ -2650,6 +2650,42 @@ test.describe('the diff viewer on a review’s page', () => {
     await expect.poll(() => tasksServer.reviewRequests.at(-1)).toBe('CR-2?round=1');
   });
 
+  test('Rendered (ATM-1484): viewing a round since the one before, a comment made on an earlier round sits on its paragraph, not in a list above the document', async ({
+    page,
+    tasksServer,
+  }) => {
+    const earlier = {
+      id: 't10',
+      anchor: { round: 1, path: 'docs/plan.md', side: 'new', lines: [3, 3], quote: null },
+      comments: [comment('c10', 'Made on round 1.')],
+      placed: [5, 5],
+      drifted: null,
+      in_view: true,
+    };
+    await openReviews(page, tasksServer);
+    tasksServer.setReview(
+      'CR-2',
+      reviewPage({ chains: [earlier], view: { round: 3, against: 2, files: [file('docs/plan.md', PATCH_D)] } }),
+    );
+    await page.goto(reviewPath(tasksServer, '/CR-2?file=docs/plan.md&round=3&against=2'));
+    const view = diffOf(page, 'docs/plan.md');
+    await expect(view.locator('.diff-line').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Rendered' }).click();
+    const newSide = view.locator('.diff-pane.diff-new');
+    const mark = newSide.locator('.doc-thread-mark .thread-mark[data-chain="t10"]');
+    await expect(mark).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [para, at] = [
+          (await newSide.locator('.compmd-page p', { hasText: 'New ending.' }).boundingBox())!,
+          (await mark.boundingBox())!,
+        ];
+        return Math.abs(at.y - para.y) < 12;
+      })
+      .toBe(true);
+    await expect(page.locator('.review-elsewhere')).toHaveCount(0);
+  });
+
   test(
     'Rendered (ATM-1375): each chain a small mark in the page’s own margin, left of its text; no margin of comments beside the page; a mark shows its thread; a new comment is written in the threads',
     WEBKIT_TOO,

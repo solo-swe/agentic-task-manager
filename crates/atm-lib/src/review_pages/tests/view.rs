@@ -48,9 +48,6 @@ fn made_there(round: u32) -> CommentOrigin {
 }
 
 #[test]
-#[ignore = "a draft made on an earlier round leaves the diff when a round arrives: a view since that round holds no \
-            comment made on it (rounds::in_view), so the draft is listed as on another round, orphaned in the \
-            Comments tab, though its lines are unchanged (CR-443 c7)"]
 fn a_draft_on_the_round_before_stays_on_its_lines_in_the_view_since_it() {
     let mut repo = FakeRepository::default();
     repo.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
@@ -136,6 +133,47 @@ fn a_comment_whose_line_is_rewritten_stays_on_it_saying_so_and_one_on_a_round_no
             path: None,
             outdated_by: None,
         }
+    );
+}
+
+#[test]
+fn a_comment_made_before_the_views_start_should_be_in_view_where_it_has_a_place_in_the_round_shown()
+{
+    let repo = history();
+    let vcs = repo.handle();
+    let review = commit_review(&["b", "c"]);
+    let rounds = PageRounds::stored(&review);
+    let since_round_one = (2, Some(1));
+    assert_eq!(
+        placement(&vcs, &rounds, &on_line_two(1, "b"), since_round_one),
+        ViewPlacement {
+            placed: Some((2, 2)),
+            drifted: Some(made_there(1)),
+            in_view: true,
+            path: None,
+            outdated_by: Some(id("c").to_string()),
+        },
+        "its line rewritten by round 2: on the line in its place, saying so, in the view"
+    );
+    let mut kept = FakeRepository::default();
+    kept.commit_on_head("a", "a", &[("a.rs", Some(b"1\n2\n3\n"))]);
+    kept.commit_on_head("b", "b", &[("a.rs", Some(b"1\nTWO\n3\n"))]);
+    kept.commit_on_head("c", "c", &[("a.rs", Some(b"0\n1\nTWO\n3\n"))]);
+    let kept_vcs = kept.handle();
+    assert_eq!(
+        placement(&kept_vcs, &rounds, &on_line_two(1, "b"), since_round_one),
+        ViewPlacement {
+            placed: Some((3, 3)),
+            drifted: None,
+            in_view: true,
+            path: None,
+            outdated_by: None,
+        },
+        "its line moved down by round 2: on it, in the view"
+    );
+    assert!(
+        !placement(&kept_vcs, &rounds, &on_line_two(3, "b"), since_round_one).in_view,
+        "made on a round after the one shown: not in the view"
     );
 }
 

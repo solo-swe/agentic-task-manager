@@ -65,6 +65,12 @@ what atm serves.
   (SDB-IN-28). The clock's text in a stamp is zero-padded, so its order is the clocks'. A field an older atm changed
   since its stamp is left as it changed, and a repair that fails in the dashboard server is written to its log.
   ADR-022 has an amendment on all this.
+- **A comment from an earlier round shows on its line in a view of one round's changes** (ATM-1484): viewing round N
+  since round M, a comment made on round M or before counted as off the view, so a long review's page opened with a
+  list of "a comment on round N, which this view doesn't show" above each file. One with a place in the round shown,
+  or drifted from one, is in the view now: the rendered view shows it on its paragraph and the threads pane on its
+  lines. One made on a later round than the one shown stays off it. A draft on the round before stays on its lines
+  too (CR-443 c7).
 - **A comment keeps its place as the document changes** (ATM-1478): its lines are followed through each round in turn,
   as a CRDT keeps a position. Lines added above move it and lines added among them widen it. Text that moved is found
   again by its quote; text rewritten in place keeps it there, its thread saying its text changed. A comment a later
