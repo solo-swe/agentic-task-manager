@@ -137,46 +137,103 @@ or for one of its review steps.
 
 ## 4. Which session gets the job
 
-**The watch tells it.** `atm review watch` already runs in every working session, and ends when it has something to
-tell. It gets one more kind of line, and nothing else has to be started. For example:
+### 4.1 The machine
 
-```json
-{"review": "CR-7", "task": "ATM-12", "kind": "job", "member": "ava", "name": "Ava", "why": ["round 2", "2 replies"]}
-```
+**A job starts on the machine where the session that answers the review runs,** wherever the person added the member. The
+machine they used may have no session at all. Only one session answers a review, so there is one such machine, and a job
+doesn't start twice.
 
-1. **It starts on the machine where the session that answers the review runs,** wherever the person added the member. The
-   machine they used may have no session at all. Only one session answers a review, so there is one such machine, and
-   a job doesn't start twice. The machine knows it from its own record: a session opened the review or took it over by a
-   command that ran there. The name in the synced review isn't enough, as anyone who can push could have written it.
-   It has to name that session still, though. So when a session on another machine takes the review over, this one
-   stops as soon as it hears of it.
-2. **One session on that machine gets it:** the one that has the member's subagent, so that it goes on from there. For a
-   first job there is none yet, so it is the session that answers the review.
-3. **The machine's other sessions are only there in reserve.** They are told at once when that session isn't listening or
-   has no subagents (§8), and else when it didn't start the job within ten minutes. It can be busy for some minutes, for
-   example with a test run, and a second session would start the member anew. A person who doesn't want to wait starts
-   the job elsewhere on the page.
-4. **The first to start the job has it.** Starting takes the lease (§5), and a second session is told who has it.
+**The machine knows it from its own record:** a session opened the review or took it over by a command that ran there. The
+name in the synced review isn't enough, as anyone who can push could have written it. It has to name that session still,
+though. So when a session on another machine takes the review over, this one stops as soon as it hears of it.
 
 **An addition made on another machine comes with a sync.** On sidedb, `atm service` syncs on a schedule while it runs.
 Two things are new: adding or removing a member syncs at once, and a watch syncs every five minutes where no service
 runs. The page says where the job will start, and that it can take a few minutes. A project that keeps its reviews in
 git gets the addition with a push and a pull, as everything else.
 
-**When no session runs on that machine any more,** the job waits, and no other machine starts it by itself, as two could
-then do so at once. It moves in two ways:
+### 4.2 The protocol
+
+On that machine, each job is offered to one session first, and to the others only when that one doesn't take it within
+the **waiting time**. The workflow sets the waiting time, and ten minutes is the default. In phase 1 every review goes by
+the default.
+
+```mermaid
+sequenceDiagram
+  participant A as atm
+  participant F as First session
+  participant O as Other sessions
+  actor U as User
+  Note over A: a job comes up
+  A-->>F: offer: the watch ends with the job
+  alt it starts the job within the waiting time
+    F->>A: start the job
+    A-->>F: it has the lease, and gets the brief
+  else it doesn't
+    A-->>O: offer: their watches end with the job
+    alt one of them starts it within the waiting time
+      O->>A: start the job
+      A-->>O: the first has the lease, the rest are told who has it
+    else none does
+      A-->>U: the review counts as needing the user
+    end
+  end
+```
+
+1. **A job comes up** by the table in §3. The machine notes the time, and the protocol's times count from there.
+2. **The first session** is the one that has the member's subagent, so that it goes on from there. Where none has it, as
+   for the member's first job, it is the session that answers the review.
+3. **The offer** is a line of `atm review watch`, which already runs in every working session and ends when it has
+   something to tell. For example:
+
+   ```json
+   {"review": "CR-7", "task": "ATM-12", "kind": "job", "member": "ava", "name": "Ava", "why": ["round 2", "2 replies"]}
+   ```
+
+   A session whose watch ended for another reason gets the offer when it starts its watch again.
+4. **Taking it:** the session runs `atm factory start` (§5.1). atm gives the lease to the first that does, under one
+   lock. Any other is refused, is told who has the job, and drops it.
+5. **The other sessions** are those that listen on the project on the same machine. They are offered the job, all
+   together, when the first session:
+   - didn't start it within the waiting time after it came up. It gets that long as it can be busy, for example with a
+     test run;
+   - isn't listening;
+   - or can't start the member, as its harness has no subagents and it wrote the change itself (§8).
+
+   For the last two nobody waits, and they are told at once.
+6. **The user** is called when nobody took the job: a waiting time after the others were offered it, or after it came
+   up where no session listens at all (§8). The offers stay open, so a session that starts later still gets it.
+7. **An offer ends** when the job is started, or when there is no job any more, as the review was decided or the member
+   taken off. Starting it then is refused, with the reason.
+8. **A job whose attempt stopped** comes up again, and the protocol starts anew (§5.4).
+
+**A session listens** while its watch runs, and for a waiting time after it ended. A watch ends each time it has
+something to tell, and the session starts it again when it has read that. Without that time a job would pass on for
+nothing.
+
+**No program hands the jobs out.** Each watch works out from the machine's records whether its session is to be offered a
+job now, and all come to the same answer. So the protocol works with the app and the service closed.
+
+**A person can step in at any time:** with *Start it elsewhere* on the page, a job is offered to the other sessions at
+once. The page says that the member then starts anew (§5.3).
+
+### 4.3 When no session runs there any more
+
+The job waits, and no other machine starts it by itself, as two could then do so at once. It moves in two ways:
 
 - a session elsewhere takes the review over, as it can today (`atm review adopt`), and its jobs come along;
 - a person uses *Run it here* on the page of another machine. A review that a person opened has no session that answers
-  it, so there the page offers this when the member is added.
+  it, so there the page offers this when the member is added. The first session is then any that listens there.
+
+### 4.4 Two more rules
 
 **The session that wrote the change may start its reviewer.** The member's subagent has a context of its own and
 doesn't see the builder's. That it was really a subagent is the session's word (§9 of the overall design), which is
 one more reason why a person's approval stays among the rules.
 
-**atm's hook tells it as well,** for a session that forgot its watch, as it tells unread comments today. It holds a
-session's turn only for a job on a review that session answers. It reads only the open reviews that its
-session answers or that a person runs here, never all reviews, as it runs at the end of every turn.
+**atm's hook makes the offer as well,** for a session that forgot its watch, as it tells unread comments today. It holds a
+session's turn only for a job on a review that session answers. It reads only the open reviews that its session answers
+or that a person runs here, never all reviews, as it runs at the end of every turn.
 
 ## 5. An attempt
 
@@ -411,8 +468,8 @@ rules' own. The note on the task then says so, for example "Approved: by the rul
 
 | What | What happens | What the user sees, by example |
 |---|---|---|
-| No session listens on the review's machine | the job waits for the next one that listens there, or moves to another machine (§4) | "Waits for a session", with how to start one, and *Run it here* |
-| Still none took the job after ten minutes, or after twenty where others were told | it counts as needing the user (below) | the same, and the project's count goes up |
+| No session listens on the review's machine | the job waits for the next one that listens there, or moves to another machine (§4.3) | "Waits for a session", with how to start one, and *Run it here* |
+| Nobody took the job by the end of the protocol (§4.2) | it counts as needing the user (below) | the same, and the project's count goes up |
 | The member isn't accepted here, or a tool is missing | no job is offered | "Can't start: Ava changed", with a link to accept |
 | The harness has no subagents | a session that didn't write the change takes the member's part itself. The one that wrote it is refused | "Waits for another session" |
 | The harness can't listen in the background | the session asks at its next turn, or when told to look | as without a session |
@@ -427,10 +484,11 @@ title bar and the project's tab, and a desktop notification when it goes up whil
 turned off in Settings. *A member that can't go on* becomes one more kind of thing in that count, with its own switch.
 A review is counted once, whatever the reason:
 
-- **no session took the job.** Where none listens, it counts after ten minutes. Where others listen on that machine,
-  they are told after ten minutes (§4), and it counts when none of them took it in another ten. A session that just
-  ended its watch starts it again within moments, and one that is busy for some minutes takes the job after. Counting
-  at once would call the user for nothing;
+- **no session took the job.** Where none listens, it counts after the waiting time (§4.2), which is ten minutes
+  unless the workflow sets another. Where others listen on that machine, they are told after that time, and it counts
+  when none of them took it in the same time again. A session that just ended its watch starts it again within
+  moments, and one that is busy for some minutes takes the job after. Counting at once would call the user for
+  nothing;
 - the member isn't accepted here or a tool is missing, or it stopped at the limit of rounds (§3) or of attempts (§12).
   These count at once, as only the user can settle them.
 
@@ -522,6 +580,7 @@ session". A review waiting only for members isn't counted as needing the user, u
 | `MemberJob`, when there is one, and the brief | atm-factory |
 | `JobNote`: a review's jobs run on this machine, as a session here opened it or took it over, or a person chose *Run it here*, with the attempts of the day | atm-db, on the machine |
 | `StepAttempt`, `AttemptId`, `AttemptOutcome` | atm-common; stored by atm-db with the project |
+| `JobOffer`: when a job came up on this machine, and which sessions were offered it, when | atm-db, on the machine |
 | `AttemptLease` | atm-db, on the machine, beside the watches' leases |
 | `MemberWorktree`: the unique IDs of the task, the step or review, and the member, the path atm gave, and the session that has the subagent | atm-db, on the machine |
 | Starting, ending, and the jobs of this machine's sessions | atm-lib, its `factory` module |
@@ -594,15 +653,14 @@ These go with the team's tasks (§12 there, T1 to T11) into phase 1:
 
 R1 and R2 are useful without any member: two people can review one change.
 
-## 14. Open questions
+## 14. Decided
 
 1. **Can a person approve while comments are open (§6.2)?** Decided: no, as they can resolve the open ones easily.
 2. **On which machine does a job start by itself (§4)?** Decided: where the session that answers the review runs, as the
    machine on which the member was added may have no session.
-3. **Which session on that machine gets a job (§4)?** *Recommended: the one that has the member's subagent, else the one
-   that answers the review. The machine's other sessions are told only when it can't, or didn't start within ten minutes.*
-4. **Does a review count as needing the user when no session took a member's job for ten minutes, or twenty where
-   others were told (§8)?** *Recommended: yes, by the count and the notification that atm has already. Otherwise it
-   waits unseen.*
+3. **Which session on that machine gets a job (§4.2)?** Decided: the one that has the member's subagent, else the one that
+   answers the review, and the machine's other sessions when it doesn't start the job within the waiting time or can't.
+4. **When does a review count as needing the user, as no session took a member's job (§8)?** Decided: after a waiting time
+   the workflow sets, ten minutes by default.
 5. **When do members stop without a word from a person (§3)?** Decided: after the number of rounds the workflow sets, five
    by default.
