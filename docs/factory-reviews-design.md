@@ -410,15 +410,27 @@ rules' own. The note on the task then says so, for example "Approved: by the rul
 | What | What happens | What the user sees, by example |
 |---|---|---|
 | No session listens on the review's machine | the job waits for the next one that listens there, or moves to another machine (§4) | "Waits for a session", with how to start one, and *Run it here* |
-| It waits for ten minutes | the app shows one notification for it | "CR-7 waits for a session to start Ava" |
+| Still none after ten minutes | it counts as needing the user (below) | the same, and the project's count goes up |
 | The member isn't accepted here, or a tool is missing | no job is offered | "Can't start: Ava changed", with a link to accept |
 | The harness has no subagents | a session that didn't write the change takes the member's part itself. The one that wrote it is refused | "Waits for another session" |
 | The harness can't listen in the background | the session asks at its next turn, or when told to look | as without a session |
 | The lease ran out | nothing yet, and after an hour the job is offered again (§5.4) | "No word from Ava for 12 min", with *Start again* |
 | A review had twenty attempts here in a day | no further job is offered here until a person says so (§12) | "CR-7 had 20 attempts today", with *Go on* |
-| The attempt takes over an hour and still gives signs of life | nothing is stopped | "Reviewing for 1 h 10 min", and one notification |
+| The attempt takes over an hour and still gives signs of life | nothing is stopped | "Reviewing for 1 h 10 min" |
 | The review was decided and the session that had the member is gone | the next session here removes the member's worktree, or atm itself after a day (§5.2) | the worktree, listed as one that can go |
 | Two machines ran the same job, as *Run it here* was used on both | both verdicts are kept, and the later one counts | both, in the history |
+
+**How the user hears of it.** atm has a count of what needs the user, with a badge on the app's icon, a count on the
+title bar and the project's tab, and a desktop notification when it goes up while the app isn't in front. Each can be
+turned off in Settings. *A member that can't go on* becomes one more kind of thing in that count, with its own switch.
+A review is counted once, whatever the reason:
+
+- no session took the job for **ten minutes**. A session that just ended its watch starts it again within moments, and
+  one that is busy for some minutes takes the job after. Counting at once would call the user for nothing;
+- the member isn't accepted here or a tool is missing, or it stopped after five rounds (§3) or twenty attempts (§12).
+  These count at once, as only the user can settle them.
+
+A notification needs the app to run. In a browser the count is on the title bar and the tab.
 
 ## 9. What the user sees
 
@@ -475,7 +487,7 @@ annotation "What happens next is said where the user asked" target="next" positi
 ```
 
 **In the lists,** a review shows who it waits for, for example "waits for you", "waits for Ava", "waits for a
-session". A review waiting only for members isn't counted as waiting for the user.
+session". A review waiting only for members isn't counted as needing the user, unless a member can't go on (§8).
 
 ### 9.3 Commands
 
@@ -573,7 +585,7 @@ These go with the team's tasks (§12 there, T1 to T11) into phase 1:
 | R5 | `atm factory start`, `brief` and `end`, and `--attempt` on the review commands, with the refusals and the threat model | R4, T6 |
 | R6 | The job and letting a member go in the watch, the inbox and the hook, cleaning up worktrees, atm's watches without the worktrees' folder, syncing when a member is added and from the watch where no service runs, and the skills' line | R5 |
 | R7 | The page: reviewers, what is missing, threads, and the lists | R2, R5, T7 |
-| R8 | The notifications in the app | R6 |
+| R8 | A member that can't go on, as a kind of what needs the user, with its switch in Settings | R6 |
 | R9 | An end-to-end trial in Claude Code and Codex, with a change that tries to talk its reviewer into approving, and a second round where the member goes on with its subagent and its build | all |
 
 R1 and R2 are useful without any member: two people can review one change.
@@ -585,7 +597,7 @@ R1 and R2 are useful without any member: two people can review one change.
    machine on which the member was added may have no session.
 3. **Which session on that machine gets a job (§4)?** *Recommended: the one that has the member's subagent, else the one
    that answers the review. The machine's other sessions are told only when it can't, or didn't start within ten minutes.*
-4. **Does the app notify the user when a review waited ten minutes for a session (§8)?** *Recommended: yes, once for
-   each review.*
+4. **Does a review count as needing the user when no session took a member's job for ten minutes (§8)?** *Recommended:
+   yes, by the count and the notification that atm has already. Otherwise it waits unseen.*
 5. **Do members stop after five rounds without a word from a person (§3)?** *Recommended: yes. Otherwise two agents
    can go on for a night.*
