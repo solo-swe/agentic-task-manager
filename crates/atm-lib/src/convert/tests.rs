@@ -152,6 +152,37 @@ fn everything_a_store_holds_is_its_items_and_its_archive() {
 }
 
 #[test]
+fn everything_should_hold_a_deleted_task_but_an_archived_copy_over_its_deletion() {
+    let mut archived_then_deleted = task(1, "One", "2026-12-01T00:00:00Z");
+    let after_every_change = atm_common::hlc::Hlc::parse("1900000000000.0@aa");
+    archived_then_deleted.set_deleted(after_every_change.clone());
+    let mut deleted = task(3, "Three", "2026-12-01T00:00:00Z");
+    deleted.set_deleted(after_every_change);
+    let held = store(
+        vec![
+            archived_then_deleted,
+            task(2, "Two", "2026-12-01T00:00:00Z"),
+            deleted,
+        ],
+        vec![task(1, "One", "2026-12-01T00:00:00Z")],
+    );
+    let all = everything(&held, &ProjectConfig::default()).unwrap();
+    let shown: Vec<(String, bool)> = all
+        .tasks()
+        .iter()
+        .map(|t| (t.name().unwrap_or_default().to_owned(), t.is_deleted()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Two".to_owned(), false),
+            ("Three".to_owned(), true),
+            ("One".to_owned(), false)
+        ]
+    );
+}
+
+#[test]
 fn a_stores_settings_are_its_project_sprints_and_releases_from_their_daos() {
     let mut meta = meta();
     meta.insert(

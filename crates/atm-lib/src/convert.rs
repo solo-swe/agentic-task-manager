@@ -9,7 +9,8 @@ use atm_common::project_config::{
 use atm_common::sync_status::SyncOutcome;
 use atm_common::timings::phase;
 use atm_common::{
-    Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Release, Result, Sprint, Task,
+    ClockedRecord, Collection, Error, ProjectConfig, ProjectPath, ProjectRecord, Release, Result,
+    Sprint, Task,
 };
 use atm_db::{ArchiveSupport, Query, Store, StoreRegistry, TaskPlace, TaskStore};
 use atm_review::code_review::ReviewModel;
@@ -108,9 +109,24 @@ pub fn settings_of(store: &TaskStore, config: &ProjectConfig) -> Result<ProjectR
 /// # Errors
 /// The store can't be read.
 pub fn everything(store: &TaskStore, config: &ProjectConfig) -> Result<ProjectRecord> {
-    let every_place = Query::new().in_places(&[TaskPlace::Working, TaskPlace::Archive]);
+    let every_place = Query::new()
+        .in_places(&[TaskPlace::Working, TaskPlace::Archive])
+        .with_deleted();
     let tasks = crate::pages::every(&store.task_dao()?, &every_place)?;
-    Ok(settings_of(store, config)?.with_tasks(tasks))
+    Ok(settings_of(store, config)?.with_tasks(archived_over_deleted(tasks)))
+}
+
+fn archived_over_deleted(tasks: Vec<Task>) -> Vec<Task> {
+    let live: std::collections::HashSet<_> = tasks
+        .iter()
+        .filter(|t| !t.is_deleted())
+        .filter_map(Task::id)
+        .cloned()
+        .collect();
+    tasks
+        .into_iter()
+        .filter(|t| !t.is_deleted() || t.id().is_none_or(|id| !live.contains(id)))
+        .collect()
 }
 
 fn resolved(held: &[Task], from: &[Task]) -> Vec<Task> {
@@ -186,12 +202,13 @@ pub fn carry_tasks(
                 write_records(target, &made)
             })?;
         }
-        return Ok((tasks.len(), inbox.len()));
+        return Ok((not_deleted(&tasks), not_deleted(&inbox)));
     }
-    let held_tasks = crate::pages::every(&target.task_dao()?, &Query::new())?;
-    let held = settings_of(target, target_config)?.with_tasks(held_tasks);
-    let carried =
-        with_settings_it_lacks(&held, record).with_tasks(resolved(held.tasks(), record.tasks()));
+    let held_tasks = crate::pages::every(&target.task_dao()?, &Query::new().with_deleted())?;
+    let carried_tasks = resolved(&held_tasks, record.tasks());
+    let held = settings_of(target, target_config)?
+        .with_tasks(held_tasks.into_iter().filter(|t| !t.is_deleted()).collect());
+    let carried = with_settings_it_lacks(&held, record).with_tasks(carried_tasks);
     let (inbox, tasks) = by_collection(carried.tasks());
     let parts = [
         (ConvertedPart::Tasks, tasks.len()),
@@ -213,7 +230,11 @@ pub fn carry_tasks(
             total,
         });
     }
-    Ok((tasks.len(), inbox.len()))
+    Ok((not_deleted(&tasks), not_deleted(&inbox)))
+}
+
+fn not_deleted(tasks: &[&Task]) -> usize {
+    tasks.iter().filter(|t| !t.is_deleted()).count()
 }
 
 fn by_collection(tasks: &[Task]) -> (Vec<&Task>, Vec<&Task>) {

@@ -511,11 +511,17 @@ fn mark_deleted(
     id: &TaskId,
     origin: &WriteOrigin,
 ) -> Result<()> {
-    let Some(mut task) = dao.read(id)? else {
-        return Ok(());
-    };
-    task.delete_at(origin.at, &origin.replica);
-    dao.update(&task).map(drop)
+    for _ in 0..TRIES {
+        let Some(mut task) = dao.read(id)? else {
+            return Ok(());
+        };
+        task.delete_at(origin.at, &origin.replica);
+        match dao.update(&task) {
+            Err(Error::Conflict(_)) => {}
+            written => return written.map(drop),
+        }
+    }
+    Err(kept_changing(id))
 }
 
 fn delete<T, I>(mut dao: impl Dao<T, Id = I>, id: &I) -> Result<()> {

@@ -2,12 +2,13 @@ use std::path::Path;
 
 use atm_common::PathText;
 
+use atm_common::hlc::Hlc;
 use atm_common::home::write_text_atomic;
 use atm_common::ids::{KEYS_FORMAT, task_key};
 use atm_common::json_text::to_json;
 use atm_common::merge_rule::resolve_from_base;
 use atm_common::task::TaskField;
-use atm_common::{Collection, Error, RecordFields, Result, Task};
+use atm_common::{ClockedRecord, Collection, Error, Instant, RecordFields, Result, Task};
 use serde_json::{Map, Value, json};
 
 use crate::jsongit::files::read_json;
@@ -299,6 +300,10 @@ fn tasks_of(document: &Value) -> Vec<Map<String, Value>> {
         .collect()
 }
 
+fn has_clocks(task: &Map<String, Value>) -> bool {
+    task.contains_key("clocks") || task.contains_key("deleted")
+}
+
 fn id_of(task: &Map<String, Value>) -> Value {
     task.get("id").cloned().unwrap_or(Value::Null)
 }
@@ -449,6 +454,38 @@ fn tombstones(document: &Value) -> Vec<(String, Option<u64>)> {
         .collect()
 }
 
+fn deletion_times(document: &Value) -> Vec<(String, Instant)> {
+    document
+        .get("meta")
+        .and_then(|m| m.get("deleted"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let id = t.get("id").and_then(Value::as_str)?.to_string();
+            let at = t
+                .get("at")
+                .and_then(Value::as_str)
+                .and_then(Instant::parse)?;
+            Some((id, at))
+        })
+        .collect()
+}
+
+fn deleted_since_changed(task: &mut Value, at: Instant) {
+    let Ok(mut record) = serde_json::from_value::<Task>(task.clone()) else {
+        return;
+    };
+    let buried = Hlc::before_clocks(Some(at));
+    if record.latest_clock().is_some_and(|latest| latest >= buried) {
+        return;
+    }
+    record.set_deleted(Some(buried.clone()));
+    if record.is_deleted() {
+        task["deleted"] = json!(buried.to_string());
+    }
+}
+
 fn off_deleted_numbers(
     tasks: &mut [Value],
     deleted: &[(String, Option<u64>)],
@@ -506,19 +543,26 @@ pub fn merge_task_files_with(
     let (mut merged, mut conflicts) = merge_same_format(&base, &ours, &theirs);
     let deleted = tombstones(&merged);
     if !deleted.is_empty() {
-        merged
-            .get_mut("tasks")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .for_each(|tasks| {
-                tasks.retain(|t| {
-                    let buried = t
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .is_some_and(|id| deleted.iter().any(|(d, _)| d == id));
-                    !buried || t.get("clocks").is_some() || t.get("deleted").is_some()
-                });
+        let buried_at = deletion_times(&merged);
+        if let Some(tasks) = merged.get_mut("tasks").and_then(Value::as_array_mut) {
+            tasks.retain(|t| {
+                let buried = t
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| deleted.iter().any(|(d, _)| d == id));
+                !buried || t.get("clocks").is_some() || t.get("deleted").is_some()
             });
+            for task in tasks.iter_mut() {
+                let at = task
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| buried_at.iter().find(|(d, _)| d == id))
+                    .map(|(_, at)| *at);
+                if let Some(at) = at {
+                    deleted_since_changed(task, at);
+                }
+            }
+        }
         conflicts.retain(|c| {
             !deleted
                 .iter()
@@ -579,7 +623,12 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
     for task in &our_list {
         let id = id_of(task);
         match (lookup(&base_tasks, &id), lookup(&their_tasks, &id)) {
-            (None, _) | (Some(_), None) => merged_tasks.push(Value::Object(task.clone())),
+            (None, _) => merged_tasks.push(Value::Object(task.clone())),
+            (Some(b), None) => {
+                if task != b || has_clocks(task) {
+                    merged_tasks.push(Value::Object(task.clone()));
+                }
+            }
             (Some(b), Some(t)) => {
                 let (merged, fields) = merge_task(b, task, t);
                 merged_tasks.push(Value::Object(merged));
@@ -595,8 +644,8 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
     }
     for task in &their_list {
         let id = id_of(task);
-        if lookup(&base_tasks, &id).is_some() {
-            if lookup(&our_tasks, &id).is_none() {
+        if let Some(b) = lookup(&base_tasks, &id) {
+            if lookup(&our_tasks, &id).is_none() && (task != b || has_clocks(task)) {
                 merged_tasks.push(Value::Object(task.clone()));
             }
             continue;

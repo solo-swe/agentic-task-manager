@@ -6,8 +6,8 @@ use atm_common::{ClockedRecord, Kind, Project, Result, Task, TaskId, TaskReferen
 use serde_json::Value;
 
 use crate::record_query::{
-    BLOCKED, Condition, Direction, Field, FieldCounts, FieldTest, FieldValue, KIND, OrderKey, Page,
-    Query, RANK, READY, READY_UNSURE,
+    BLOCKED, Condition, DeletedTasks, Direction, Field, FieldCounts, FieldTest, FieldValue, KIND,
+    OrderKey, Page, Query, RANK, READY, READY_UNSURE,
 };
 
 pub fn task_value(task: &Task) -> Value {
@@ -23,6 +23,16 @@ pub fn task_value(task: &Task) -> Value {
 /// The tasks of `held` that aren't deleted (ADR-022 §3): what every read and list of a store holds.
 pub fn live<'a>(held: impl IntoIterator<Item = &'a Task>) -> impl Iterator<Item = &'a Task> {
     held.into_iter().filter(|task| !task.is_deleted())
+}
+
+/// The tasks of `held` that `query` lists: those not deleted, or every one when it asks for the deleted too.
+pub fn listed<'a>(
+    query: &Query,
+    held: impl IntoIterator<Item = &'a Task>,
+) -> impl Iterator<Item = &'a Task> {
+    let every = query.deleted == DeletedTasks::Listed;
+    held.into_iter()
+        .filter(move |task| every || !task.is_deleted())
 }
 
 /// The working tasks a store holds, with its vocabulary: what a task's derived fields are worked out from, as sidedb

@@ -120,6 +120,53 @@ mod a_project_converted_back_and_forth_between_sidedb_and_the_task_files_in_diff
     }
 }
 
+mod a_deleted_task_carried_through_conversions {
+    use super::*;
+
+    #[test]
+    fn converting_back_and_forth_should_keep_a_task_deleted_between_the_conversions_deleted() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let a = &clones.a;
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", "json-git"]);
+        a.atm(&["task", "delete", "SWI-2"]);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        assert_eq!(a.status_of_task_named("Beta"), None);
+        assert_eq!(a.status_of_task_named("Alpha").as_deref(), Some("todo"));
+    }
+
+    #[test]
+    fn two_clones_converting_should_keep_a_task_one_of_them_deleted_deleted_on_both() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let (a, b) = (&clones.a, &clones.b);
+        a.atm(&["task", "delete", "SWI-2"]);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        b.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["sync"]);
+        b.atm(&["sync"]);
+        a.atm(&["sync"]);
+        assert_eq!(a.status_of_task_named("Beta"), None, "in A");
+        assert_eq!(b.status_of_task_named("Beta"), None, "in B");
+    }
+
+    #[test]
+    fn converting_should_carry_an_archived_task_whole_though_the_task_file_keeps_its_deletion() {
+        let clones =
+            a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
+            );
+        let a = &clones.a;
+        a.atm(&["task", "state", "SWI-1", "in_progress"]);
+        a.atm(&["task", "state", "SWI-1", "done", "--note", "Finished"]);
+        a.atm(&["db", "archive", "--keep-days", "0"]);
+        a.atm(&["db", "convert", "--to", "sidedb"]);
+        assert_eq!(a.status_of_task_named("Alpha").as_deref(), Some("done"));
+    }
+}
+
 mod a_clone_following_a_store_switch_another_clone_pushed {
     use super::*;
 

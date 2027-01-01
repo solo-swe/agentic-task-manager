@@ -11,7 +11,7 @@ use super::{FULL_SCAN_PAGE, failed, lazy, page, schema, updates};
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
 use crate::record_query::{
-    ChangeBatch, Direction, Field, FieldCounts, FieldTest, FieldValue, Page, Query,
+    ChangeBatch, DeletedTasks, Direction, Field, FieldCounts, FieldTest, FieldValue, Page, Query,
 };
 
 pub struct SidedbTaskDao<'a> {
@@ -132,8 +132,15 @@ fn live_tasks() -> sidedb::Query {
     sidedb::Query::kind(schema::TASK).is_in(schema::DELETED, [Scalar::Null])
 }
 
+fn tasks_listed(query: &Query) -> sidedb::Query {
+    match query.deleted {
+        DeletedTasks::LeftOut => live_tasks(),
+        DeletedTasks::Listed => sidedb::Query::kind(schema::TASK),
+    }
+}
+
 fn sidedb_query(query: &Query) -> sidedb::Query {
-    let asked = with_conditions(live_tasks(), query);
+    let asked = with_conditions(tasks_listed(query), query);
     if query.order.is_empty() {
         return asked;
     }
@@ -222,7 +229,7 @@ impl Dao<Task> for SidedbTaskDao<'_> {
             let found = self.searched(&query.without_place(), text)?;
             return Ok(FieldCounts::of_total(ListCount::of_len(found.len())));
         }
-        let asked = with_conditions(live_tasks(), &query.without_place());
+        let asked = with_conditions(tasks_listed(query), &query.without_place());
         let total = ListCount::of_len(self.db.items().count(&asked).map_err(|e| failed(&e))?);
         let Some(by) = by else {
             return Ok(FieldCounts::of_total(total));

@@ -109,7 +109,12 @@ later meeting can need it. On sidedb the repair after a sync takes such a deleti
 deletions by the later clock. A task made again with a deleted task's ID is resolved with the deleted record, a
 task made always stamping when it was written, so a task brought back from the archive is back everywhere.
 
+A conversion carries deleted tasks as any other (decision 6), resolved with the target's; where the source holds a
+task in its archive and its deletion in the working file, the archived copy is carried.
+
 In the files, the deleted record stays in the working file, a task moved to the archive leaving one there, and the
-merge driver keeps a task one side lacks: a task missing from one side is never a deletion. A task listed in
-`meta.deleted` by an atm from before clocks, holding no clocks itself, is still left out. The archive file is a
-store of copies: a task leaving it (brought back, or deleted there) is taken out, as before.
+merge driver keeps a task with clocks that one side lacks: a missing task is a deletion only where its record can't
+carry one, a task holding no clocks that the other side left as the base has it (an older atm's deletion or archive
+move). A task with clocks named in `meta.deleted` is deleted by the merge when that entry's time is later than its
+last change. The archive file is a store of copies: a task leaving it (brought back, or deleted there) is taken
+out, as before.

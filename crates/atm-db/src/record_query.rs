@@ -138,6 +138,17 @@ pub struct Query {
     /// Only tasks whose searched fields match it, best match first where the store keeps a full-text index (in its own
     /// order otherwise): a search is of tasks alone, one page with no other order.
     pub text: Option<SearchText>,
+    /// Whether deleted tasks are listed too (ADR-022 §3): left out of every read but what carries records whole, a
+    /// conversion.
+    pub deleted: DeletedTasks,
+}
+
+/// Whether a list of tasks holds the deleted ones.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DeletedTasks {
+    #[default]
+    LeftOut,
+    Listed,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -222,6 +233,13 @@ impl Query {
     #[must_use]
     pub fn limit(mut self, limit: PageSize) -> Self {
         self.limit = Some(limit);
+        self
+    }
+
+    /// The deleted tasks too, each with its deletion.
+    #[must_use]
+    pub fn with_deleted(mut self) -> Self {
+        self.deleted = DeletedTasks::Listed;
         self
     }
 

@@ -678,22 +678,52 @@ fn a_phase_both_sides_changed_gives_way_to_a_sprint_on_either_side_else_goes_by_
 }
 
 #[test]
-fn a_task_missing_on_one_side_should_be_kept_as_the_other_side_has_it() {
+fn a_task_missing_on_one_side_should_be_kept_unless_it_holds_no_clocks_and_the_other_left_it_as_it_was()
+ {
     let task = |name: &str| json!([{"id": "T-1", "name": name}]);
-    for (ours, theirs, merged) in [
-        (task("b"), json!([]), task("b")),
-        (task("a"), json!([]), task("a")),
-        (json!([]), task("b"), task("b")),
-        (json!([]), task("a"), task("a")),
+    let clocked =
+        |name: &str| json!([{"id": "T-1", "name": name, "clocks": {"name": "1000.0@aa"}}]);
+    for (base, ours, theirs, merged) in [
+        (task("a"), task("b"), json!([]), task("b")),
+        (task("a"), task("a"), json!([]), json!([])),
+        (task("a"), json!([]), task("b"), task("b")),
+        (task("a"), json!([]), task("a"), json!([])),
+        (clocked("a"), clocked("a"), json!([]), clocked("a")),
+        (clocked("a"), json!([]), clocked("a"), clocked("a")),
     ] {
         let (result, found) = merge_task_files(
-            &json!({"tasks": task("a")}),
+            &json!({"tasks": base}),
             &json!({"tasks": ours}),
             &json!({"tasks": theirs}),
         );
         assert!(found.is_empty(), "{ours} with {theirs}: {found:?}");
         assert_eq!(result["tasks"], merged, "{ours} with {theirs}");
     }
+}
+
+#[test]
+fn a_task_with_clocks_in_meta_deleted_should_be_deleted_when_its_deletion_is_later_than_its_changes()
+ {
+    let tombstone = json!({"id": "T-1", "key": "T-1", "at": "2026-05-01T12:00:00Z", "by": "me"});
+    let changed_at =
+        |at: &str| json!({"tasks": [{"id": "T-1", "name": "a", "clocks": {"name": at}}]});
+    let deleted_by_an_older_atm = json!({"meta": {"deleted": [tombstone]}, "tasks": []});
+    let before = "1777600000000.0@bb";
+    let after = "1777700000000.0@bb";
+    let (merged, conflicts) = merge_task_files(
+        &changed_at(before),
+        &changed_at(before),
+        &deleted_by_an_older_atm,
+    );
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["tasks"][0]["deleted"], json!("1777636800000.0@"));
+    let (merged, conflicts) = merge_task_files(
+        &changed_at(before),
+        &changed_at(after),
+        &deleted_by_an_older_atm,
+    );
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["tasks"][0].get("deleted"), None, "changed since");
 }
 
 #[test]

@@ -604,6 +604,73 @@ fn a_stamped_update_should_clock_the_fields_it_sets_after_every_clock_its_task_h
     );
 }
 
+struct ChangedBetweenReadAndWrite<D> {
+    dao: D,
+    refusals: u32,
+}
+
+impl<D: Dao<Task, Id = TaskId>> Dao<Task> for ChangedBetweenReadAndWrite<D> {
+    type Id = TaskId;
+    type Position = D::Position;
+
+    fn create(&mut self, record: &Task) -> atm_common::Result<Task> {
+        self.dao.create(record)
+    }
+
+    fn read(&self, id: &TaskId) -> atm_common::Result<Option<Task>> {
+        self.dao.read(id)
+    }
+
+    fn update(&mut self, record: &Task) -> atm_common::Result<Task> {
+        if self.refusals > 0 {
+            self.refusals -= 1;
+            return Err(Error::Conflict("changed since it was read".into()));
+        }
+        self.dao.update(record)
+    }
+
+    fn delete(&mut self, id: &TaskId) -> atm_common::Result<()> {
+        self.dao.delete(id)
+    }
+
+    fn list(
+        &self,
+        query: &Query,
+        after: Option<&Self::Position>,
+    ) -> atm_common::Result<atm_db::Page<Task, Self::Position>> {
+        self.dao.list(query, after)
+    }
+
+    fn count(
+        &self,
+        query: &Query,
+        by: Option<atm_db::Field>,
+    ) -> atm_common::Result<atm_db::FieldCounts> {
+        self.dao.count(query, by)
+    }
+
+    fn changes(
+        &self,
+        since: &atm_common::ChangeCursor,
+    ) -> atm_common::Result<atm_db::ChangeBatch<Task, TaskId>> {
+        self.dao.changes(since)
+    }
+}
+
+#[test]
+fn a_deletion_another_write_came_between_should_be_tried_again_until_it_keeps_changing() {
+    let store = store();
+    let racing = |refusals| ChangedBetweenReadAndWrite {
+        dao: store.task_dao().unwrap(),
+        refusals,
+    };
+    let kept_changing = super::mark_deleted(racing(super::TRIES), &id(ONE), &origin(5));
+    assert!(matches!(kept_changing, Err(Error::Conflict(m)) if m.contains("kept changing")));
+    assert!(task(&store, ONE).is_some(), "nothing deleted");
+    super::mark_deleted(racing(1), &id(ONE), &origin(5)).unwrap();
+    assert_eq!(task(&store, ONE), None, "deleted on the second try");
+}
+
 #[test]
 fn a_stamped_removal_should_keep_the_task_deleted_and_a_later_create_bring_it_back() {
     let store = store();

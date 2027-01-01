@@ -6,7 +6,7 @@ use super::shared::SharedMemoryStore;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
 use crate::listing::{
-    HeldTasks, count_of, entry_value, live, page_of, project_value, task_value_for,
+    HeldTasks, count_of, entry_value, listed, live, page_of, project_value, task_value_for,
 };
 use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 use crate::settings_entry::{self, SettingsEntry};
@@ -122,7 +122,7 @@ impl Dao<Task> for MemoryTaskDao {
             let held = HeldTasks::of(live(data.record.tasks()), &data.vocabulary);
             let asked = query.without_place().without_text();
             page_of(
-                live(working.chain(archived)).filter(|task| query.finds(task)),
+                listed(query, working.chain(archived)).filter(|task| query.finds(task)),
                 task_value_for(&asked, None, &held),
                 &asked,
                 after,
@@ -146,7 +146,7 @@ impl Dao<Task> for MemoryTaskDao {
             let held = HeldTasks::of(live(data.record.tasks()), &data.vocabulary);
             let asked = query.without_place().without_text();
             count_of(
-                live(working.chain(archived)).filter(|task| query.finds(task)),
+                listed(query, working.chain(archived)).filter(|task| query.finds(task)),
                 task_value_for(&asked, by, &held),
                 &asked,
                 by,

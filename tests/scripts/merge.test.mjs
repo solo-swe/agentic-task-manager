@@ -205,7 +205,7 @@ describe('merge driver (real git merges)', () => {
     });
   });
 
-  test('a task missing on one side is kept, as a deletion keeps the task (ATM-1458)', () => {
+  test('a task without clocks deleted on one side and untouched on the other is deleted, as an older atm deletes', () => {
     withRepo((root) => {
       const r = mergeBranches(
         root,
@@ -213,7 +213,7 @@ describe('merge driver (real git merges)', () => {
         (d) => progress(find(d, 'T-011'), 'in_progress', '2026-05-01T10:00:00Z'),
       );
       assert.ok(r.clean, r.output);
-      assert.equal(find(r.merged, 'T-040').name, 'Task 40');
+      assert.equal(find(r.merged, 'T-040'), undefined);
     });
   });
 

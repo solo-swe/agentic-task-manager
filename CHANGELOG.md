@@ -70,8 +70,14 @@ what atm serves.
   change made later on another clone brings the task back; one made earlier leaves it deleted; two clones deleting it
   agree. In tasks.json the deleted task stays in the file, a task moved to the archive leaves one there, and the merge
   driver keeps a task one branch lacks, as a task missing from one side is no longer a deletion. A task made again
-  with a deleted task's ID (brought back from the archive) is back everywhere. sidedb's schema version 11 indexes
-  the deletion. ADR-022 has an amendment on this.
+  with a deleted task's ID (brought back from the archive) is back everywhere. `atm db convert` and a clone following
+  a store switch carry deleted tasks too, resolved with the target's, so a deletion survives a conversion; an
+  archived copy is carried over its deletion in the working file. On a branch merged from an older atm, a task
+  holding no clocks that the branch deleted or archived is still taken out, and a task with clocks named in
+  `meta.deleted` later than its last change is deleted. sidedb's schema version 11 indexes the deletion. An atm from
+  before this shows deleted tasks, and a change it makes to one brings it back for everyone: restart a dashboard
+  server (`atm service stop`, then `start`) or an app still running from before the update. ADR-022 has an
+  amendment on this.
 - **A comment from an earlier round shows on its line in a view of one round's changes** (ATM-1484): viewing round N
   since round M, a comment made on round M or before counted as off the view, so a long review's page opened with a
   list of "a comment on round N, which this view doesn't show" above each file. One with a place in the round shown,
