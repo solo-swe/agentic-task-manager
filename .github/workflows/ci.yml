@@ -310,6 +310,9 @@ jobs:
         with:
           name: rust-build-${{ matrix.platform }}
           path: .
+      # An artifact keeps no file mode: the store-switch tests run this atm
+      - run: chmod +x target/debug/atm
+        if: runner.os != 'Windows'
       # cargo-nextest itself, not through cargo: the archive needs no Rust toolchain
       - run: cargo-nextest nextest run --archive-file target/nextest-archive.tar.zst --no-fail-fast
       - *budget
