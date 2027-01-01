@@ -296,7 +296,7 @@ An example, with the fields of §2.1:
 | `id`, `name`, `role` | `ava`, Ava, Architect |
 | `capabilities` | `architecture`, `rust` |
 | `level` | L3 |
-| `tools` | none beyond what every member has |
+| `tools` | `edit-files`, as it writes designs |
 | `documents` | `docs/layered-architecture.md`; `docs/guides/rust.md` for `crates/**` |
 | `icon`, `color` | `landmark`, purple |
 | context | You review whether a change belongs where it is. Rules live in the layer that owns them, and front ends hold none. Propose the smallest change that solves it. |
@@ -717,7 +717,7 @@ Each takes `--json`. The page does all of it too, and accepting is the page's al
 | Nia | Junior Rust Developer | L1 | rust, unit-testing | edit-files |
 | Lena | Senior Web Developer | L2 | svelte, typescript, web, unit-testing, e2e-testing | edit-files, browser, command:playwright |
 | Dave | Web Developer | L1 | svelte, typescript, web, unit-testing | edit-files, browser |
-| Ava | Architect | L3 | architecture, rust | |
+| Ava | Architect | L3 | architecture, rust | edit-files |
 | Annya | UX Specialist | L2 | ux, manual-testing | browser, skill:frontend-design |
 | Sean | Security Auditor | S1 | security | web, command:cargo-deny |
 | Hakan | person | | architecture, ux | |

@@ -19,15 +19,16 @@ design, with Nia from §11 of the team's design. Their answers come from a trial
 4. **The reviewers of a loop are chosen together,** so that nobody is taken for one review who is the only one for another
    (§5).
 5. **When nobody fits, it says so,** with what would help. A step is never dropped for it (§7).
-6. **The same facts give the same answer,** on every machine and however often it is asked.
+6. **The same facts give the same answer,** however often it is asked. Some of the facts are the machine's, such as
+   which members are accepted and which models it has.
 
 ## 2. What it is asked, and what it answers
 
 | It is given | From |
 |---|---|
-| what the step needs: capabilities, whether a specialist does it, a member or person it names | the workflow |
+| what the step needs: capabilities, abilities such as editing files, whether a specialist does it, a member or person it names | the workflow |
 | the task's complexity | its profile |
-| who did what in this loop, and how many rounds failed | the attempts |
+| who did what in this loop, and who built the rounds that failed | the attempts |
 | the members, and whether each is accepted and has its tools here | the team, and this machine |
 | what the user set (§6) | the task and the project |
 | the harness's models, and what is left to spend | the harness definition, the token budget |
@@ -41,17 +42,26 @@ and what is missing when nobody fits well.
 
 ## 3. Who is left out
 
-A member is left out of a step when one of these holds:
+**Some can't do the step at all.** Nobody can start them for it, the user included:
 
 | Reason | What is said, by example |
 |---|---|
 | it made what the step checks, in this loop | "Omar wrote the code" |
 | it is retired, or its definition isn't accepted here or fails a check | "Annya changed, and isn't accepted yet" |
-| a tool it needs isn't set up here | "Annya needs the skill `frontend-design`" |
+| its definition doesn't have an ability the step needs (below) | "Annya may not edit files" |
+
+**Others are only not suggested.** The user can still choose them (§6):
+
+| Reason | What is said, by example |
+|---|---|
+| a tool of its own isn't set up here | "Annya needs the skill `frontend-design`". Its brief says what is missing (§2.6 of the team's design) |
 | the user left it out (§6) | "left out by Hakan" |
 | its level is above the highest allowed (§6) | "above L3" |
 | it has none of the capabilities the step needs | only in the full answer, as it is the usual case |
 | it is a person | when neither the workflow nor the user named them, and an agent is left |
+
+**Which abilities a step needs** follows from its kind. One that builds, whether a prototype, a design, code or tests,
+needs `edit-files`, and a review needs none. A workflow can add others, for example `browser` for a manual test.
 
 **Making and checking are kept apart by the attempts,** not by sessions, as two members may be subagents of one session.
 Whoever added a commit to the loop's build can't review it, whichever round it was in. A workflow can ask for more, for
@@ -67,7 +77,7 @@ Each rule decides only between members the rules before it leave equal:
 
 | | Rule | Why |
 |---|---|---|
-| 1 | **who did this step in this loop before,** until three rounds have failed | its subagent is alive and knows the work |
+| 1 | **who did this step last in this loop,** unless the level was raised since (below) | its subagent is alive and knows the work |
 | 2 | **the fewest capabilities missing** of those the step needs | |
 | 3 | **the nearest level:** the one that suits, then the higher ones from the nearest up, then the lower ones from the nearest down | a level too low fails, and one too high costs |
 | 4 | **the better results** at this kind of step (§9, from phase 3) | |
@@ -75,9 +85,10 @@ Each rule decides only between members the rules before it leave equal:
 
 **The level that suits** is the overall design's: Simple L1, Standard L2, Complex L3, Highly complex L4.
 
-- **After three failed rounds of a loop it is one higher** for the build, until the loop is done, and rule 1 no longer
-  holds. The member who tried is then below the level, and the next one starts with the failures in its brief. The
-  workflow can set another number.
+- **Three failed rounds raise it for the build,** to one above the level of the members who built them, until the loop is
+  done. So whoever tried is then below it, also when they were above the task's own level. The next one starts with the
+  failures in its brief, and keeps the step by rule 1. The workflow can set another number of rounds.
+- **When nobody is above,** as the last level failed or a highest level is set, the answer says so first (§7).
 - **A step for a specialist** has no suiting level. Members of a specialist level come first, and then all others alike.
 - **In any other step,** a specialist comes after the members with an ordered level.
 
@@ -89,14 +100,17 @@ Each rule decides only between members the rules before it leave equal:
 | its code review | Lena L2, Julia L4 | Dave wrote it |
 | build, Standard, `rust` | Omar L2, Ava L3, Julia L4, Nia L1 (below the level) | |
 | the same, after three failed rounds by Omar | Ava L3, Julia L4, Omar L2 and Nia L1 (both below the level) | |
+| the same, after three failed rounds by Ava | Julia L4, Ava L3, Omar L2 and Nia L1 (all three below the level) | |
+| build, Simple, `svelte`, after three failed rounds by Lena, who had stepped in for Dave | Julia L4, Lena L2 (below the level) | Dave, by the user |
+| design, Complex, `architecture` | Ava L3, Julia L4 | |
 | code review, Complex, `rust`, written by Ava | Julia L4, Omar L2 and Nia L1 (both below the level) | Ava wrote it |
 | build, Standard, `rust` and `svelte` | Julia L4, then Lena (lacks `rust`), Omar and Ava (lack `svelte`), Dave, Nia | |
 | the same, with L3 as the highest level | Lena (lacks `rust`), Omar and Ava (lack `svelte`), Dave, Nia | Julia is above L3 |
 | security audit | Sean S1 | |
 
-**The sixth row shows what rule 2 costs:** one member can do the whole step, and it is the most expensive. That is meant.
-A partial match hands in work with a part it can't judge. Who doesn't want it splits the task, which refinement proposes,
-or sets a highest level.
+**The row with `rust` and `svelte` shows what rule 2 costs:** one member can do the whole step, and it is the most
+expensive. That is meant. A partial match hands in work with a part it can't judge. Who doesn't want it splits the
+task, which refinement proposes, or sets a highest level.
 
 ## 5. The reviewers of a loop
 
@@ -121,14 +135,14 @@ met. A workflow is checked for this before a task starts (WF-17), so it is rare:
 | Setting | For | What it does |
 |---|---|---|
 | **This member does it** | one step of a task, or a kind of step in the workflow | the broker suggests it, and says what is missing or below the level |
-| **Not this member** | a task, or the project until it is taken back | it is left out |
-| **The highest level** | a task, or the project | members above it are left out. What may be spent is the token budget's (§6.9 of the overall design) |
+| **Not this member** | a task, or the project until it is taken back | it isn't suggested |
+| **The highest level** | a task, or the project | members above it aren't suggested. What may be spent is the token budget's (§6.9 of the overall design) |
 
 - **A person sets them,** on the page or with a command. An agent that could leave out a reviewer would choose its own.
 - **They belong to the task's profile.** One that lowers a task, such as a member below the level, counts on another
   machine only once a person accepted it there (§3.1 of the overall design).
-- **The user's choice goes over the capabilities and the levels,** and over nothing else. A member who made what the step
-  checks, isn't accepted or lacks a tool can't be set for it.
+- **The user can choose whoever is only not suggested,** and nobody of the first table in §3. The brief says what the
+  member lacks.
 - **A highest level doesn't touch specialists,** as their levels stand outside the order.
 
 ## 7. The model, and when nobody fits
@@ -145,6 +159,7 @@ more of the capabilities.
 | no agent has any of the capabilities | "No agent on the team knows `kubernetes`" | a person who has them is suggested. Else the step waits for the user, who can also give it to any member |
 | nobody has all of them | "Nobody has both `rust` and `svelte`. Lena lacks `rust`" | the best partial match is suggested, and its brief says what it lacks |
 | nobody reaches the level | "Nobody at L4. Ava is the nearest" | the nearest lower is suggested, and the attempt is marked |
+| three rounds failed, and nobody is above who built them | "Julia failed three times at L4, and nobody is above" | the user is told at once, and not only at the workflow's limit. The best of the ranking is still suggested |
 | the only one left made it | "Only Omar knows `rust`, and Omar wrote it" | a partial match or a person is suggested, else the step waits |
 | the step's needs come out empty | "The task names no coding capability" | all the task's capabilities are used |
 
@@ -156,10 +171,11 @@ phase 3 on the sprint's page lists them all, with the tasks they touch.
 **It starts the first of the ranking,** or takes another and says why. atm records on the attempt who was suggested, who
 did it, and the reason.
 
-- **For a build, a test or a manual test** the session is free to choose anybody from the ranking.
+- **For a build, a test or a manual test** the session is free to choose anybody from the ranking. Of those who aren't
+  in it, only the user can choose.
 - **For a review it takes another only when the suggested one can't be started,** as the session may have written the
-  change, and would pick its own reviewer. The user can choose anybody from the ranking at any time.
-- **Nobody who was left out can be started.** atm refuses it, with the reason of §3.
+  change, and would pick its own reviewer. The user can choose another at any time (§6).
+- **Whoever can't do the step isn't started.** atm refuses it, with the reason of §3.
 - **A member the harness can't start** is passed over. The attempt says so, and the answer names it: "Ava would be
   better, but this session can't start it".
 - **The broker doesn't learn from a skipped suggestion.** The retro shows them with their reasons, and the user changes
@@ -179,8 +195,8 @@ Until there are results, rule 4 is skipped. After that it reads one number for e
 - **The price decides nothing here.** Members of one level run on the same models. Cost is held by the level, the
   highest level and the budget.
 
-**In phase 5** the plan weighs the time and tokens of the whole sprint (§10.2 of the overall design). It may then prefer
-another of the ranking, and never one who was left out.
+**In phase 5** the plan weighs the time and tokens of the whole sprint (§10.2 of the overall design). It may then
+prefer another of the ranking, and never one outside of it.
 
 ## 10. What the user sees
 
@@ -233,7 +249,7 @@ The broker is a module of **atm-factory,** and pure: it gets facts and returns a
 
 | Type | What it is |
 |---|---|
-| `StepNeeds` | what the step needs, with the task's complexity and the failed rounds |
+| `StepNeeds` | the capabilities and abilities the step needs, with the task's complexity and who built the failed rounds |
 | `MemberFacts` | a member with what this machine knows of it: accepted, tools, model, attempts |
 | `MemberSuggestion` | the answer: the ranking, who was left out, and the gap |
 | `MemberCandidate` | one of the ranking, with its model and its reasons |
@@ -275,8 +291,8 @@ The threat model gets one invariant: who added a commit to a loop's build is nev
    level, and a highest level can be set where it isn't.*
 2. **Is the session bound to the suggestion for a review, unless that member can't be started (§8)?** The overall
    design lets it choose freely everywhere. *Recommended: yes, as it may be the one who wrote the change.*
-3. **Is the level raised after three failed rounds, unless the workflow says another number (§4)?** *Recommended: yes.
-   With five rounds as the limit, two are left for the stronger member.*
+3. **Is the level raised after three failed rounds, to one above whoever built them, unless the workflow says another
+   number (§4)?** *Recommended: yes. With five rounds as the limit, two are left for the stronger member.*
 4. **Are three settings enough, with no "prefer this member" (§6)?** *Recommended: yes. A workflow can name a member for a
    kind of step, and a preference would often lose to the level anyway.*
 5. **Does a member with fewer than ten results count as good (§9)?** *Recommended: yes. Otherwise new members never get
