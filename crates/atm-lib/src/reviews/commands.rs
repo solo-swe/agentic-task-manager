@@ -10,7 +10,7 @@ use crate::state::SkipResolution;
 use super::{
     CodeReview, Error, Increment, Kind, LiveReview, Project, Result, ReviewHeader, ReviewRef,
     ReviewStore, Reviews, Status, StatusCommand, Verdict, Vocabulary, agent_at_work,
-    agent_of_tasks, ask_review, change_task_status, key_of_id, link, resolve, resolve_named,
+    agent_of_tasks, ask_review, change_task_status, key_of_id, link, resolve, resolve_all_but_gone,
     review_keys, store,
 };
 
@@ -432,7 +432,7 @@ pub fn set_tasks(
     let before = reviews.review(reference)?;
     let (added, removed) = (
         resolve(project, add)?,
-        resolve_named(project, &before, remove)?,
+        resolve_all_but_gone(project, &before, remove)?,
     );
     let taken_back = crate::lifecycle::check_set_tasks(project, &before, &added, &by)?;
     let mut tasks: Vec<TaskHandle> = before

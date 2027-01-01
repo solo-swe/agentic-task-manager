@@ -63,15 +63,19 @@ pub(super) fn resolve(project: &Project, keys: &[TaskHandle]) -> Result<Vec<Task
         .collect()
 }
 
-pub(super) fn resolve_named(
+pub(super) fn resolve_all_but_gone(
     project: &Project,
     review: &ReviewModel,
     keys: &[TaskHandle],
 ) -> Result<Vec<TaskId>> {
     keys.iter()
-        .filter(|k| !(review.covers().contains(k) && matches!(existing(project, k), Ok(None))))
+        .filter(|k| !(review.covers().contains(k) && is_gone(project, k)))
         .map(|k| project.resolve_task(&k.to_string()))
         .collect()
+}
+
+fn is_gone(project: &Project, key: &TaskHandle) -> bool {
+    matches!(existing(project, key), Ok(None))
 }
 
 fn existing(project: &Project, key: &TaskHandle) -> Result<Option<TaskId>> {
@@ -91,7 +95,7 @@ pub fn gone_tasks(project: &Project, review: &ReviewModel) -> Vec<TaskHandle> {
     review
         .covers()
         .iter()
-        .filter(|k| matches!(existing(project, k), Ok(None)))
+        .filter(|k| is_gone(project, k))
         .cloned()
         .collect()
 }

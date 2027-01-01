@@ -106,7 +106,7 @@ pub use atm_vcs::{LineNumber, LineOrigin, LineRange};
 pub use commands::*;
 pub use doctor::*;
 pub(crate) use linking::{Opening, asked_into_review, kind_of, named, openings};
-use linking::{agent_at_work, agent_of_tasks, ask_review, link, resolve, resolve_named};
+use linking::{agent_at_work, agent_of_tasks, ask_review, link, resolve, resolve_all_but_gone};
 pub use linking::{gone_tasks, task_handle, task_handles};
 pub use live::*;
 pub use naming::*;

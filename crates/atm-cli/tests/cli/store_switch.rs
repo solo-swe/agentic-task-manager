@@ -41,7 +41,7 @@ fn assert_alpha_done_gamma_there_and_cr1_closed_in(clone: &ProjectClone) {
     );
 }
 
-mod a_second_clone_converting_to_sidedb_from_task_files_older_than_the_store {
+mod a_second_clone_converting_to_the_database_from_task_files_older_than_the_store {
     use super::*;
 
     #[test]
@@ -51,8 +51,8 @@ mod a_second_clone_converting_to_sidedb_from_task_files_older_than_the_store {
             );
         let (a, b) = (&clones.a, &clones.b);
         finish_alpha_add_gamma_and_close_cr1_in(a);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
-        b.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
+        b.atm(&["db", "convert", "--to", DATABASE]);
         a.atm(&["sync"]);
         b.atm(&["sync"]);
         a.atm(&["sync"]);
@@ -67,9 +67,9 @@ mod a_second_clone_converting_to_sidedb_from_task_files_older_than_the_store {
             let clones = a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone();
             let (a, b) = (&clones.a, &clones.b);
             finish_alpha_add_gamma_and_close_cr1_in(a);
-            a.atm(&["db", "convert", "--to", "sidedb"]);
+            a.atm(&["db", "convert", "--to", DATABASE]);
             b.take_offline();
-            b.atm(&["db", "convert", "--to", "sidedb"]);
+            b.atm(&["db", "convert", "--to", DATABASE]);
             b.bring_online();
             b.atm(&["sync"]);
             a.atm(&["sync"]);
@@ -80,7 +80,7 @@ mod a_second_clone_converting_to_sidedb_from_task_files_older_than_the_store {
     }
 }
 
-mod a_project_converted_back_and_forth_between_sidedb_and_the_task_files_in_different_clones {
+mod a_project_converted_back_and_forth_between_the_database_and_the_task_files_in_different_clones {
     use super::*;
 
     #[test]
@@ -90,7 +90,7 @@ mod a_project_converted_back_and_forth_between_sidedb_and_the_task_files_in_diff
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         b.pull();
         b.atm(&["sync"]);
@@ -114,7 +114,7 @@ mod a_project_converted_back_and_forth_between_sidedb_and_the_task_files_in_diff
             Some("in_progress"),
             "in A, on the task files"
         );
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         b.pull();
         b.atm(&["sync"]);
@@ -135,10 +135,10 @@ mod a_deleted_task_carried_through_conversions {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let a = &clones.a;
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.atm(&["db", "convert", "--to", "json-git"]);
         a.atm(&["task", "delete", "SWI-2"]);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         assert_eq!(a.status_of_task_named("Beta"), None);
         assert_eq!(a.status_of_task_named("Alpha").as_deref(), Some("todo"));
     }
@@ -150,8 +150,8 @@ mod a_deleted_task_carried_through_conversions {
             );
         let (a, b) = (&clones.a, &clones.b);
         a.atm(&["task", "delete", "SWI-2"]);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
-        b.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
+        b.atm(&["db", "convert", "--to", DATABASE]);
         a.atm(&["sync"]);
         b.atm(&["sync"]);
         a.atm(&["sync"]);
@@ -168,7 +168,7 @@ mod a_deleted_task_carried_through_conversions {
         a.atm(&["task", "state", "SWI-1", "in_progress"]);
         a.atm(&["task", "state", "SWI-1", "done", "--note", "Finished"]);
         a.atm(&["db", "archive", "--keep-days", "0"]);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         assert_eq!(a.status_of_task_named("Alpha").as_deref(), Some("done"));
     }
 }
@@ -183,7 +183,7 @@ mod a_clone_following_a_store_switch_another_clone_pushed {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         a.atm(&["task", "add", "--name", "Delta", "--type", "feature"]);
         a.atm(&["sync"]);
@@ -206,7 +206,7 @@ mod a_clone_following_a_store_switch_another_clone_pushed {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         b.atm(&["task", "state", "SWI-2", "in_progress"]);
         b.atm(&["sync"]);
@@ -255,7 +255,7 @@ mod a_switch_told_from_a_mere_difference {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         let synced = a.atm(&["sync"]);
         assert!(!synced.contains("moved to"), "{synced}");
         assert_eq!(a.read(TASKS), None, "the task files stay gone");
@@ -282,7 +282,7 @@ mod a_switch_told_from_a_mere_difference {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         b.atm(&["task", "state", "SWI-2", "in_progress"]);
         assert!(b.atm(&["sync"]).contains(&moved_to_the_database()));
@@ -308,7 +308,7 @@ mod a_switch_told_from_a_mere_difference {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.write(CONFIG, &with_store_line(a, "sidedb"));
+        a.write(CONFIG, &with_store_line(a, DATABASE));
         a.commit_everything("the tasks move to the database, the reviews stay in the folder");
         a.push();
         b.atm(&["review", "comment", "CR-1", "--body", "uncommitted comment"]);
@@ -324,7 +324,7 @@ mod a_switch_told_from_a_mere_difference {
             );
         let a = &clones.a;
         a.git(&["branch", "old"]);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.atm(&["task", "state", "SWI-2", "in_progress"]);
         a.git(&["switch", "-q", "old"]);
         a.atm(&["task", "list"]);
@@ -346,7 +346,7 @@ mod a_switch_told_from_a_mere_difference {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.git(&["commit", "-q", "--amend", "-m", "the conversion, reworded"]);
         a.push();
         a.atm(&["sync"]);
@@ -369,7 +369,7 @@ mod a_switch_told_from_a_mere_difference {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         b.atm_as(
             Actor::Person,
@@ -394,7 +394,7 @@ mod a_switch_told_from_a_mere_difference {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         a.atm_as(
             Actor::Person,
@@ -426,7 +426,7 @@ mod a_switch_told_from_a_mere_difference {
         a.commit_everything("c1 resolved");
         a.push();
         b.pull();
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         a.atm_as(
             Actor::Person,
@@ -451,7 +451,7 @@ mod a_switch_told_from_a_mere_difference {
         b.commit_everything("B's comment");
         b.push();
         a.pull();
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         a.atm(&["review", "comment", "CR-1", "--body", "A's comment"]);
         a.atm(&["sync"]);
@@ -475,7 +475,7 @@ mod a_switch_told_from_a_mere_difference {
             &["review", "comment", "CR-1", "--body", "Why?"],
         );
         a.commit_everything("c1");
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.atm(&["sync"]);
         a.atm(&["db", "convert", "--to", "json-git"]);
         a.atm_as(Actor::Person, &["review", "resolve", "CR-1", "c1"]);
@@ -484,7 +484,7 @@ mod a_switch_told_from_a_mere_difference {
             &["review", "close", "CR-1", "--reason", "Not needed"],
         );
         a.commit_everything("CR-1 closed");
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         assert_eq!(a.status_of_review("CR-1"), Some(Status::Closed));
         let open = a.atm(&["review", "comments", "CR-1", "--open"]);
         assert!(!open.contains("Why?"), "{open}");
@@ -497,7 +497,7 @@ mod a_switch_told_from_a_mere_difference {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         b.pull();
         b.atm(&["sync"]);
@@ -517,11 +517,11 @@ mod a_switch_told_from_a_mere_difference {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        b.atm(&["db", "convert", "--to", "sidedb"]);
+        b.atm(&["db", "convert", "--to", DATABASE]);
         b.atm(&["db", "convert", "--to", "json-git"]);
         b.push();
         a.pull();
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         b.write(
             ".agentic-task-manager/reviews/CR-9-dead/review.md",
@@ -539,7 +539,7 @@ mod a_switch_told_from_a_mere_difference {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         b.write("notes.txt", "a change to review\n");
         b.atm(&["review", "create", "--title", "B's own", "--uncommitted"]);
@@ -569,7 +569,7 @@ mod a_clone_seeing_a_switch_to_a_store_this_atm_doesnt_have {
     }
 
     fn convert_then_name_laterdb(clone: &ProjectClone) {
-        clone.atm(&["db", "convert", "--to", "sidedb"]);
+        clone.atm(&["db", "convert", "--to", DATABASE]);
         clone.atm(&["sync"]);
         name_store(clone, "laterdb");
     }
@@ -702,7 +702,7 @@ mod a_clone_seeing_a_switch_to_a_store_this_atm_doesnt_have {
     }
 }
 
-mod reviews_of_a_project_both_clones_moved_to_sidedb {
+mod reviews_of_a_project_both_clones_moved_to_the_database {
     use super::*;
 
     #[test]
@@ -711,7 +711,7 @@ mod reviews_of_a_project_both_clones_moved_to_sidedb {
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
         let (a, b) = (&clones.a, &clones.b);
-        a.atm(&["db", "convert", "--to", "sidedb"]);
+        a.atm(&["db", "convert", "--to", DATABASE]);
         a.push();
         b.pull();
         b.atm(&["sync"]);
