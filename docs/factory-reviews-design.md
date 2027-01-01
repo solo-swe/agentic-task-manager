@@ -209,17 +209,34 @@ brief names the commit. To build or run something, the member uses a worktree at
 makes it, at the path that the answer to the start names. Without one it reads through git and runs nothing.
 
 - **One worktree for each member and review,** moved to the new commit with each round. What was built in it stays, so
-  the next round builds only what changed. It goes when the member is let go (§5.3). atm's lists of worktrees show it
+  the next round builds only what changed. It is always cleaned up in the end (below). atm's lists of worktrees show it
   as a reviewer's, and not as somebody's work.
 - **It is named after the review and the member's ID,** `<review>-<member>`, for example `CR-7-ava`. It isn't named
   after the attempt, as it stays through all of the member's attempts on the review. Both parts have a fixed form, which
-  atm checks before it makes a path of them.
+  atm checks before it makes a path of them. Two reviews can have the same number until a sync tells them apart. So
+  atm's record holds the review's unique ID, the path stays as it was first made, and a name that is taken gets a
+  suffix.
 - **It lies in `.agentic-task-manager/worktrees/` of the project's main checkout,** so it stays when the author's own
   worktree goes. atm adds the folder to the `.gitignore` it keeps there. The spike checks that each harness lets a
   session in another worktree use it without a prompt.
+- **atm's own watches leave that folder out.** Today `atm review watch` follows all of `.agentic-task-manager/` with its
+  subfolders, for the one file at its top. It would follow every build in there, and wake each session when a worktree
+  moves to another commit.
 - **It has no branch,** only the round's commit checked out, as a reviewer commits nothing.
 - **A round of uncommitted changes has no commit.** There the member reads the change through atm and runs nothing.
   The page says so when a member is added.
+
+**Every member's worktree is removed, with its build:**
+
+| When | Who removes it |
+|---|---|
+| the review is approved or closed, or the member taken off | the session that has the member, as soon as the watch tells it (§5.3) |
+| the same, and that session is gone | the next session that listens on the project on this machine |
+| the same, and it is still there a day later | atm itself, from its service or the next `atm sync` |
+| the review is open, but the member had no job for two weeks | atm itself. A later job makes it again, and builds again |
+
+atm removes only what is in its own record of this machine, at a path it gave itself, and never while an attempt is
+running. Nothing of value is lost, as a reviewer's findings are its comments.
 
 ### 5.3 Going on, or starting anew
 
@@ -235,8 +252,8 @@ session that has the subagent gets a line for it, then ends the subagent and rem
 {"review": "CR-7", "kind": "let_go", "member": "ava", "name": "Ava", "why": "approved", "worktree": "…/.agentic-task-manager/worktrees/CR-7-ava"}
 ```
 
-- **When that session is gone,** its subagent is gone too. The next session that listens on the project on this machine
-  gets the line, for the worktree. Until then atm's lists of worktrees show it as one that can go.
+- **When that session is gone,** its subagent is gone too, and only the worktree is left to remove (§5.2). Until then
+  atm's lists of worktrees show it as one that can go.
 - **atm only ever names a worktree at a path it gave itself,** from this machine's own record and never from a synced one.
   So nobody's work can be removed by it.
 - **A job that comes later,** for example by a question on a decided review, starts anew.
@@ -363,7 +380,7 @@ rules' own. The note on the task then says so, for example "Approved: by the rul
 | The harness can't listen in the background | the session asks at its next turn, or when told to look | as without a session |
 | The lease ran out | nothing yet, and after an hour the job is offered again (§5.4) | "No word from Ava for 12 min", with *Start again* |
 | The attempt takes over an hour and still gives signs of life | nothing is stopped | "Reviewing for 1 h 10 min", and one notification |
-| The review was decided and the session that had the member is gone | the next session here removes the member's worktree (§5.3) | the worktree, listed as one that can go |
+| The review was decided and the session that had the member is gone | the next session here removes the member's worktree, or atm itself after a day (§5.2) | the worktree, listed as one that can go |
 | Two machines ran the same job, as *Run it here* was used on both | both verdicts are kept, and the later one counts | both, in the history |
 
 ## 9. What the user sees
@@ -453,7 +470,7 @@ session". A review waiting only for members isn't counted as waiting for the use
 | `JobNote`: a member was added on this machine | atm-db, on the machine |
 | `StepAttempt`, `AttemptId`, `AttemptOutcome` | atm-common; stored by atm-db with the project |
 | `AttemptLease` | atm-db, on the machine, beside the watches' leases |
-| `ReviewerWorktree`: the path atm gave for a member on a review, and the session that has its subagent | atm-db, on the machine |
+| `ReviewerWorktree`: the review's unique ID, the member, the path atm gave, and the session that has the subagent | atm-db, on the machine |
 | Starting, ending, and the jobs of this machine's sessions | atm-lib, its `factory` module |
 
 **Verdicts are added and never changed,** each a record of its own, so two that come together from two clones don't
@@ -506,7 +523,7 @@ These go with the team's tasks (§12 there, T1 to T11) into phase 1:
 | R3 | Attempts and their leases | T1 |
 | R4 | When a member has a job, and the brief for a review | R1, R3, T2 |
 | R5 | `atm factory start`, `brief` and `end`, and `--attempt` on the review commands, with the refusals and the threat model | R4, T6 |
-| R6 | The job and letting a member go in the watch, the inbox and the hook, and the skills' line | R5 |
+| R6 | The job and letting a member go in the watch, the inbox and the hook, cleaning up worktrees, atm's watches without the worktrees' folder, and the skills' line | R5 |
 | R7 | The page: reviewers, what is missing, threads, and the lists | R2, R5, T7 |
 | R8 | The notifications in the app | R6 |
 | R9 | An end-to-end trial in Claude Code and Codex, with a change that tries to talk its reviewer into approving, and a second round where the member goes on with its subagent and its build | all |
