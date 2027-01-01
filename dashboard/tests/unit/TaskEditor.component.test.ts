@@ -8,7 +8,7 @@ import { forgetTab, THE_BROWSER_PAGE } from '../../src/lib/tab-parked';
 import type { Task, TasksFile } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
 import { fixtureTask, loadIntoDashboard } from './components.helpers';
-import { shown } from './task-detail.fakes';
+import { holdDetails, shown } from './task-detail.fakes';
 
 const fakes = vi.hoisted(() => ({
   sent: [] as unknown[][],
@@ -142,6 +142,26 @@ describe('the details’ Edit', () => {
     await fireEvent.click(first.container.querySelector('#detail-edit')!);
     await fireEvent.input(first.container.querySelector('#edit-name')!, { target: { value: 'Typed, not saved' } });
     first.unmount();
+    const again = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    await shown();
+    expect(again.container.querySelector<HTMLInputElement>('#edit-name')?.value).toBe('Typed, not saved');
+  });
+
+  it('an edit should still come back after its task was opened and closed again before its details loaded', async () => {
+    const first = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    await shown();
+    await fireEvent.click(first.container.querySelector('#detail-edit')!);
+    await fireEvent.input(first.container.querySelector('#edit-name')!, { target: { value: 'Typed, not saved' } });
+    first.unmount();
+    const release = holdDetails();
+    const loading = render(DetailPanel);
+    dashboard.showDetail('T-005', T5());
+    await settled();
+    expect(loading.container.querySelector('#detail-loading')).not.toBeNull();
+    loading.unmount();
+    release();
     const again = render(DetailPanel);
     dashboard.showDetail('T-005');
     await shown();

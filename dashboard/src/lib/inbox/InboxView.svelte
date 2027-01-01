@@ -27,7 +27,7 @@
   $effect(() => {
     if (inApp && !shownOn) shownOn = appTabs.active || undefined;
   });
-  const waitingKey = 'inbox-waiting';
+  const waitingKey = `inbox-waiting:${untrack(() => dashboard.projectId)}`;
   let waitingOnly = $state(
     unpark<boolean>(
       untrack(() => shownOn),
@@ -42,7 +42,7 @@
   const waiting = $derived(waitingPages?.tasks ?? []);
   const waitingCount = $derived(waitingPages?.total ?? 0);
 
-  const draftKey = 'inbox-draft';
+  const draftKey = `inbox-draft:${untrack(() => dashboard.projectId)}`;
   let draft = $state(
     unpark<string>(
       untrack(() => shownOn),

@@ -217,7 +217,7 @@
   const EDIT_LEFT = `task-edit:${shownKey}`;
   const editLeft = unpark<TaskDraftEdit>(shownOn, EDIT_LEFT);
   let leftEdit = $state.raw(editLeft);
-  let editMade: TaskDraftEdit | null = null;
+  let editMade: TaskDraftEdit | null = editLeft ?? null;
   let editing = $state(!!editLeft);
   onDestroy(() => {
     if (editing && editMade) park(shownOn, EDIT_LEFT, editMade);
