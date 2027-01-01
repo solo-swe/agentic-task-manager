@@ -15,11 +15,13 @@ example" or "Example", or is a quoted message, a code block or a wireframe.
    comments (§3).
 3. **Starting takes a lease and gives an attempt's ID,** so a member never does one review twice at once, and its comments
    carry its name (§5).
-4. **Each reviewer has a verdict of their own.** The review is approved by itself when its rules hold, and a person can
+4. **A member stays on its review until it is decided,** with the same subagent wherever possible and with what it
+   built, so that no costly work is done twice (§5.3).
+5. **Each reviewer has a verdict of their own.** The review is approved by itself when its rules hold, and a person can
    override them (§6).
-5. **Agents alone never approve a review** in phase 1. A person's approval is always one of the rules. From phase 2 on,
+6. **Agents alone never approve a review** in phase 1. A person's approval is always one of the rules. From phase 2 on,
    the workflow decides for each task whether it is (§6.1).
-6. **Nothing runs without a session,** and the review says so when it waits for one (§8).
+7. **Nothing runs without a session,** and the review says so when it waits for one (§8).
 
 ## 2. From adding to the verdict
 
@@ -109,9 +111,12 @@ tell. It gets one more kind of line, and nothing else has to be started. For exa
    and only that note starts jobs by themselves. The synced record says who the reviewers are and starts nothing, as
    anyone who can push could have written it. Everywhere else, the person's other machines included, the page has *Run
    it here*, which makes such a note.
-2. **First the session that answers the review,** as it is at work on it. After two minutes, every other session that
-   listens on the project here is told too.
-3. **The first to start the job has it.** Starting takes the lease (§5), and a second session is told who has it.
+2. **A member's first job goes first to the session that answers the review,** as it is at work on it. After two
+   minutes, every other session that listens on the project here is told too.
+3. **Its later jobs go to the session that has its subagent,** for as long as that session listens. Others are told only
+   when it stopped listening, or didn't start the job within ten minutes. A person can start it elsewhere before that,
+   on the page, which says that the member then starts anew.
+4. **The first to start the job has it.** Starting takes the lease (§5), and a second session is told who has it.
 
 **The session that wrote the change may start its reviewer.** The member's subagent has a context of its own and
 doesn't see the builder's. That it was really a subagent is the session's word (§9 of the overall design), which is
@@ -166,21 +171,27 @@ job is taken, or there is no job. The same command starts a workflow's step in p
 brief names the commit. To build or run something, the member uses a worktree at that commit. The session makes one
 where the harness doesn't. Without one it reads through git and runs nothing.
 
-- **One worktree for each member and review,** moved to the new commit with each round. `atm factory end` says when it
-  can go: once the review is decided, or the member taken off. atm's lists of worktrees show it as a reviewer's, and
-  not as somebody's work.
+- **One worktree for each member and review,** moved to the new commit with each round. What was built in it stays, so
+  the next round builds only what changed. `atm factory end` says when it can go: once the review is decided, or the
+  member taken off. atm's lists of worktrees show it as a reviewer's, and not as somebody's work.
 - **A round of uncommitted changes has no commit.** There the member reads the change through atm and runs nothing.
   The page says so when a member is added.
 
 ### 5.3 Going on, or starting anew
 
-A member's subagent stays while its review is open, as the overall design has it (§6.2). So the answer to a start has
-one of two briefs:
+**A member's subagent stays until its review is decided,** as the overall design has it (§6.2). It keeps what it learned
+about the change and what it set up to check it, for example a test app it built. So the session doesn't end the
+subagent with an attempt, but leaves it idle between rounds. It lets it go when `atm factory end` says that the
+review is decided or the member taken off.
+
+The answer to a start has one of two briefs:
 
 - **Go on:** this session had the member on this review before. The brief is short: the new round, the replies, and
   what to do.
-- **Start anew:** another session did, or the harness can't resume a subagent. The brief is the whole one, with the
-  member's earlier comments, the answers to them and its last verdict.
+- **Start anew:** another session did, the harness can't resume a subagent, or the member's definition changed since,
+  as the old subagent still has the old one. The brief is the whole one, with the member's earlier comments, the
+  answers to them and its last verdict. It also names the member's worktree where this machine has one, so even a new
+  subagent goes on from what was built.
 
 When the session was told to go on and the subagent is gone, `atm factory brief <attempt> --whole` prints the other one.
 
@@ -216,8 +227,8 @@ own, these are:
 
 **From phase 2 on the last two are dynamic.** The workflow brings rules of its own in their place, and they can differ
 from task to task. So it also decides whether a review needs a person, or whether members' approvals are enough (§3.3
-of the overall design). For example: two approvals, one of them the Architect's, and a person's only for a change with high
-impact.
+of the overall design). For example: two approvals, one of them the Architect's, and a person's only for a change with
+high impact.
 
 **Naming members leaves people's part as it is.** Today, once somebody is named as a reviewer, only those named decide
 and resolve others' comments. That stays so for the people named. With only members named, any person but the author
@@ -439,7 +450,7 @@ These go with the team's tasks (§12 there, T1 to T11) into phase 1:
 | R6 | The job in the watch, the inbox and the hook, and the skills' line | R5 |
 | R7 | The page: reviewers, what is missing, threads, and the lists | R2, R5, T7 |
 | R8 | The notifications in the app | R6 |
-| R9 | An end-to-end trial in Claude Code and Codex, with a change that tries to talk its reviewer into approving | all |
+| R9 | An end-to-end trial in Claude Code and Codex, with a change that tries to talk its reviewer into approving, and a second round where the member goes on with its subagent and its build | all |
 
 R1 and R2 are useful without any member: two people can review one change.
 
@@ -449,8 +460,8 @@ R1 and R2 are useful without any member: two people can review one change.
    *Recommended: yes, for every review. Today they have to come back for it.*
 2. **Does a job start by itself only on the machine where the member was added (§4)?** *Recommended: yes, as it spends
    tokens there.*
-3. **Is the session that answers the review asked first, and any other after two minutes (§4)?** *Recommended: yes.
-   The reviewer is a subagent with a context of its own either way.*
+3. **Is the session that answers the review asked first for a member's first job, and any other after two minutes
+   (§4)?** *Recommended: yes. The reviewer is a subagent with a context of its own either way.*
 4. **Does the app notify the user when a review waited ten minutes for a session (§8)?** *Recommended: yes, once for
    each review.*
 5. **Do members stop after five rounds without a word from a person (§3)?** *Recommended: yes. Otherwise two agents
