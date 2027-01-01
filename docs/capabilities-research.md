@@ -161,16 +161,107 @@ stays at 1.0.0, so that a mistake found while the types are built doesn't stay i
 ## 7. A public repository
 
 **When:** once the types are built and two or three real teams have been written with the list, and before members are
-shared widely. Until then it is a file beside atm's other vocabularies.
+shared widely. Until then it is a file beside atm's other vocabularies. Its name is proposed as
+`solo-swe/agent-capabilities`, as the list isn't about atm alone.
+
+### 7.1 One file for each capability, and one file to read
+
+**People edit small TOML files, and programs read one JSON file** that is built from them:
+
+```text
+capabilities/
+  accessibility.toml
+  rust.toml
+  …
+groups.toml
+README.md  CHANGELOG.md  CONTRIBUTING.md  LICENSE
+```
+
+The file's name is the ID. `capabilities/accessibility.toml`, for example:
+
+```toml
+group = "design"
+label = "Accessibility"
+covers = "Use by keyboard, screen reader, and with low vision or reduced motion."
+
+[entries]
+oasf = [60206]
+```
+
+- **`groups.toml`** has the groups with their labels, in the order in which a page shows them.
+- **Each release has `capabilities.json`,** built from these files, in the form that atm's file has today. It isn't
+  committed, as pull requests would then conflict in it, as they do in one JSON file (§7.3).
+- **atm keeps its one JSON file,** before and after. Once the repository is there, the file is a copy of a release's.
+
+### 7.2 The use cases
+
+| Who does what | How it goes |
+|---|---|
+| Somebody adds a capability | one new file, copied from a template. It can be done on GitHub's page, with nothing installed |
+| It comes as a pull request | the diff is that one file. Two such requests don't conflict. The checks say what is wrong in the words of §3 and §6 |
+| Somebody makes a line clearer | one changed line. The file's history is the capability's history |
+| A capability is given up | `retired` and `instead` are added to its file. Deleting a file that was in a release fails the check |
+| A capability is renamed | its label changes. Its ID can't, so a wrong ID is retired and a new file added |
+| One moves to another group | one changed line. Its path and every link to it stay |
+| A group is added | an entry in `groups.toml`, in the place where it should show |
+| A group is removed | its capabilities are moved first. The check fails while one names it |
+| atm takes in a new version | `capabilities.json` of a release is copied in, in a commit that names the version. Nothing is looked up when atm runs |
+| Another tool wants the whole list | the same file, at an address with the version in it, and a JSON Schema beside it |
+| Another tool wants one capability | its file by its ID, as the path has no group |
+
+### 7.3 The options
+
+Four layouts were tried with Git: this list, written in each, with two changes made apart and then merged.
+
+| Two people at once | One JSON file | A TOML file per group | A file each, in a folder per group | A file each, the group as a field |
+|---|---|---|---|---|
+| add two that sort beside each other | conflict | conflict | merges | merges |
+| add two far apart, or to two groups | merges | merges | merges | merges |
+| add the same ID | conflict, rightly | conflict, rightly | conflict, rightly | conflict, rightly |
+| add the same ID to two groups | **the ID is there twice** | **the ID is there twice** | **the ID is there twice** | conflict, rightly |
+| add one, and change the line beside it | conflict | merges | merges | merges |
+| retire one, and change its neighbor | conflict | merges | merges | merges |
+| move one, and change its line | conflict | conflict | merges | merges |
+| add a group each | conflict | merges | conflict | conflict |
+
+- **The group as a field is the best of them.** Of the layouts, only this one makes an ID unique by itself, and a move
+  doesn't change a path. Two new groups at once do conflict. That is rare, and their order is for a person to decide.
+- **One file is fine for one team,** and is why atm's stays as it is. It is the worst of the four when strangers send
+  changes.
+- **What it costs:** 59 files, a script that builds the JSON, and no view of the whole in one place. The README shows the
+  list as a table, built with each release.
+
+| Format, for a file that people edit | |
+|---|---|
+| **TOML** | the choice: no commas or brackets to get wrong, comments, and every text in quotes, so it is never taken for something else. atm reads it already |
+| JSON | no comments, and a forgotten comma breaks the file. Best for programs, so it is what is published |
+| YAML | as easy to read, but a text without quotes can turn into another type, as `no` does in many readers, and indentation carries meaning |
+
+### 7.4 What others do
+
+| Repository | What people edit | What programs read |
+|---|---|---|
+| [OASF](https://github.com/agntcy/oasf/blob/main/CONTRIBUTING.md) | a JSON file each, in folders by category | |
+| [caniuse](https://github.com/Fyrd/caniuse/blob/main/CONTRIBUTING.md) | a JSON file each, named by its ID, with its categories as a field | one JSON file, built |
+| [RustSec](https://github.com/rustsec/advisory-db) | Markdown with TOML at its top, for each advisory | an export in the OSV format |
+| [SPDX licenses](https://github.com/spdx/license-list-data) | XML, in a repository of its own | a second repository, built: one JSON file with all, and one each |
+| [MDN's browser data](https://github.com/mdn/browser-compat-data) | a tree of JSON files | one `data.json` in each release |
+| [Linguist](https://github.com/github-linguist/linguist/blob/main/CONTRIBUTING.md) | one YAML file, in alphabetical order, with the type as a field | |
+| [Simple Icons](https://github.com/simple-icons/simple-icons/blob/develop/CONTRIBUTING.md) | one JSON file, in alphabetical order, which a command checks | |
+| [CNCF landscape](https://github.com/cncf/landscape) | one YAML file, with categories nested | a website, built daily |
+
+An empty cell means that the pages read don't say. **caniuse is the closest to what is proposed:** a file each, the
+category as a field, and one built file to read. None of the eight says on the pages read why it chose its layout.
+
+### 7.5 Checks, and who decides
 
 | Part | Proposal |
 |---|---|
-| Name | `solo-swe/agent-capabilities`, as the list isn't about atm alone |
-| Files | `capabilities.json`, `README.md` with §2 and §3 of this report, `CHANGELOG.md`, `LICENSE` (Apache 2.0) |
-| Checks | the test of §6, on every push and pull request; each entry is looked up in its vocabulary |
-| Releases | a tag for each version. atm takes one in as a copy, in a commit that names the version |
-| Suggesting one | an issue with four questions: the ID, its line, two tasks that only somebody with it should do, and the nearest capability with what tells them apart |
+| Checks on every pull request | the test of §6; the file's name is a well-formed ID; its group exists; no file of a release is gone; each entry exists in its vocabulary |
+| Releases | a tag for each version, with `capabilities.json` and its JSON Schema |
+| Suggesting one | a pull request, or an issue with four questions: the ID, its line, two tasks that only somebody with it should do, and the nearest capability with what tells them apart |
 | Deciding | the owners of the repository, by the tests of §3 |
+| License | Apache 2.0 |
 
 The prefix stays `atm:` there, as members already carry it. The repository is created only once the user has agreed to it.
 
@@ -180,4 +271,5 @@ The prefix stays `atm:` there, as members already carry it. The repository is cr
    capability from the list means the same everywhere, which one that each project adds doesn't.*
 2. **May reviewing code or a design be no capability of its own (§3)?** *Recommended: yes. Whoever knows the
    architecture can review one, and the step says that it is a review.*
-3. **Is the public repository as proposed (§7), once its time has come?** *Recommended: yes.*
+3. **Is the public repository as proposed (§7), once its time has come: a TOML file for each capability, and one JSON
+   file in each release?** *Recommended: yes. Until then atm's one JSON file is enough, as one team edits it.*
