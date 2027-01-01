@@ -499,16 +499,21 @@ stays decided.
 - **What a member reads is data:** the change, the task and the comments, its own earlier ones too. The brief says so.
 - **A change from outside** is only read, by a member without web, browser and servers (§5.3 and §10 of the team's
   design).
+- **atm deletes a folder by itself,** a member's worktree (§5.2), in which a build of the change may have run. So it
+  takes the path from its own record of this machine only. Just before it deletes, it checks that the path is a worktree
+  of this project inside `.agentic-task-manager/worktrees/`, and that neither it nor a folder above it is a link to
+  somewhere else. If a check fails, it deletes nothing and says so.
 - **What stays a risk:** the session's word that the member was a subagent; a verdict that came with a sync, which
   anyone who can push could have written; and a person's early approval, which stands for fixes they haven't seen in
   files with comments.
 
-The threat model gets an entry point (a request for a member that came with a sync) and three invariants:
+The threat model gets an entry point (a request for a member that came with a sync) and four invariants:
 
 1. An agent's verdict approves a review only as far as the review's rules let it. In phase 1 these always ask for a
    person.
 2. No agent's verdict counts without an attempt.
 3. A synced record starts no job.
+4. atm deletes only a worktree that it recorded on this machine, checked again just before.
 
 I23 changes twice: an agent may give a verdict as a member, by an attempt, and a person's override lifts every rule.
 
