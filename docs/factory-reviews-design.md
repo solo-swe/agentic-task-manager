@@ -174,7 +174,7 @@ this machine, never all reviews, as it runs at the end of every turn.
 | the attempt's ID | the member passes it with every command: `--attempt <attempt>` |
 | the brief | §3.1 of the team's design, as text to hand over unread and unchanged |
 | the model | for the member's level (§5.2 of the team's design) |
-| the worktree | the path for the member's worktree on this review, and whether it is there already (§5.2) |
+| the worktree | the path of the member's worktree on this review, named after both, and whether it is there already (§5.2) |
 | the subagent | the file atm wrote for the member's reviews, where the harness takes tools from a file |
 | go on or start anew | whether this session had this member on this review before (§5.3) |
 
@@ -211,6 +211,13 @@ makes it, at the path that the answer to the start names. Without one it reads t
 - **One worktree for each member and review,** moved to the new commit with each round. What was built in it stays, so
   the next round builds only what changed. It goes when the member is let go (§5.3). atm's lists of worktrees show it
   as a reviewer's, and not as somebody's work.
+- **It is named after the review and the member's ID,** `<review>-<member>`, for example `CR-7-ava`. It isn't named
+  after the attempt, as it stays through all of the member's attempts on the review. Both parts have a fixed form, which
+  atm checks before it makes a path of them.
+- **It lies in `.agentic-task-manager/worktrees/` of the project's main checkout,** so it stays when the author's own
+  worktree goes. atm adds the folder to the `.gitignore` it keeps there. The spike checks that each harness lets a
+  session in another worktree use it without a prompt.
+- **It has no branch,** only the round's commit checked out, as a reviewer commits nothing.
 - **A round of uncommitted changes has no commit.** There the member reads the change through atm and runs nothing.
   The page says so when a member is added.
 
@@ -225,7 +232,7 @@ changes isn't decided, as its next round follows.
 session that has the subagent gets a line for it, then ends the subagent and removes the worktree. For example:
 
 ```json
-{"review": "CR-7", "kind": "let_go", "member": "ava", "name": "Ava", "why": "approved", "worktree": "…/CR-7-ava"}
+{"review": "CR-7", "kind": "let_go", "member": "ava", "name": "Ava", "why": "approved", "worktree": "…/.agentic-task-manager/worktrees/CR-7-ava"}
 ```
 
 - **When that session is gone,** its subagent is gone too. The next session that listens on the project on this machine
