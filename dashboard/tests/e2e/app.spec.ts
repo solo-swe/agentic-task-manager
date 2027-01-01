@@ -4,6 +4,7 @@ import {
   addressOf,
   ALL_FEATURES,
   atmSummaryOf,
+  commandKey,
   decide,
   EVERYTHING,
   expect,
@@ -1019,6 +1020,37 @@ test.describe('the dashboard in the atm app', () => {
     await tabs.nth(0).click();
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
     await expect.poll(review.whereLeft(left)).toEqual(left);
+  });
+
+  test('a review left for another tab and shown again is as it was left: its threads’ filter, a file hidden, the find bar and its text (ATM-1491)', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    const review = await scrolledReview(page, tasksServer);
+    tasksServer.link(review.reviewAddress);
+    await page.goto('/');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]:not(#app-sidebar-projects *)');
+    await review.shown();
+    const filter = page.locator('#review-threads-heading .review-filter');
+    await filter.getByRole('button', { name: /^Open/ }).click();
+    await page.getByRole('button', { name: 'Hide src/d1/f01.rs' }).click();
+    await page.keyboard.press(`${await commandKey(page)}+f`);
+    await page.locator('#find-input').fill('value');
+    const asLeft = async () => {
+      await expect(filter.getByRole('button', { name: /^Open/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('button', { name: 'Show src/d1/f01.rs' })).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('#find-input')).toHaveValue('value');
+      await expect(page.locator('#find-count')).toHaveText(/^1 of \d+/);
+    };
+    await asLeft();
+
+    await tasksServer.pushLink(`/projects/${tasksServer.projectId}/list`);
+    await expect(tabs).toHaveCount(2);
+    await expect(page.locator('#review-page')).toHaveCount(0);
+    await tabs.nth(0).click();
+    await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+    await asLeft();
   });
 
   test('in a browser, a review scrolled, left for the list and opened again, is where it was left (ATM-1373)', async ({

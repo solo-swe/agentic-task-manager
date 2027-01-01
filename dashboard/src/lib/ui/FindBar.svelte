@@ -1,18 +1,19 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
     count: number;
     current: number;
     more?: string | null;
+    initial?: string;
     onquery: (query: string) => void;
     onstep: (step: 1 | -1) => void;
     onclose: () => void;
   }
-  let { count, current, more = null, onquery, onstep, onclose }: Props = $props();
+  let { count, current, more = null, initial = '', onquery, onstep, onclose }: Props = $props();
 
-  let query = $state('');
+  let query = $state(untrack(() => initial));
   let input = $state<HTMLInputElement>();
   onMount(() => input?.focus());
 

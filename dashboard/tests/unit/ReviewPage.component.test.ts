@@ -5,6 +5,7 @@ import type { DocumentSource } from '../../src/lib/documents/source';
 import ReviewPage from '../../src/lib/reviews/ReviewPage.svelte';
 import type { ReviewPage as ReviewPageData, ShownChain, ShownDraft, ViewFile } from '$generated/api';
 import { setPref } from '../../src/lib/prefs';
+import { forgetTab, THE_BROWSER_PAGE } from '../../src/lib/tab-parked';
 import { settled } from './components.helpers';
 import { file } from './review-components.helpers';
 
@@ -153,6 +154,7 @@ const openFiles = (reviewId = 'r1') => sessionStorage.setItem(`atm-review-sideba
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  forgetTab(THE_BROWSER_PAGE);
   setPref('reviewAboutFirstOpen', false);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   loadCompmd.mockRejectedValue(new Error('no CompMD in these tests'));
@@ -944,6 +946,16 @@ describe('ReviewPage: the threads’ comments', () => {
     show(data({ chains: [chain('t2', 'src/a.rs', {}, true)] }));
     await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
     expect(screen.getByText('Nothing open on the files.')).toBeTruthy();
+  });
+
+  it('the page made again, as on a tab switched back to, should have the threads’ filter and a file hidden as left (ATM-1491)', async () => {
+    const first = show(data({ chains }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Hide src/a.rs' }));
+    first.unmount();
+    show(data({ chains }));
+    expect(screen.getByRole('button', { name: /^Open/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Show src/a.rs' }).getAttribute('aria-expanded')).toBe('false');
   });
 
   it('a chain’s place goes to it: its file in the diffs', async () => {

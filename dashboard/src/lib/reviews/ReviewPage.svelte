@@ -260,10 +260,23 @@
 
   type Place = { path: string; top: number };
 
-  type PageLeft = { file: string | null; comment: string | null; diffs: Place | null; tree: number; threads: number };
+  type PageLeft = {
+    file: string | null;
+    comment: string | null;
+    diffs: Place | null;
+    tree: number;
+    threads: number;
+    filter: ChainFilter;
+    folds: Record<string, boolean>;
+    finding: { query: string; at: string | null } | null;
+    linked: string | null;
+    starting: { path: string; at: LineSelection | null } | null;
+    about: boolean;
+  };
   const placeKey = untrack(() => `review-place:${review.id}`);
   const shownOn = untrack(() => appTab ?? THE_BROWSER_PAGE);
   const kept = unpark<PageLeft>(shownOn, placeKey);
+  if (kept?.about) aboutOpen = true;
   const leftAt = untrack(() => (kept && kept.file === file && kept.comment === comment ? kept : undefined));
   let readAt: Place | null = leftAt?.diffs ?? null;
   let treeTop = leftAt?.tree ?? 0;
@@ -271,7 +284,21 @@
   let pageRoot = $state<HTMLElement | null>(null);
   let threadsPane = $state<HTMLElement | null>(null);
   let threadsHeadHeight = $state(0);
-  onDestroy(() => park(shownOn, placeKey, { file, comment, diffs: readAt, tree: treeTop, threads: threadsTop }));
+  onDestroy(() =>
+    park(shownOn, placeKey, {
+      file,
+      comment,
+      diffs: readAt,
+      tree: treeTop,
+      threads: threadsTop,
+      filter,
+      folds,
+      finding: finding ? { query: findQuery, at: found[foundAt] ? cardPathOf(found[foundAt]) : null } : null,
+      linked,
+      starting,
+      about: aboutOpen,
+    } satisfies PageLeft),
+  );
   $effect(() => {
     const tree = pageRoot?.querySelector<HTMLElement>('.review-files') ?? null;
     const threads = threadsPane;
@@ -390,7 +417,7 @@
     storeZoom(rendered === 'source' ? 'diff-source' : 'diff-rendered', next);
   }
 
-  let folds = $state<Record<string, boolean>>({});
+  let folds = $state<Record<string, boolean>>(kept?.folds ?? {});
   const folded = (f: ViewFile) => folds[f.path] ?? isViewed(f);
   function toggleViewed(f: ViewFile) {
     const rest = { ...folds };
@@ -561,8 +588,8 @@
     if (thread) void openThread(thread, false);
   }
 
-  let finding = $state(false);
-  let findQuery = '';
+  let finding = $state(!!kept?.finding);
+  let findQuery = $state(kept?.finding?.query ?? '');
   let found = $state.raw<Range[]>([]);
   let foundAt = $state(-1);
   let foundElsewhere = $state.raw<string[]>([]);
@@ -586,6 +613,12 @@
     foundAt = found.length ? Math.max(0, first) : -1;
     showFound();
   }
+  async function findAgainOnceDrawn(at: string | null) {
+    for (let i = 0; i < 120 && !list?.querySelector('.diff-line, .compmd-page'); i++)
+      await new Promise((r) => requestAnimationFrame(r));
+    if (finding && findQuery) search(findQuery, at);
+  }
+  if (kept?.finding) void findAgainOnceDrawn(kept.finding.at);
   const loadedPatches = $derived(files.filter((f) => f.patch !== null).length);
   $effect(() => {
     void loadedPatches;
@@ -732,12 +765,12 @@
   }
 
   let composing = $state(!!unsent('review-comment')?.text);
-  let filter = $state<ChainFilter>('all');
+  let filter = $state<ChainFilter>(kept?.filter ?? 'all');
   const chainCounts = $derived({
     all: allChains.length,
     open: allChains.filter(isOpen).length,
   });
-  let linked = $state<string | null>(null);
+  let linked = $state<string | null>(kept?.linked ?? null);
   function linkFromThreads(e: MouseEvent) {
     const thread = (e.target as Element | null)?.closest<HTMLElement>('.chain[data-chain]');
     if (thread?.dataset.chain) linked = thread.dataset.chain;
@@ -752,7 +785,7 @@
     commentShown = null;
     void showComment(id);
   }
-  let starting = $state<{ path: string; at: LineSelection | null } | null>(null);
+  let starting = $state<{ path: string; at: LineSelection | null } | null>(kept?.starting ?? null);
   async function startThread(path: string, at: LineSelection | null) {
     const was = starting;
     const typed = unsent(NEW_THREAD)?.text.trim();
@@ -1039,6 +1072,7 @@
           <!-- The find bar (ATM-794): at the diffs' top right as they scroll, taking no room -->
           <div class="review-find">
             <FindBar
+              initial={findQuery}
               count={found.length}
               current={foundAt}
               more={elsewhereSaid}
