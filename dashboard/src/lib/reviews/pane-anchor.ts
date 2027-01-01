@@ -19,6 +19,7 @@ type PaneEvent = 'scroll' | ReaderInput;
 type ReaderInput = (typeof READER_INPUTS)[number];
 const READER_INPUTS = ['wheel', 'keydown', 'touchmove', 'pointerdown', 'pointerup', 'pointercancel'] as const;
 const READER_SCROLL_MS = 1000;
+const PULLED_UP_AFTER_CHANGE_MS = 100;
 
 type HeldPlace = { find: Finder; offset: number };
 
@@ -28,12 +29,14 @@ const topIn = (pane: Box, el: Box) => el.getBoundingClientRect().top - pane.getB
  * top, and after any change in the pane, of a size or of what it holds, the pane scrolls it back there, before anything
  * else reads the page or paints it. A scroll it did not make itself (the reader's, a jump's) is never undone: it picks
  * the anchor again with `pick`. A scroll up with nothing of the reader's just before it (a wheel, a key, a touch, a
- * pointer held on the scroll bar) is the browser pulling the pane up while what it holds is cut short for a moment:
- * the anchor stays. */
+ * pointer held on the scroll bar), told of at a change in what the pane holds, is the browser pulling the pane up
+ * while what it holds is cut short for a moment: the anchor stays. One told of by its scroll event, with no change just
+ * before it, is somebody's (the browser's find, a screen reader): the anchor is picked again. */
 export class PaneAnchor<P extends Pane = Pane> {
   private places: HeldPlace[] = [];
   private placedAt = 0;
   private readerAt = -Infinity;
+  private changedAt = -Infinity;
   private pointerHeld = false;
   private readonly resized: ResizeObserver;
   private readonly changed: MutationObserver;
@@ -76,6 +79,7 @@ export class PaneAnchor<P extends Pane = Pane> {
 
   /** The anchor scrolled back to where it was held; picked again when it is gone or the pane was scrolled since */
   keep() {
+    this.changedAt = this.now();
     if (this.scrolledSince()) return this.repick();
     for (const place of this.places) {
       const el = place.find();
@@ -98,11 +102,22 @@ export class PaneAnchor<P extends Pane = Pane> {
   }
 
   private scrolledSince() {
-    const { scrollTop, scrollHeight, clientHeight } = this.pane;
-    const atEnd = scrollTop >= scrollHeight - clientHeight - 1;
     const readerScrolling = this.pointerHeld || this.now() - this.readerAt < READER_SCROLL_MS;
-    const pulledUp = scrollTop < this.placedAt && (atEnd || !readerScrolling);
-    return !pulledUp && Math.abs(scrollTop - this.placedAt) >= 1;
+    const pulledUp = this.scrolledUp() && (this.atEnd() || !readerScrolling);
+    return !pulledUp && this.moved();
+  }
+
+  private moved() {
+    return Math.abs(this.pane.scrollTop - this.placedAt) >= 1;
+  }
+
+  private scrolledUp() {
+    return this.pane.scrollTop < this.placedAt;
+  }
+
+  private atEnd() {
+    const { scrollTop, scrollHeight, clientHeight } = this.pane;
+    return scrollTop >= scrollHeight - clientHeight - 1;
   }
 
   private readonly read = (event: Event) => {
@@ -112,7 +127,9 @@ export class PaneAnchor<P extends Pane = Pane> {
   };
 
   private readonly scrolled = () => {
-    if (this.scrolledSince()) this.repick();
+    const unchanged = this.now() - this.changedAt >= PULLED_UP_AFTER_CHANGE_MS;
+    const pulledToEnd = this.scrolledUp() && this.atEnd();
+    if (this.scrolledSince() || (unchanged && this.moved() && !pulledToEnd)) this.repick();
   };
 }
 
@@ -143,21 +160,26 @@ const selectorOf = (line: AttributeHolder) => {
   return at !== null ? `[data-at="${at}"]` : number !== null ? `[data-line="${number}"]` : null;
 };
 
-function halvedToFirstBelow<T extends Box>(items: ArrayLike<T>, top: number): T | undefined {
+function halvedToFirstBelow(items: ArrayLike<Box>, top: number): number {
   let [low, high] = [0, items.length];
   while (low < high) {
     const middle = (low + high) >> 1;
     if (items[middle].getBoundingClientRect().bottom > top) high = middle;
     else low = middle + 1;
   }
-  return items[low];
+  return low;
+}
+
+function firstColumnLineBelow(within: Container | undefined, top: number): PaneElement | undefined {
+  const lines = within?.querySelector(LINES)?.parentElement?.querySelectorAll(COLUMN_LINES);
+  return lines ? lines[halvedToFirstBelow(lines, top)] : undefined;
 }
 
 function lineInSight(card: Container, top: number): PaneElement | undefined {
   const runs = card.querySelectorAll(RUN);
-  const within = runs.length ? halvedToFirstBelow(runs, top) : card;
-  const column = within?.querySelector(LINES)?.parentElement;
-  return column ? halvedToFirstBelow(column.querySelectorAll(COLUMN_LINES), top) : undefined;
+  if (!runs.length) return firstColumnLineBelow(card, top);
+  const at = halvedToFirstBelow(runs, top);
+  return firstColumnLineBelow(runs[at], top) ?? firstColumnLineBelow(runs[at + 1], top);
 }
 
 /** The review pane's anchor at its top: the first line in sight of the first card in sight (in a diff, of its run in
@@ -167,7 +189,8 @@ export function lineAtTop(
   pane: Pane & Container,
 ): { find: () => PaneElement | null; around?: () => PaneElement | null } | null {
   const top = pane.getBoundingClientRect().top + 1;
-  const card = halvedToFirstBelow(pane.querySelectorAll(CARD), top);
+  const cards = pane.querySelectorAll(CARD);
+  const card = cards[halvedToFirstBelow(cards, top)];
   if (!card) return null;
   const path = card.getAttribute('data-file');
   const cardOf = () =>

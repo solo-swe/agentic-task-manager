@@ -252,6 +252,29 @@ describe('the pane anchor', () => {
       expect(letGo.pick).not.toHaveBeenCalled();
     });
 
+    const untold = (changedBefore: boolean) => {
+      clock = 10_000;
+      const pane = new FakePane();
+      const line = new FakeBlock(pane, 5000, 20);
+      const pick = vi.fn(() => ({ find: () => line }));
+      pane.scrollTop = 4500;
+      const anchor = anchorOn(pane, pick);
+      anchor.hold(() => line);
+      if (changedBefore) resized();
+      clock += 16;
+      pane.scrollTop = 4200;
+      pane.scrolled();
+      return pick;
+    };
+
+    test('told by its scroll event with no change just before it should be somebody’s (the browser’s find), the anchor picked again', () => {
+      expect(untold(false)).toHaveBeenCalledOnce();
+    });
+
+    test('told by its scroll event just after a change should be the browser pulling the pane up, the anchor kept', () => {
+      expect(untold(true)).not.toHaveBeenCalled();
+    });
+
     test('its listeners should all go with the anchor', () => {
       const pane = new FakePane();
       const anchor = anchorOn(pane);
@@ -392,6 +415,18 @@ describe('the line at the pane’s top', () => {
     card.add(new FakeBlock(pane, 400, 40, { class: 'diff-run' }).add(later));
     pane.scrollTop = 425;
     expect(lineAtTop(pane)?.find()?.getAttribute('data-at')).toBe('n31');
+  });
+
+  test('the pane’s top at the foot of a run, below its last line, should give the next run’s first line', () => {
+    const { pane, card, run } = paneWith();
+    run.height = 68;
+    const next = new FakeBlock(pane, 148, 40).add(
+      new FakeBlock(pane, 148, 20, { 'data-at': 'n40' }),
+      new FakeBlock(pane, 168, 20, { 'data-at': 'n41' }),
+    );
+    card.add(new FakeBlock(pane, 148, 40, { class: 'diff-run' }).add(next));
+    pane.scrollTop = 143;
+    expect(lineAtTop(pane)?.find()?.getAttribute('data-at')).toBe('n40');
   });
 
   test('the line in sight of a long diff should be found reading a few boxes, not every line above it', () => {
