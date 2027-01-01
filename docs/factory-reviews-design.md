@@ -329,19 +329,26 @@ decides and resolves, as if nobody were named.
 |---|---|---|
 | Several people are named | one of them decides | all of them approve |
 | Nobody is named | anyone but the author and the worker decides, and the rule doesn't ask whether that is an agent | a person does |
-| A comment is open | approving is refused | the approval is kept, and counts once the comment is resolved (§6.2) |
 | A person overrides | only who may decide. Open comments still stand in the way | every rule (§6.4) |
 
-The usual case feels the same: one person approves a review without open comments, and it is approved.
+**What stays:** a person can't approve while a comment is open (§6.2). The usual case feels the same: one person
+approves a review without open comments, and it is approved.
 
 ### 6.2 Verdicts
 
 **Each reviewer has one verdict that counts,** the last they gave: *approved* or *asks for changes*, with the round it
 was given on. Earlier ones stay in the review's history.
 
-**A person can approve at any time,** also while comments are open or a member hasn't finished. The approval is kept,
-and the page says what is still missing, for example "Approved by you. It waits for Ava and 2 open comments". When the
-last of these is met, the review is approved with nobody having to come back.
+**A person approves once no comment is open,** as today. The page lists those that are, and the person can resolve them
+there, a member's too, and then approve.
+
+**They don't have to wait for the other reviewers.** When a member hasn't finished, the person's approval is kept, and
+the page says what is missing, for example "Approved by you. It waits for Ava". When the member approves, so is the
+review, with nobody having to come back. Comments that come after the person's approval don't undo it. They have to be
+resolved before the review is approved, and §6.3 says what a fix for them does to the approval.
+
+**A member's approval is refused while a comment of its own is open.** Those of others don't stand in its way, as it
+can't resolve them.
 
 **Changes asked for go back together.** When one reviewer asks for changes while another still reviews, the author
 isn't sent off yet. The review becomes *changes requested* once nobody is reviewing or has a job, so one round answers
@@ -519,8 +526,8 @@ stays decided.
   of this project inside `.agentic-task-manager/worktrees/`, and that neither it nor a folder above it is a link to
   somewhere else. If a check fails, it deletes nothing and says so.
 - **What stays a risk:** the session's word that the member was a subagent; a verdict that came with a sync, which
-  anyone who can push could have written; and a person's early approval, which stands for fixes they haven't seen in
-  files with comments.
+  anyone who can push could have written; and a person's approval before the other reviewers', which stands for fixes
+  they haven't seen in files with comments.
 
 The threat model gets an entry point (a request for a member that came with a sync) and four invariants:
 
@@ -539,7 +546,7 @@ These go with the team's tasks (§12 there, T1 to T11) into phase 1:
 | | Task | Builds on |
 |---|---|---|
 | R1 | Reviewers and verdicts as records, and the rules, asked again after a sync, with the changes for everyone of §6.1 | |
-| R2 | Approving early, being asked again after a round, and overriding the rules | R1 |
+| R2 | Approving before the other reviewers, being asked again after a round, and overriding the rules | R1 |
 | R3 | Attempts and their leases | T1 |
 | R4 | When a member has a job, and the brief for a review | R1, R3, T2 |
 | R5 | `atm factory start`, `brief` and `end`, and `--attempt` on the review commands, with the refusals and the threat model | R4, T6 |
@@ -552,8 +559,7 @@ R1 and R2 are useful without any member: two people can review one change.
 
 ## 14. Open questions
 
-1. **Can a person approve while comments are open, with the approval kept until the rest is done (§6.2)?**
-   *Recommended: yes, for every review. Today they have to come back for it.*
+1. **Can a person approve while comments are open (§6.2)?** Decided: no, as they can resolve the open ones easily.
 2. **Does a job start by itself only on the machine where the member was added (§4)?** *Recommended: yes, as it spends
    tokens there.*
 3. **Is the session that answers the review asked first for a member's first job, and any other after two minutes
