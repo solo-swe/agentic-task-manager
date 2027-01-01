@@ -480,7 +480,14 @@ pub fn stamps_lens() -> Lens {
     lens
 }
 
-const VERSIONS: usize = 10;
+/// The eleventh version, from the stamps lens's (ATM-1458): a task's deletion indexed, as every read leaves a deleted
+/// task out.
+#[must_use]
+pub fn deleted_lens() -> Lens {
+    Lens::new().index(TASK, DELETED)
+}
+
+const VERSIONS: usize = 11;
 
 /// `db`'s schema brought to atm's latest version: each lens from the version before it, from the database's first,
 /// which names it the same on every replica, so a version the database keeps already adds nothing. A database with
@@ -522,8 +529,11 @@ pub fn upgrade(db: &Database) -> sidedb::Result<()> {
         let clocks = db
             .schema()
             .update(&SchemaChange::new(clocks_lens()).parent(release_order))?;
-        db.schema()
+        let stamps = db
+            .schema()
             .update(&SchemaChange::new(stamps_lens()).parent(clocks))?;
+        db.schema()
+            .update(&SchemaChange::new(deleted_lens()).parent(stamps))?;
     }
     Ok(())
 }

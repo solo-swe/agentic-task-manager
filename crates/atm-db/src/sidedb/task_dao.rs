@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
 
+use atm_common::merge_rule::resolve;
 use atm_common::search::SearchText;
 use atm_common::task_page::{ListCount, PageSize};
-use atm_common::{ChangeCursor, Error, Result, Task, TaskId};
+use atm_common::{ChangeCursor, ClockedRecord, Error, Result, Task, TaskId};
 use sidedb::{Database, Order, Position, Scalar, SearchQuery, SortKey};
 
 use super::changes::changes_of;
@@ -31,7 +32,15 @@ impl<'a> SidedbTaskDao<'a> {
 
     fn written(&self, changes: &ChangeSet, id: &TaskId) -> Result<Task> {
         updates::write(self.db, changes)?;
-        self.held(id)
+        self.kept(id)?
+            .ok_or_else(|| Error::NotFound(format!("no task {id}")))
+    }
+
+    fn kept(&self, id: &TaskId) -> Result<Option<Task>> {
+        let asked = sidedb::Query::kind(schema::TASK).eq("id", id.as_str());
+        Ok(lazy::stored_tasks(self.db, &asked)?
+            .first()
+            .and_then(lazy::task_from_stored))
     }
 
     fn ranked_ids(&self, text: &SearchText) -> Result<Vec<TaskId>> {
@@ -63,8 +72,7 @@ impl<'a> SidedbTaskDao<'a> {
         let mut held: HashMap<TaskId, Task> = HashMap::new();
         for batch in ranked.chunks(lazy::IDS_PER_QUERY) {
             let asked = with_conditions(
-                sidedb::Query::kind(schema::TASK)
-                    .is_in("id", batch.iter().map(|id| Scalar::from(id.as_str()))),
+                live_tasks().is_in("id", batch.iter().map(|id| Scalar::from(id.as_str()))),
                 &rest,
             );
             for task in lazy::tasks_from_stored(&lazy::stored_tasks(self.db, &asked)?) {
@@ -120,8 +128,12 @@ fn order_of(query: &Query) -> Order {
     }))
 }
 
+fn live_tasks() -> sidedb::Query {
+    sidedb::Query::kind(schema::TASK).is_in(schema::DELETED, [Scalar::Null])
+}
+
 fn sidedb_query(query: &Query) -> sidedb::Query {
-    let asked = with_conditions(sidedb::Query::kind(schema::TASK), query);
+    let asked = with_conditions(live_tasks(), query);
     if query.order.is_empty() {
         return asked;
     }
@@ -136,16 +148,19 @@ impl Dao<Task> for SidedbTaskDao<'_> {
         let mut task = record.clone();
         let id = task.id().cloned().unwrap_or_else(TaskId::new_uuid);
         task.set_id(&id);
-        if self.read(&id)?.is_some() {
-            return Err(Error::Conflict(format!("a task {id} is kept already")));
-        }
         let mut changes = ChangeSet::default();
-        changes.create(task);
+        match self.kept(&id)? {
+            Some(kept) if !kept.is_deleted() => {
+                return Err(Error::Conflict(format!("a task {id} is kept already")));
+            }
+            Some(deleted) => changes.update(deleted.clone(), resolve(&deleted, &task)),
+            None => changes.create(task),
+        }
         self.written(&changes, &id)
     }
 
     fn read(&self, id: &TaskId) -> Result<Option<Task>> {
-        let asked = sidedb::Query::kind(schema::TASK).eq("id", id.as_str());
+        let asked = live_tasks().eq("id", id.as_str());
         let stored = lazy::stored_tasks(self.db, &asked)?;
         Ok(stored.first().and_then(lazy::task_from_stored))
     }
@@ -207,7 +222,7 @@ impl Dao<Task> for SidedbTaskDao<'_> {
             let found = self.searched(&query.without_place(), text)?;
             return Ok(FieldCounts::of_total(ListCount::of_len(found.len())));
         }
-        let asked = with_conditions(sidedb::Query::kind(schema::TASK), &query.without_place());
+        let asked = with_conditions(live_tasks(), &query.without_place());
         let total = ListCount::of_len(self.db.items().count(&asked).map_err(|e| failed(&e))?);
         let Some(by) = by else {
             return Ok(FieldCounts::of_total(total));

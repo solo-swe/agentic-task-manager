@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use atm_common::task_page::ListCount;
-use atm_common::{Kind, Project, Result, Task, TaskId, TaskReference, Vocabulary};
+use atm_common::{ClockedRecord, Kind, Project, Result, Task, TaskId, TaskReference, Vocabulary};
 use serde_json::Value;
 
 use crate::record_query::{
@@ -18,6 +18,11 @@ pub fn task_value(task: &Task) -> Value {
             .or_insert_with(|| Value::String(task.collection().name().to_owned()));
     }
     value
+}
+
+/// The tasks of `held` that aren't deleted (ADR-022 §3): what every read and list of a store holds.
+pub fn live<'a>(held: impl IntoIterator<Item = &'a Task>) -> impl Iterator<Item = &'a Task> {
+    held.into_iter().filter(|task| !task.is_deleted())
 }
 
 /// The working tasks a store holds, with its vocabulary: what a task's derived fields are worked out from, as sidedb

@@ -72,6 +72,12 @@ pub trait ClockedRecord: RecordFields {
         self.set_clocks(clocks);
     }
 
+    /// It is deleted now in `replica`: its deletion gets a clock later than every clock it holds.
+    fn delete_at(&mut self, now: Instant, replica: &ReplicaId) {
+        let clock = Hlc::after(now, self.latest_clock().as_ref(), replica);
+        self.set_deleted(Some(clock));
+    }
+
     /// Whether it is deleted: its deletion is later than every change of its fields.
     fn is_deleted(&self) -> bool {
         self.deleted().is_some_and(|at| {
@@ -85,7 +91,8 @@ pub trait ClockedRecord: RecordFields {
 }
 
 /// The one merge rule (ADR-022): two versions of a record made one, each field holding the value with the later clock,
-/// a field one version holds and the other has no clock for kept, the later deletion kept. Equal clocks, possible only
+/// a field one version holds and the other has no clock for kept, the later deletion kept while it is later than every
+/// field's change (one earlier can't decide a later meeting, as field clocks only grow). Equal clocks, possible only
 /// for fields written before clocks, are settled by the values' canonical JSON, the greater winning. A list only ever
 /// added to (`ADD_ONLY`) holds the union of both, with the later clock. Commutative, associative and idempotent: the
 /// clocks of fields written before clocks are written out in the result.
@@ -123,6 +130,9 @@ pub fn resolve<T: ClockedRecord>(a: &T, b: &T) -> T {
     }
     merged.set_clocks(clocks);
     merged.set_deleted(a.deleted().max(b.deleted()).cloned());
+    if !merged.is_deleted() {
+        merged.set_deleted(None);
+    }
     merged
 }
 

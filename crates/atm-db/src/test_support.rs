@@ -27,6 +27,43 @@ fn every<T, D: Dao<T>>(dao: &D) -> Result<Vec<T>> {
     }
 }
 
+pub(crate) fn a_deleted_task_should_be_kept_out_of_reads_and_made_again_over_its_deletion<
+    D: Dao<Task, Id = TaskId>,
+>(
+    mut dao: D,
+    kept: &TaskId,
+) {
+    use atm_common::ClockedRecord;
+    let mut deleted = dao.read(kept).unwrap().unwrap();
+    deleted.set_deleted(Some(atm_common::hlc::Hlc::parse("9000.0@aa").unwrap()));
+    let written = dao.update(&deleted).unwrap();
+    assert!(written.is_deleted(), "the record kept with its deletion");
+    assert_eq!(dao.read(kept).unwrap(), None);
+    let listed = every(&dao).unwrap();
+    assert!(
+        listed.iter().all(|t| t.id() != Some(kept)),
+        "left out of the list"
+    );
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        dao.count(&Query::new(), None).unwrap().total(),
+        atm_common::task_page::ListCount::of_len(1)
+    );
+    let mut again = deleted.clone();
+    again.set_deleted(None);
+    again.set_clocks(serde_json::from_value(serde_json::json!({"name": "9500.0@bb"})).unwrap());
+    let made = dao.create(&again).unwrap();
+    assert!(!made.is_deleted() && made.deleted().is_none(), "{made:?}");
+    assert!(
+        dao.read(kept).unwrap().is_some(),
+        "made again over its deletion"
+    );
+    assert!(matches!(
+        dao.create(&again),
+        Err(atm_common::Error::Conflict(_))
+    ));
+}
+
 pub(crate) fn tasks_of<S: Store>(store: &S) -> Result<Vec<Task>> {
     every(&store.task_dao()?)
 }

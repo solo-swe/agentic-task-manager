@@ -114,6 +114,57 @@ fn a_field_cleared_on_one_clone_and_written_earlier_on_the_other_should_be_clear
 }
 
 #[test]
+fn a_task_deleted_on_one_clone_and_changed_earlier_on_the_other_should_be_deleted_on_both() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let (a, b) = two_clones(dir.path(), json!({"clocks": {"name": ON_A}}));
+    write(
+        &a,
+        json!({"clocks": {"name": ON_A}, "deleted": LATEST_ON_A}),
+    );
+    write(&b, json!({"name": "B's", "clocks": {"name": LATER_ON_B}}));
+    synced_both_ways(&a, &b);
+    assert_eq!(read(&a), None);
+    assert_eq!(read(&b), None);
+}
+
+#[test]
+fn a_task_deleted_on_one_clone_and_changed_later_on_the_other_should_be_back_on_both() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let (a, b) = two_clones(dir.path(), json!({"clocks": {"name": ON_A}}));
+    let deleted_on_a = LATER_ON_B.replace("bb", "aa");
+    write(
+        &a,
+        json!({"clocks": {"name": ON_A}, "deleted": deleted_on_a}),
+    );
+    write(
+        &b,
+        json!({"name": "B's", "clocks": {"name": LATEST_ON_A.replace("aa", "bb")}}),
+    );
+    synced_both_ways(&a, &b);
+    assert_eq!(agreed(&a, &b, "name"), json!("B's"));
+    assert_eq!(
+        agreed(&a, &b, "deleted"),
+        Value::Null,
+        "its deletion taken away"
+    );
+}
+
+#[test]
+fn a_task_deleted_on_both_clones_should_be_deleted_on_both_with_no_clash() {
+    let dir = atm_common::test_dir::TestDir::new();
+    let (a, b) = two_clones(dir.path(), json!({"clocks": {"name": ON_A}}));
+    write(
+        &a,
+        json!({"clocks": {"name": ON_A}, "deleted": LATEST_ON_A}),
+    );
+    write(&b, json!({"clocks": {"name": ON_A}, "deleted": LATER_ON_B}));
+    synced_both_ways(&a, &b);
+    assert_eq!((read(&a), read(&b)), (None, None));
+    assert_eq!(a.clashes().unwrap(), [], "no clash left on the first");
+    assert_eq!(b.clashes().unwrap(), [], "no clash left on the other");
+}
+
+#[test]
 fn a_write_following_another_should_keep_its_value_whatever_the_wall_clocks_say() {
     let dir = atm_common::test_dir::TestDir::new();
     let (a, b) = two_clones(dir.path(), json!({"clocks": {"name": ON_A}}));

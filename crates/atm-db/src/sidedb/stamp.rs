@@ -287,6 +287,20 @@ pub fn latest_stamp<'a>(sides: impl IntoIterator<Item = Option<&'a Scalar>>) -> 
         .map(|(_, stamp)| stamp.clone())
 }
 
+/// Of the sides of a clash on a task's deletion, the latest: two clones deleting it at once keep the later clock.
+#[must_use]
+pub fn latest_deletion<'a>(sides: impl IntoIterator<Item = Option<&'a Scalar>>) -> Option<Scalar> {
+    sides
+        .into_iter()
+        .flatten()
+        .filter_map(|side| match side {
+            Scalar::String(text) => Some((Hlc::parse(text)?, side)),
+            _ => None,
+        })
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .map(|(_, side)| side.clone())
+}
+
 fn rewritten(field: &str, value: Scalar) -> Vec<ItemOp> {
     let mut ops = vec![ItemOp::Unset {
         field: field.to_owned(),

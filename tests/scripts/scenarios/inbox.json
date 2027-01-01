@@ -1461,7 +1461,7 @@
             "meta": {
               "next_number": 2
             },
-            "tasks": []
+            "tasks": [{ "id": "33cd9336-2702-87ad-a6e1-3fd68faac915", "deleted": true }]
           }
         }
       }

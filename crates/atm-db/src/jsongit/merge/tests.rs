@@ -143,7 +143,11 @@ fn clocks_both_sides_changed_should_merge_field_by_field_to_the_later_clock_with
         (&merged["tasks"][0]["name"], &merged["tasks"][0]["status"]),
         (&json!("Uno"), &json!("done"))
     );
-    assert_eq!(merged["tasks"][0]["deleted"], json!("2500.0@bb"));
+    assert_eq!(
+        merged["tasks"][0].get("deleted"),
+        None,
+        "both deletions earlier than the status's change"
+    );
     let unreadable = json!({"tasks": [{"id": "T-1", "name": "One", "status": "todo",
         "clocks": "soon", "deleted": 7}]});
     let renamed = json!({"tasks": [{"id": "T-1", "name": "Two",
@@ -674,32 +678,37 @@ fn a_phase_both_sides_changed_gives_way_to_a_sprint_on_either_side_else_goes_by_
 }
 
 #[test]
-fn a_task_deleted_on_one_side_stays_deleted_unless_the_other_changed_it() {
+fn a_task_missing_on_one_side_should_be_kept_as_the_other_side_has_it() {
     let task = |name: &str| json!([{"id": "T-1", "name": name}]);
-    for (ours, theirs, merged, conflicts) in [
-        (
-            task("b"),
-            json!([]),
-            task("b"),
-            vec!["T-1: changed on this branch, deleted on the other"],
-        ),
-        (task("a"), json!([]), json!([]), vec![]),
-        (
-            json!([]),
-            task("b"),
-            task("b"),
-            vec!["T-1: deleted on this branch, changed on the other"],
-        ),
-        (json!([]), task("a"), json!([]), vec![]),
+    for (ours, theirs, merged) in [
+        (task("b"), json!([]), task("b")),
+        (task("a"), json!([]), task("a")),
+        (json!([]), task("b"), task("b")),
+        (json!([]), task("a"), task("a")),
     ] {
         let (result, found) = merge_task_files(
             &json!({"tasks": task("a")}),
             &json!({"tasks": ours}),
             &json!({"tasks": theirs}),
         );
-        assert_eq!(found, conflicts, "{ours} with {theirs}");
+        assert!(found.is_empty(), "{ours} with {theirs}: {found:?}");
         assert_eq!(result["tasks"], merged, "{ours} with {theirs}");
     }
+}
+
+#[test]
+fn a_task_deleted_on_one_side_should_stay_deleted_unless_the_other_changed_it_later() {
+    let base = json!({"tasks": [{"id": "T-1", "name": "a", "clocks": {"name": "1000.0@aa"}}]});
+    let deleted = json!({"tasks": [{"id": "T-1", "name": "a", "clocks": {"name": "1000.0@aa"},
+        "deleted": "2000.0@aa"}]});
+    let changed = |at: &str| json!({"tasks": [{"id": "T-1", "name": "b", "clocks": {"name": at}}]});
+    let (merged, conflicts) = merge_task_files(&base, &deleted, &changed("1500.0@bb"));
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["tasks"][0]["deleted"], json!("2000.0@aa"));
+    let (merged, conflicts) = merge_task_files(&base, &changed("3000.0@bb"), &deleted);
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    assert_eq!(merged["tasks"][0].get("deleted"), None);
+    assert_eq!(merged["tasks"][0]["name"], json!("b"));
 }
 
 #[test]

@@ -49,7 +49,7 @@
     }
   },
   {
-    "name": "archive moves finished tasks out of tasks.json; recent ones and open PRs stay; next_id is kept",
+    "name": "archive moves finished tasks out of tasks.json, each deleted there; recent ones and open PRs stay; next_id is kept",
     "setup": {
       "files": {
         ".agentic-task-manager/tasks.json": {
@@ -78,6 +78,8 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "tasks": [
+            { "id": "T-001", "status": "done", "completed_at": "2026-04-01T00:00:00Z", "deleted": true },
+            { "id": "T-002", "status": "skipped", "updated_at": "2026-04-02T00:00:00Z", "deleted": true },
             { "id": "T-003", "status": "done", "completed_at": "2026-04-30T00:00:00Z" },
             {
               "id": "T-004",
@@ -123,7 +125,10 @@
       "files": {
         ".agentic-task-manager/tasks.json": {
           "meta": { "archived": 2, "next_id": 4 },
-          "tasks": [{ "id": "T-003", "status": "todo" }]
+          "tasks": [
+            { "id": "T-002", "status": "done", "completed_at": "2026-04-01T00:00:00Z", "deleted": true },
+            { "id": "T-003", "status": "todo" }
+          ]
         },
         ".agentic-task-manager/tasks-archive.json": {
           "meta": { "archived_at": "2026-05-01T00:00:00Z" },

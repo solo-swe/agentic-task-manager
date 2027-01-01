@@ -17,8 +17,8 @@
 // }
 // Strings in args, env and expect may use {root} (the project's real path), {version} (atm's version) and
 // {build} (the shipped dashboard's build ID); setup only {version} and {build}.
-// A record's `clocks` are left out of the JSON compared: each atm run stamps with an ID of its own (ADR-022), and the
-// Rust tests check them.
+// A record's `clocks` are left out of the JSON compared, and its deletion's clock compared as `true`: each atm run stamps
+// with an ID of its own (ADR-022), and the Rust tests check them.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,20 +45,25 @@ function checkFile(root, file, expected) {
   if (expected === true) return;
   const text = fs.readFileSync(full, 'utf8');
   if (typeof expected === 'string')
-    assert.equal(text.replace(/,\n( *)"clocks": \{\n[^{}]*\n\1\}/g, ''), expected, file);
+    assert.equal(
+      text.replace(/,\n( *)"clocks": \{\n[^{}]*\n\1\}/g, '').replace(/"deleted": "[^"]*"/g, '"deleted": true'),
+      expected,
+      file,
+    );
   else if (expected && typeof expected === 'object' && '$subset' in expected) {
-    const actual = withoutClocks(JSON.parse(text));
+    const actual = withoutClocks(JSON.parse(text), { stored: true });
     assert.deepEqual(subset(actual, expected.$subset), expected.$subset, file);
-  } else assert.deepEqual(withoutClocks(JSON.parse(text)), expected, file);
+  } else assert.deepEqual(withoutClocks(JSON.parse(text), { stored: true }), expected, file);
 }
 
-function withoutClocks(value) {
-  if (Array.isArray(value)) return value.map(withoutClocks);
+function withoutClocks(value, { stored = false } = {}) {
+  if (Array.isArray(value)) return value.map((item) => withoutClocks(item, { stored }));
   if (!value || typeof value !== 'object') return value;
+  const deletion = (key, held) => stored && key === 'deleted' && typeof held === 'string';
   return Object.fromEntries(
     Object.entries(value)
       .filter(([key, held]) => !(key === 'clocks' && held && typeof held === 'object'))
-      .map(([key, held]) => [key, withoutClocks(held)]),
+      .map(([key, held]) => [key, deletion(key, held) ? true : withoutClocks(held, { stored })]),
   );
 }
 

@@ -110,6 +110,28 @@ fn the_later_deletion_should_be_kept_and_only_a_later_change_should_undelete() {
 }
 
 #[test]
+fn a_deletion_earlier_than_a_change_should_be_dropped_as_it_can_decide_no_later_meeting() {
+    let gone = task(json!({
+        "id": "T-1", "status": "todo", "clocks": {"status": "1000.0@aa"}, "deleted": "2000.0@bb"
+    }));
+    let changed_after =
+        task(json!({"id": "T-1", "status": "done", "clocks": {"status": "3000.0@aa"}}));
+    assert_eq!(resolve(&gone, &changed_after).deleted(), None);
+    assert_eq!(resolve(&changed_after, &gone).deleted(), None);
+}
+
+#[test]
+fn deleting_should_take_a_clock_later_than_every_one_the_record_holds() {
+    let mut record = task(json!({"id": "T-1", "clocks": {"status": "9000.4@aa"}}));
+    record.delete_at(
+        Instant::from_unix_seconds(5),
+        &ReplicaId::parse("bb").unwrap(),
+    );
+    assert_eq!(record.deleted(), Some(&clock("9000.5@bb")));
+    assert!(record.is_deleted());
+}
+
+#[test]
 fn stamping_should_give_every_changed_field_one_clock_later_than_any_the_record_holds() {
     let mut changed = task(json!({
         "id": "T-1", "status": "todo", "clocks": {"status": "9000.4@aa"}, "updated_at": "1970-01-01T00:00:05Z"
@@ -424,7 +446,14 @@ fn merging_generated_records_should_keep_every_fields_latest_change() {
             };
             assert_eq!(merged.field_text(field), winner, "{field:?} {a:?} {b:?}");
         }
-        assert_eq!(merged.deleted(), a.deleted().max(b.deleted()));
+        let latest = a.deleted().max(b.deleted());
+        let mut deleted_last = merged.clone();
+        deleted_last.set_deleted(latest.cloned());
+        assert_eq!(
+            merged.deleted(),
+            latest.filter(|_| deleted_last.is_deleted()),
+            "{a:?} {b:?}"
+        );
     }
 }
 

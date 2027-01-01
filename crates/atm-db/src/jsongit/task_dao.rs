@@ -1,11 +1,12 @@
+use atm_common::merge_rule::resolve;
 use atm_common::task_page::ListCount;
-use atm_common::{ChangeCursor, Error, Result, Task, TaskId};
+use atm_common::{ChangeCursor, ClockedRecord, Error, Result, Task, TaskId};
 
 use super::files::last_with_id;
 use super::task_files::TaskFiles;
 use crate::change_set::{ChangeSet, TaskPlace};
 use crate::interface::Dao;
-use crate::listing::{HeldTasks, count_of, page_of, task_value_for};
+use crate::listing::{HeldTasks, count_of, live, page_of, task_value_for};
 use crate::record_query::{ChangeBatch, Field, FieldCounts, Page, Query};
 
 pub struct JsonGitTaskDao<'a> {
@@ -26,7 +27,21 @@ impl<'a> JsonGitTaskDao<'a> {
 
     fn written(&self, changes: ChangeSet, id: &TaskId) -> Result<Task> {
         self.files.write_change_set(changes)?;
-        self.held(id)
+        self.kept(id)?
+            .ok_or_else(|| Error::NotFound(format!("no {} task {id}", self.place.name())))
+    }
+
+    fn kept(&self, id: &TaskId) -> Result<Option<Task>> {
+        match self.place {
+            TaskPlace::Working => Ok(self
+                .files
+                .snapshot()?
+                .file
+                .tasks()
+                .find(|t| t.id() == Some(id))
+                .cloned()),
+            TaskPlace::Archive => Ok(last_with_id(&self.files.archive()?, id).cloned()),
+        }
     }
 
     fn in_place(&self, query: &Query) -> Query {
@@ -45,28 +60,25 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
         let mut task = record.clone();
         let id = task.id().cloned().unwrap_or_else(TaskId::new_uuid);
         task.set_id(&id);
-        if self.read(&id)?.is_some() {
-            return Err(Error::Conflict(format!("a task {id} is kept already")));
-        }
         let mut changes = ChangeSet::default();
-        match self.place {
-            TaskPlace::Working => changes.create(task),
-            TaskPlace::Archive => changes.create_archived(task),
+        match (self.kept(&id)?, self.place) {
+            (Some(kept), _) if !kept.is_deleted() => {
+                return Err(Error::Conflict(format!("a task {id} is kept already")));
+            }
+            (Some(deleted), TaskPlace::Working) => {
+                changes.update(deleted.clone(), resolve(&deleted, &task));
+            }
+            (Some(deleted), TaskPlace::Archive) => {
+                changes.update_archived(deleted.clone(), resolve(&deleted, &task));
+            }
+            (None, TaskPlace::Working) => changes.create(task),
+            (None, TaskPlace::Archive) => changes.create_archived(task),
         }
         self.written(changes, &id)
     }
 
     fn read(&self, id: &TaskId) -> Result<Option<Task>> {
-        match self.place {
-            TaskPlace::Working => Ok(self
-                .files
-                .snapshot()?
-                .file
-                .tasks()
-                .find(|t| t.id() == Some(id))
-                .cloned()),
-            TaskPlace::Archive => Ok(last_with_id(&self.files.archive()?, id).cloned()),
-        }
+        Ok(self.kept(id)?.filter(|task| !task.is_deleted()))
     }
 
     fn update(&mut self, record: &Task) -> Result<Task> {
@@ -102,10 +114,10 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             .tasks()
             .filter(|_| query.asks_place(TaskPlace::Working));
         let archived = archive.iter().flat_map(|archive| archive.iter());
-        let held = HeldTasks::of(snapshot.file.tasks(), &snapshot.file.vocabulary);
+        let held = HeldTasks::of(live(snapshot.file.tasks()), &snapshot.file.vocabulary);
         let asked = query.without_place().without_text();
         page_of(
-            working.chain(archived).filter(|task| query.finds(task)),
+            live(working.chain(archived)).filter(|task| query.finds(task)),
             task_value_for(&asked, None, &held),
             &asked,
             after,
@@ -126,10 +138,10 @@ impl Dao<Task> for JsonGitTaskDao<'_> {
             .tasks()
             .filter(|_| query.asks_place(TaskPlace::Working));
         let archived = archive.iter().flat_map(|archive| archive.iter());
-        let held = HeldTasks::of(snapshot.file.tasks(), &snapshot.file.vocabulary);
+        let held = HeldTasks::of(live(snapshot.file.tasks()), &snapshot.file.vocabulary);
         let asked = query.without_place().without_text();
         count_of(
-            working.chain(archived).filter(|task| query.finds(task)),
+            live(working.chain(archived)).filter(|task| query.finds(task)),
             task_value_for(&asked, by, &held),
             &asked,
             by,

@@ -345,6 +345,20 @@ fn a_batchs_writes_are_read_back_at_once_and_written_to_the_file_when_it_ends() 
 }
 
 #[test]
+fn a_deleted_task_should_be_kept_out_of_reads_and_made_again_over_its_deletion() {
+    let (_dir, store) = project_with("{\"tasks\": [{\"id\": \"T-1\"}, {\"id\": \"T-2\"}]}");
+    crate::test_support::a_deleted_task_should_be_kept_out_of_reads_and_made_again_over_its_deletion(
+        store.task_dao().unwrap(),
+        &tid("T-1"),
+    );
+    let text = std::fs::read_to_string(&store.paths().tasks).unwrap();
+    assert!(
+        !text.contains("deleted"),
+        "made again, no deletion kept: {text}"
+    );
+}
+
+#[test]
 fn a_task_made_keeps_the_collections_counter_in_step_where_it_keeps_one() {
     use crate::interface::Dao;
     let meta = |store: &JsonGitStore| -> serde_json::Value {

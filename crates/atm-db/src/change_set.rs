@@ -1,4 +1,4 @@
-use atm_common::{Collection, Error, ProjectRecord, Result, Task, TaskId};
+use atm_common::{ClockedRecord, Collection, Error, ProjectRecord, Result, Task, TaskId};
 
 use crate::working::ChangeData;
 
@@ -316,7 +316,13 @@ impl ChangeSet {
                 .removals
                 .iter()
                 .filter(|r| r.from == TaskPlace::Working)
-                .map(|r| &r.before));
+                .map(|r| &r.before)
+                .chain(
+                    self.updates
+                        .iter()
+                        .filter(|u| u.after.is_deleted() && !u.before.is_deleted())
+                        .map(|u| &u.before),
+                ));
             if archived.is_empty() && removed.is_empty() {
                 continue;
             }

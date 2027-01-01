@@ -367,7 +367,7 @@ impl MemoryStore {
 
     fn copy_tasks(&self, folder: &str) -> Vec<Task> {
         self.copy_at(folder)
-            .map(|s| s.tasks().cloned().collect())
+            .map(|s| crate::listing::live(s.tasks()).cloned().collect())
             .unwrap_or_default()
     }
 
@@ -473,6 +473,22 @@ mod tests {
 
     fn record(v: Value) -> ProjectRecord {
         serde_json::from_value(v).expect("a record")
+    }
+
+    #[test]
+    fn a_deleted_task_should_be_kept_out_of_reads_and_made_again_over_its_deletion() {
+        let store = opened(
+            MemoryStore::new(
+                vec![task(json!({"id": "T-1"})), task(json!({"id": "T-2"}))],
+                Vec::new(),
+                &Map::new(),
+            )
+            .unwrap(),
+        );
+        crate::test_support::a_deleted_task_should_be_kept_out_of_reads_and_made_again_over_its_deletion(
+            store.task_dao().unwrap(),
+            &TaskId::parse("T-1").unwrap(),
+        );
     }
 
     #[test]

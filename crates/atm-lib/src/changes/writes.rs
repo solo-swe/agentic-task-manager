@@ -137,7 +137,8 @@ impl RecordWrite {
                     .id()
                     .ok_or_else(|| Error::Invalid("a task is made with its ID".into()))?;
                 let mut made = (**task).clone();
-                let fields = unclocked(&made);
+                let mut fields = unclocked(&made);
+                fields.push(TaskField::UpdatedAt);
                 stamp_task(&mut made, &fields);
                 match place {
                     TaskPlace::Working => create(store.task_dao()?, id, &made),
@@ -148,9 +149,10 @@ impl RecordWrite {
                 TaskPlace::Working => update(store.task_dao()?, id, changes, stamp_task),
                 TaskPlace::Archive => update(store.archive_dao()?, id, changes, stamp_task),
             },
-            Self::RemoveTask(place, id) => match place {
-                TaskPlace::Working => delete(store.task_dao()?, id),
-                TaskPlace::Archive => delete(store.archive_dao()?, id),
+            Self::RemoveTask(place, id) => match (place, origin) {
+                (TaskPlace::Working, Some(origin)) => mark_deleted(store.task_dao()?, id, origin),
+                (TaskPlace::Working, None) => delete(store.task_dao()?, id),
+                (TaskPlace::Archive, _) => delete(store.archive_dao()?, id),
             },
             Self::UpdateProject(id, changes) => update_project(store.project_dao()?, id, changes),
             Self::CreateSprint(sprint) => create(store.sprint_dao()?, sprint.id(), sprint),
@@ -502,6 +504,18 @@ fn update_project(
         }
     }
     Err(kept_changing(id))
+}
+
+fn mark_deleted(
+    mut dao: impl Dao<Task, Id = TaskId>,
+    id: &TaskId,
+    origin: &WriteOrigin,
+) -> Result<()> {
+    let Some(mut task) = dao.read(id)? else {
+        return Ok(());
+    };
+    task.delete_at(origin.at, &origin.replica);
+    dao.update(&task).map(drop)
 }
 
 fn delete<T, I>(mut dao: impl Dao<T, Id = I>, id: &I) -> Result<()> {

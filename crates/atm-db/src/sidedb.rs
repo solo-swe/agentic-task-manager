@@ -15,7 +15,7 @@ mod sync_failure;
 mod task_dao;
 mod updates;
 
-use atm_fs::sidedb::lines::{ImportLine, LineTarget, import};
+use atm_fs::sidedb::lines::{ImportLine, ItemOp, LineTarget, import};
 use atm_fs::sidedb::scalar::field_scalar;
 use atm_fs::sidedb::{DatabaseName, SyncInterval, feed};
 
@@ -26,7 +26,8 @@ use std::path::PathBuf;
 use atm_common::project_config::{STORE_DATABASE_KEY, STORE_SYNC_INTERVAL_KEY};
 use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncTime, SyncUrgency, WriteQueue};
 use atm_common::{
-    Collection, Error, ProjectConfig, ProjectRecord, Result, TASK_DIR, Task, Vocabulary,
+    ClockedRecord, Collection, Error, ProjectConfig, ProjectRecord, Result, TASK_DIR, Task,
+    Vocabulary,
 };
 use sidedb::{
     Author, ClashQuery, Cursor, Database, GitRepository, HistoryQuery, Repository,
@@ -483,19 +484,23 @@ fn repair_from_stamps(db: &Database, pulled: &[sidedb::ItemId]) -> Result<()> {
     let clashes = every_task_clash(db)?;
     let mut clashing: HashMap<sidedb::ItemId, BTreeSet<String>> = HashMap::new();
     for clash in &clashes {
-        if stamp::is_bookkeeping(&clash.field) {
-            let sides = clash.sides.iter().map(|side| side.value.as_ref());
-            if let Some(latest) = stamp::latest_stamp(sides) {
-                match db.clashes().settle(&clash.id, Some(latest)) {
-                    Ok(()) | Err(sidedb::Error::ClashChanged(_)) => {}
-                    Err(e) => return Err(failed(&e)),
-                }
-            }
+        let sides = clash.sides.iter().map(|side| side.value.as_ref());
+        let settled = if stamp::is_bookkeeping(&clash.field) {
+            stamp::latest_stamp(sides)
+        } else if clash.field == schema::DELETED {
+            stamp::latest_deletion(sides)
         } else {
             clashing
                 .entry(clash.item)
                 .or_default()
                 .insert(clash.field.clone());
+            continue;
+        };
+        if let Some(latest) = settled {
+            match db.clashes().settle(&clash.id, Some(latest)) {
+                Ok(()) | Err(sidedb::Error::ClashChanged(_)) => {}
+                Err(e) => return Err(failed(&e)),
+            }
         }
     }
     let mut items: Vec<sidedb::ItemId> = pulled
@@ -516,7 +521,14 @@ fn repair_from_stamps(db: &Database, pulled: &[sidedb::ItemId]) -> Result<()> {
                 .fields()
                 .map(|(name, value)| (name.to_owned(), field_scalar(value)))
                 .collect();
-            let ops = stamp::repair_ops(&fields, clashing.get(&item.id()).unwrap_or(&none));
+            let mut ops = stamp::repair_ops(&fields, clashing.get(&item.id()).unwrap_or(&none));
+            if lazy::task_from_stored(&item)
+                .is_some_and(|t| t.deleted().is_some() && !t.is_deleted())
+            {
+                ops.push(ItemOp::Unset {
+                    field: schema::DELETED.into(),
+                });
+            }
             if ops.is_empty() {
                 continue;
             }

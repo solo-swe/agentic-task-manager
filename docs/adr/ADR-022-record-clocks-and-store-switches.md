@@ -98,3 +98,18 @@ every replica's entries, and read as the union of the two by the amendment above
 **Related tasks and commits keep the later change's whole list on sidedb**, not the union: a person can take a related
 task out, and reopening a task clears its commits, while sidedb's list fields can only be appended to. They become
 unions once sidedb can take an entry out of a list field (asked in SDB-IN-28).
+
+## Amendment: a deleted task is kept, in every store (2027-01-01, Hakan, ATM-1458)
+
+Decision 3 in practice. **Deleting a task keeps its record**, with its deletion's clock, later than every clock it
+holds; every read, list, count and search leaves a deleted task out, in every store (sidedb, the files, memory). A
+deletion decides only while it is later than every change of the task's fields: a change made later on another
+clone brings the task back, and `resolve` drops a deletion that no longer decides, as field clocks only grow, so no
+later meeting can need it. On sidedb the repair after a sync takes such a deletion away, and settles two clones'
+deletions by the later clock. A task made again with a deleted task's ID is resolved with the deleted record, a
+task made always stamping when it was written, so a task brought back from the archive is back everywhere.
+
+In the files, the deleted record stays in the working file, a task moved to the archive leaving one there, and the
+merge driver keeps a task one side lacks: a task missing from one side is never a deletion. A task listed in
+`meta.deleted` by an atm from before clocks, holding no clocks itself, is still left out. The archive file is a
+store of copies: a task leaving it (brought back, or deleted there) is taken out, as before.

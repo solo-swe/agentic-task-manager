@@ -67,6 +67,17 @@ fn project_of(value: Value) -> atm_common::Project {
 }
 
 #[test]
+fn a_deleted_task_should_be_kept_out_of_reads_and_made_again_over_its_deletion() {
+    let mut two = document();
+    two["tasks"].as_array_mut().unwrap().truncate(2);
+    let store = store_of(&two);
+    crate::test_support::a_deleted_task_should_be_kept_out_of_reads_and_made_again_over_its_deletion(
+        store.task_dao().unwrap(),
+        &atm_common::TaskId::parse("01a00000-0000-7000-8000-000000000001").unwrap(),
+    );
+}
+
+#[test]
 fn the_project_is_its_item_with_its_statuses_and_no_sprint() {
     use crate::interface::Dao;
     let store = store_of(&json!({
@@ -630,13 +641,13 @@ fn the_schema_is_upgraded_once_from_the_first_version() {
     schema::upgrade(&db).unwrap();
     schema::upgrade(&db).unwrap();
     let after = versions();
-    assert_eq!(after.len(), 10, "{after:?}");
+    assert_eq!(after.len(), 11, "{after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
     let parents: std::collections::HashSet<_> = after
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 9, "one chain: {after:?}");
+    assert_eq!(parents.len(), 10, "one chain: {after:?}");
 }
 
 #[test]
@@ -802,7 +813,7 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
         .map(|v| v.unwrap())
         .map(|v| (v.parent, v.head))
         .collect();
-    assert_eq!(after.len(), 10, "{after:?}");
+    assert_eq!(after.len(), 11, "{after:?}");
     assert!(
         after
             .iter()
@@ -813,7 +824,7 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
         .iter()
         .filter_map(|(parent, _)| parent.clone())
         .collect();
-    assert_eq!(parents.len(), 9, "one chain: {after:?}");
+    assert_eq!(parents.len(), 10, "one chain: {after:?}");
     assert_eq!(after.iter().filter(|(_, head)| *head).count(), 1);
 }
 

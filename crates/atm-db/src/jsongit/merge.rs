@@ -512,9 +512,11 @@ pub fn merge_task_files_with(
             .into_iter()
             .for_each(|tasks| {
                 tasks.retain(|t| {
-                    !t.get("id")
+                    let buried = t
+                        .get("id")
                         .and_then(Value::as_str)
-                        .is_some_and(|id| deleted.iter().any(|(d, _)| d == id))
+                        .is_some_and(|id| deleted.iter().any(|(d, _)| d == id));
+                    !buried || t.get("clocks").is_some() || t.get("deleted").is_some()
                 });
             });
         conflicts.retain(|c| {
@@ -577,16 +579,7 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
     for task in &our_list {
         let id = id_of(task);
         match (lookup(&base_tasks, &id), lookup(&their_tasks, &id)) {
-            (None, _) => merged_tasks.push(Value::Object(task.clone())),
-            (Some(b), None) => {
-                if task != b {
-                    conflicts.push(format!(
-                        "{}: changed on this branch, deleted on the other",
-                        as_text(&id)
-                    ));
-                    merged_tasks.push(Value::Object(task.clone()));
-                }
-            }
+            (None, _) | (Some(_), None) => merged_tasks.push(Value::Object(task.clone())),
             (Some(b), Some(t)) => {
                 let (merged, fields) = merge_task(b, task, t);
                 merged_tasks.push(Value::Object(merged));
@@ -602,12 +595,8 @@ fn merge_same_format(base: &Value, ours: &Value, theirs: &Value) -> (Value, Vec<
     }
     for task in &their_list {
         let id = id_of(task);
-        if let Some(b) = lookup(&base_tasks, &id) {
-            if lookup(&our_tasks, &id).is_none() && task != b {
-                conflicts.push(format!(
-                    "{}: deleted on this branch, changed on the other",
-                    as_text(&id)
-                ));
+        if lookup(&base_tasks, &id).is_some() {
+            if lookup(&our_tasks, &id).is_none() {
                 merged_tasks.push(Value::Object(task.clone()));
             }
             continue;

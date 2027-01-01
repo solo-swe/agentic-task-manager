@@ -23,7 +23,9 @@ use task_files::TaskFiles;
 
 use atm_common::PathText;
 
-use atm_common::{Error, FileStamp, ProjectConfig, ProjectRecord, Result, Revision, Task};
+use atm_common::{
+    ClockedRecord, Error, FileStamp, ProjectConfig, ProjectRecord, Result, Revision, Task,
+};
 use serde_json::Value;
 
 use crate::git::Git;
@@ -243,7 +245,7 @@ impl JsonGitStore {
                 tasks
                     .iter()
                     .filter_map(|t| serde_json::from_value::<Task>(t.clone()).ok())
-                    .filter(|t| t.id().is_some())
+                    .filter(|t| t.id().is_some() && !t.is_deleted())
                     .collect()
             })
             .unwrap_or_default()

@@ -605,6 +605,32 @@ fn a_stamped_update_should_clock_the_fields_it_sets_after_every_clock_its_task_h
 }
 
 #[test]
+fn a_stamped_removal_should_keep_the_task_deleted_and_a_later_create_bring_it_back() {
+    let store = store();
+    let gone = [RecordWrite::RemoveTask(Working, id(TWO))];
+    write_stamped(&store, &gone, &origin(5)).unwrap();
+    write_stamped(&store, &gone, &origin(5)).unwrap();
+    assert_eq!(task(&store, TWO), None);
+    assert_eq!(names(&store), ["One"]);
+    let moved_back: Task = record(json!({
+        "id": TWO, "name": "Two", "status": "todo", "clocks": {"name": "1000.0@c3", "status": "1000.0@c3"}
+    }));
+    let back = [RecordWrite::CreateTask(Working, Box::new(moved_back))];
+    write_records(&store, &back).unwrap();
+    assert_eq!(
+        names(&store),
+        ["One"],
+        "made again unstamped, its fields older than the deletion kept with the record"
+    );
+    write_stamped(&store, &back, &origin(6)).unwrap();
+    assert_eq!(
+        names(&store),
+        ["One", "Two"],
+        "back, its clocks older than the deletion"
+    );
+}
+
+#[test]
 fn a_stamped_update_another_write_set_already_should_change_no_clock() {
     let store = store();
     let rename = update(&store, ONE, &[("name", json!("Renamed"))]);
@@ -614,7 +640,8 @@ fn a_stamped_update_another_write_set_already_should_change_no_clock() {
 }
 
 #[test]
-fn a_stamped_create_should_clock_every_field_it_holds_but_a_moved_task_keeps_its_own() {
+fn a_stamped_create_should_clock_when_it_was_written_and_every_field_it_holds_a_moved_task_keeping_its_own()
+ {
     let store = store();
     let made: Task = record(json!({"id": NEW, "name": "New", "status": "todo"}));
     let moved: Task = record(json!({
@@ -628,7 +655,7 @@ fn a_stamped_create_should_clock_every_field_it_holds_but_a_moved_task_keeps_its
     write_stamped(&store, &writes, &origin(5)).unwrap();
     assert_eq!(
         clocks_of(&task(&store, NEW).unwrap()),
-        json!({"id": "5000.0@b2", "name": "5000.0@b2", "status": "5000.0@b2"})
+        json!({"id": "5000.0@b2", "name": "5000.0@b2", "status": "5000.0@b2", "updated_at": "5000.0@b2"})
     );
     let archived = store
         .archive_dao()
@@ -638,7 +665,7 @@ fn a_stamped_create_should_clock_every_field_it_holds_but_a_moved_task_keeps_its
         .unwrap();
     assert_eq!(
         clocks_of(&archived),
-        json!({"id": "5000.0@b2", "name": "1000.0@c3", "status": "2000.0@c3"})
+        json!({"id": "5000.0@b2", "name": "1000.0@c3", "status": "2000.0@c3", "updated_at": "5000.0@b2"})
     );
 }
 

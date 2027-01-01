@@ -367,6 +367,18 @@ mod after_a_sync {
     }
 
     #[test]
+    fn a_clash_on_a_deletion_should_be_settled_by_the_latest_clock() {
+        let early = text("1000.0@aa");
+        let late = text("2000.0@bb");
+        let broken = text("not a clock");
+        assert_eq!(
+            latest_deletion([Some(&early), Some(&broken), None, Some(&late)]),
+            Some(late.clone())
+        );
+        assert_eq!(latest_deletion([Some(&broken), None]), None);
+    }
+
+    #[test]
     fn a_field_that_differs_from_its_stamp_should_be_unset_and_set_to_the_stamps_value() {
         let held = fields(&[
             ("name", text("Old")),
