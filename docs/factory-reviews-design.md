@@ -148,11 +148,12 @@ tell. It gets one more kind of line, and nothing else has to be started. For exa
    command that ran there. The name in the synced review isn't enough, as anyone who can push could have written it.
    It has to name that session still, though. So when a session on another machine takes the review over, this one
    stops as soon as it hears of it.
-2. **A member's first job goes first to that session,** as it is at work on the review. After two minutes, every other
-   session that listens on the project on the same machine is told too.
-3. **Its later jobs go to the session that has its subagent,** for as long as that session listens. Others are told only
-   when it stopped listening, or didn't start the job within ten minutes. A person can start it elsewhere before that,
-   on the page, which says that the member then starts anew.
+2. **One session on that machine gets it:** the one that has the member's subagent, so that it goes on from there. For a
+   first job there is none yet, so it is the session that answers the review.
+3. **The machine's other sessions are only there in reserve.** They are told at once when that session isn't listening or
+   has no subagents (§8), and else when it didn't start the job within ten minutes. It can be busy for some minutes, for
+   example with a test run, and a second session would start the member anew. A person who doesn't want to wait starts
+   the job elsewhere on the page.
 4. **The first to start the job has it.** Starting takes the lease (§5), and a second session is told who has it.
 
 **An addition made on another machine comes with a sync.** On sidedb, `atm service` syncs on a schedule while it runs.
@@ -582,8 +583,8 @@ R1 and R2 are useful without any member: two people can review one change.
 1. **Can a person approve while comments are open (§6.2)?** Decided: no, as they can resolve the open ones easily.
 2. **On which machine does a job start by itself (§4)?** Decided: where the session that answers the review runs, as the
    machine on which the member was added may have no session.
-3. **Is the session that answers the review asked first for a member's first job, and any other after two minutes
-   (§4)?** *Recommended: yes. The reviewer is a subagent with a context of its own either way.*
+3. **Which session on that machine gets a job (§4)?** *Recommended: the one that has the member's subagent, else the one
+   that answers the review. The machine's other sessions are told only when it can't, or didn't start within ten minutes.*
 4. **Does the app notify the user when a review waited ten minutes for a session (§8)?** *Recommended: yes, once for
    each review.*
 5. **Do members stop after five rounds without a word from a person (§3)?** *Recommended: yes. Otherwise two agents
