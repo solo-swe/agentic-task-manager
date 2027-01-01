@@ -255,7 +255,7 @@ pub fn chain_standings(project: &Project, reference: &ReviewRef) -> Result<Vec<C
         .collect();
     let threads = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
     let (vcs, trees) = (&vcs, &trees);
-    Ok(std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let placing: Vec<_> = published
             .chunks(published.len().div_ceil(threads).max(1))
             .map(|some| {
@@ -275,11 +275,15 @@ pub fn chain_standings(project: &Project, reference: &ReviewRef) -> Result<Vec<C
                 })
             })
             .collect();
-        placing
-            .into_iter()
-            .flat_map(|part| part.join().unwrap_or_default())
-            .collect()
-    }))
+        let mut standings = Vec::with_capacity(published.len());
+        for part in placing {
+            let placed = part
+                .join()
+                .map_err(|_| Error::failed("placing the review's comments panicked"))?;
+            standings.extend(placed);
+        }
+        Ok(standings)
+    })
 }
 
 fn with_working_copy(
