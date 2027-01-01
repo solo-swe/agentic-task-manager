@@ -106,7 +106,8 @@ what atm serves.
 
 - **A comment on a long review is answered at once** (ATM-1482): the answer to a comment, a reply, an edit, a resolve
   or a decision no longer asks git for every round's files, which it never sent. On a review of 42 rounds and 77
-  threads, adding a comment took 150 ms on the server and takes 31 ms (8 ms on a small review).
+  threads, adding a comment took 150 ms on the server and takes 31 ms (8 ms on a small review). Opening a review and
+  adding a round don't ask for them either: a new round of that review took 560 ms and takes 318 ms.
 - **Lean commands** (ATM-1280 to ATM-1285, ATM-1297 to ATM-1300, ATM-1305, ATM-1306, ATM-1310, ATM-1311): one open per
   process, claim renewal reads only the agent's own tasks, single-task commands read by key, `task list` reads only
   what it prints, a task's sources found by index, the data-problems check reads only what a command touches, the

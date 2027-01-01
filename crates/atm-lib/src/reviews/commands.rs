@@ -51,7 +51,7 @@ pub fn create(
         );
         ask_review(project, &back, &header, &lapsed)?;
     }
-    let opened = super::served(project, &store(project)?.review(&header.reference)?);
+    let opened = atm_review::wire::review(&store(project)?.review(&header.reference)?);
     keep_round(project, &opened, 1)?;
     Ok(header)
 }
@@ -127,7 +127,7 @@ fn round_added(
         &round.by,
     )?;
     let model = reviews.review(reference)?;
-    let before = super::served(project, &model);
+    let before = atm_review::wire::review(&model);
     let recorded = match (project.vcs(), &model) {
         (Some(vcs), super::ReviewModel::Code(code)) => {
             atm_review::rounds::range_moved(&vcs, code, round, base)
@@ -150,7 +150,7 @@ fn round_added(
         .content
         .number
         .get();
-    let after = super::served(project, &reviews.review(reference)?);
+    let after = atm_review::wire::review(&reviews.review(reference)?);
     let header = after.header.clone();
     let added = AddedRound { number, recorded };
     if header.status == Status::Draft {
