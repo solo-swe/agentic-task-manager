@@ -248,16 +248,38 @@ pub fn chain_standings(project: &Project, reference: &ReviewRef) -> Result<Vec<C
         .ok_or_else(no_rounds)?;
     let vcs = reviews::vcs(project)?;
     let trees = PageRounds::stored(code);
-    Ok(code
+    let published: Vec<_> = code
         .chains()
         .iter()
         .filter(|chain| chain.first.content.state == CommentState::Published)
-        .map(|chain| ChainStanding {
-            chain: chain.id.clone(),
-            round: latest,
-            placement: super::view::placement(&vcs, &trees, &chain.place, (latest, None)),
-        })
-        .collect())
+        .collect();
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
+    let (vcs, trees) = (&vcs, &trees);
+    Ok(std::thread::scope(|scope| {
+        let placing: Vec<_> = published
+            .chunks(published.len().div_ceil(threads).max(1))
+            .map(|some| {
+                scope.spawn(move || {
+                    some.iter()
+                        .map(|chain| ChainStanding {
+                            chain: chain.id.clone(),
+                            round: latest,
+                            placement: super::view::placement(
+                                vcs,
+                                trees,
+                                &chain.place,
+                                (latest, None),
+                            ),
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        placing
+            .into_iter()
+            .flat_map(|part| part.join().unwrap_or_default())
+            .collect()
+    }))
 }
 
 fn with_working_copy(

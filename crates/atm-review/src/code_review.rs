@@ -15,7 +15,7 @@ pub use annotation::{
 mod anchor;
 pub use anchor::{
     Anchor, FileVersion, LivePosition, Placement, Snippet, anchor_at, live_anchor_at, place,
-    working_anchor_at,
+    place_with, working_anchor_at,
 };
 mod chain;
 pub use chain::{

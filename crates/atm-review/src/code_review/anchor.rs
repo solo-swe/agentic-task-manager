@@ -1,5 +1,7 @@
+use std::sync::Arc;
+
 use atm_common::{Error, ProjectPath, Result};
-use atm_vcs::{LineNumber, LineOrigin, LineRange, VersionControl};
+use atm_vcs::{LineNumber, LineOrigin, LineRange, Rev, ReverseBlameLine, VersionControl};
 
 use super::CommitId;
 
@@ -172,22 +174,36 @@ pub enum Placement {
 /// # Errors
 /// Version control's, when it can't follow the file from a commit in `head`'s history.
 pub fn place(anchor: &LineOrigin, head: &CommitId, vcs: &dyn VersionControl) -> Result<Placement> {
+    place_with(anchor, head, vcs, |from, to| {
+        vcs.blame_reverse(from, to, &anchor.path).map(Arc::new)
+    })
+}
+
+/// As [`place`], the anchor's file followed from its commit to `head` by `fates`, which may give a reverse blame it
+/// made for another chain of the same file and commits.
+///
+/// # Errors
+/// Version control's, or `fates`', when the file can't be followed from a commit in `head`'s history.
+pub fn place_with(
+    anchor: &LineOrigin,
+    head: &CommitId,
+    vcs: &dyn VersionControl,
+    fates: impl FnOnce(&Rev, &Rev) -> Result<Arc<Vec<ReverseBlameLine>>>,
+) -> Result<Placement> {
     let origin = CommitId::new(anchor.commit.clone());
     if vcs.resolve(&origin.rev()).is_none() || !vcs.is_ancestor(&origin.rev(), &head.rev())? {
         return Ok(Placement::Lost);
     }
-    let fate = vcs
-        .blame_reverse(&origin.rev(), &head.rev(), &anchor.path)?
-        .into_iter()
-        .find(|fate| fate.line == anchor.line);
+    let fates = fates(&origin.rev(), &head.rev())?;
+    let fate = fates.iter().find(|fate| fate.line == anchor.line);
     Ok(match fate {
         None => Placement::Lost,
-        Some(fate) => match fate.deleted_by {
+        Some(fate) => match &fate.deleted_by {
             Some(by) => Placement::Outdated {
-                by: CommitId::new(by),
+                by: CommitId::new(by.clone()),
             },
             None => Placement::On {
-                path: fate.last.path,
+                path: fate.last.path.clone(),
                 line: fate.last.line,
             },
         },

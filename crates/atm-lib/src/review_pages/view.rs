@@ -18,24 +18,61 @@ pub(super) enum RoundSource {
     WorkingCopy,
 }
 
+/// Which reverse blame of a file: from a commit to a round's, made once for all the chains anchored there.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct BlameSpan {
+    from: String,
+    to: String,
+    path: String,
+}
+
 pub(super) struct PageRounds<'a> {
     trees: RoundTrees<'a>,
     source: RoundSource,
+    blames: std::sync::Mutex<
+        std::collections::HashMap<BlameSpan, std::sync::Arc<Vec<atm_vcs::ReverseBlameLine>>>,
+    >,
 }
 
 impl<'a> PageRounds<'a> {
     pub(super) fn stored(review: &'a CodeReview) -> Self {
-        Self {
-            trees: RoundTrees::new(review),
-            source: RoundSource::Stored,
-        }
+        Self::of(review, RoundSource::Stored)
     }
 
     pub(super) fn working_copy(review: &'a CodeReview) -> Self {
+        Self::of(review, RoundSource::WorkingCopy)
+    }
+
+    fn of(review: &'a CodeReview, source: RoundSource) -> Self {
         Self {
             trees: RoundTrees::new(review),
-            source: RoundSource::WorkingCopy,
+            source,
+            blames: std::sync::Mutex::default(),
         }
+    }
+
+    fn blame_reverse(
+        &self,
+        repo: &dyn atm_vcs::VersionControl,
+        (from, to): (&atm_vcs::Rev, &atm_vcs::Rev),
+        path: &atm_common::ProjectPath,
+    ) -> Result<std::sync::Arc<Vec<atm_vcs::ReverseBlameLine>>> {
+        let key = BlameSpan {
+            from: from.to_string(),
+            to: to.to_string(),
+            path: path.to_string(),
+        };
+        let lock = || {
+            self.blames
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
+        if let Some(found) = lock().get(&key) {
+            return Ok(found.clone());
+        }
+        let fates = std::sync::Arc::new(repo.blame_reverse(from, to, path)?);
+        lock().insert(key, fates.clone());
+        Ok(fates)
     }
 
     pub(super) fn review(&self) -> &'a CodeReview {
@@ -391,8 +428,22 @@ fn placed_in(
     place: &ChainPlace,
     (shown, made_on): (u32, u32),
 ) -> ViewPlacement {
-    let at_made = by_origin(vcs, trees, place, made_on);
-    let where_made = match at_made.clone() {
+    let at_shown = if shown >= made_on {
+        by_origin(vcs, trees, place, shown)
+    } else {
+        None
+    };
+    if let Some(code_review::Placement::On { path, line }) = at_shown {
+        return on_line(place, &path, line);
+    }
+    let at_made = if shown == made_on {
+        at_shown.clone()
+    } else if written_by_round(trees, place, made_on) {
+        None
+    } else {
+        by_origin(vcs, trees, place, made_on)
+    };
+    let where_made = match at_made {
         Some(code_review::Placement::On { path, line }) => {
             place.lines().map(|at| code_review::ChainLines {
                 path,
@@ -406,15 +457,9 @@ fn placed_in(
         Some(code_review::Placement::Lost) | None => place.lines(),
     };
     let lines = where_made.as_ref().map(|at| at.lines);
-    let at_shown = match shown.cmp(&made_on) {
-        std::cmp::Ordering::Equal => at_made,
-        std::cmp::Ordering::Greater => by_origin(vcs, trees, place, shown),
-        std::cmp::Ordering::Less => None,
-    };
     let outdated_by = match at_shown {
         Some(code_review::Placement::Outdated { by }) => Some(by.to_string()),
-        Some(code_review::Placement::Lost) | None => None,
-        Some(found) => return of_origin(place, lines, made_on, found),
+        _ => None,
     };
     let (placed, drifted) = match rounds::place(vcs, &trees.trees, where_made, made_on, shown) {
         Ok(rounds::Placement::Whole) => (None, None),
@@ -466,6 +511,17 @@ fn removed_where_made(place: &ChainPlace, made_on: u32, outdated_by: String) -> 
     }
 }
 
+fn written_by_round(trees: &PageRounds, place: &ChainPlace, round: u32) -> bool {
+    let code_review::Anchor::Line(origin) = &place.anchor else {
+        return false;
+    };
+    trees
+        .round(round)
+        .ok()
+        .and_then(|r| r.content.version.commit())
+        .is_some_and(|commit| *commit == code_review::CommitId::new(origin.commit.clone()))
+}
+
 fn by_origin(
     vcs: &atm_vcs::Vcs,
     trees: &PageRounds,
@@ -480,39 +536,25 @@ fn by_origin(
     }
     let head = trees.round(round).ok()?.content.version.commit()?.clone();
     let repo = rounds::review_repository(vcs, trees.review()).ok()?;
-    code_review::place(origin, &head, &*repo).ok()
+    code_review::place_with(origin, &head, &*repo, |from, to| {
+        trees.blame_reverse(&*repo, (from, to), &origin.path)
+    })
+    .ok()
 }
 
-fn of_origin(
+fn on_line(
     place: &ChainPlace,
-    lines: Option<(u32, u32)>,
-    made_on: u32,
-    found: code_review::Placement,
+    path: &atm_common::ProjectPath,
+    line: atm_vcs::LineNumber,
 ) -> ViewPlacement {
-    let made = Some(CommentOrigin {
-        round: made_on,
-        lines,
-    });
-    let (placed, drifted, path, outdated_by) = match found {
-        code_review::Placement::On { path, line } => {
-            let span = lines.map_or(0, |(first, last)| last - first);
-            let moved = place.anchor.path() != Some(&path);
-            (
-                Some((line.0, line.0 + span)),
-                None,
-                moved.then(|| path.to_string()),
-                None,
-            )
-        }
-        code_review::Placement::Outdated { by } => (None, made, None, Some(by.to_string())),
-        code_review::Placement::Lost => (None, made, None, None),
-    };
+    let span = place.lines().map_or(0, |at| at.lines.1 - at.lines.0);
+    let moved = place.anchor.path() != Some(path);
     ViewPlacement {
         in_view: false,
-        placed,
-        drifted,
-        path,
-        outdated_by,
+        placed: Some((line.0, line.0 + span)),
+        drifted: None,
+        path: moved.then(|| path.to_string()),
+        outdated_by: None,
     }
 }
 

@@ -73,7 +73,8 @@ what atm serves.
   too (CR-443 c7). A comment's line is found first in the round it was made on, and followed from there: one on a line
   rewritten later landed on another line once lines were added or removed above it, and one on a line its own round
   removed landed on an unrelated line; the first now stays on its line, saying it changed, and the second shows
-  where it was made.
+  where it was made. Placing them is quicker too: comments on one file share its reverse blame, and `atm review
+  comments` places them side by side (a 42-round review's, 1.4 s before ATM-1478, 1.0 s).
 - **A comment keeps its place as the document changes** (ATM-1478): its lines are followed through each round in turn,
   as a CRDT keeps a position. Lines added above move it and lines added among them widen it. Text that moved is found
   again by its quote; text rewritten in place keeps it there, its thread saying its text changed. A comment a later

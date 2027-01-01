@@ -160,6 +160,7 @@ fn a_comment_made_before_the_views_start_should_be_in_view_where_it_has_a_place_
     kept.commit_on_head("b", "b", &[("a.rs", Some(b"1\nTWO\n3\n"))]);
     kept.commit_on_head("c", "c", &[("a.rs", Some(b"0\n1\nTWO\n3\n"))]);
     let kept_vcs = kept.handle();
+    let rounds = PageRounds::stored(&review);
     assert_eq!(
         placement(&kept_vcs, &rounds, &on_line_two(1, "b"), since_round_one),
         ViewPlacement {
@@ -251,6 +252,46 @@ fn a_comment_on_a_line_moved_by_its_own_round_should_be_followed_from_where_that
             "removed by the round it was made on, in the view {view:?}: where it was made, on no line"
         );
     }
+}
+
+#[test]
+fn chains_on_one_file_from_one_commit_should_share_its_reverse_blame() {
+    let mut git = atm_vcs::MockVersionControl::new();
+    git.expect_resolve()
+        .returning(|rev| atm_common::ObjectId::parse(rev.as_str()).ok());
+    git.expect_is_ancestor().returning(|_, _| Ok(true));
+    git.expect_blame_reverse()
+        .times(1)
+        .returning(|from, _, path| {
+            let commit = atm_common::ObjectId::parse(from.as_str())?;
+            Ok((1..=3)
+                .map(|n| atm_vcs::ReverseBlameLine {
+                    line: LineNumber(n),
+                    last: LineOrigin {
+                        commit: commit.clone(),
+                        path: path.clone(),
+                        line: LineNumber(n + 1),
+                    },
+                    deleted_by: None,
+                })
+                .collect())
+        });
+    let vcs = atm_vcs::Vcs::new(std::sync::Arc::new(git));
+    let review = commit_review(&["b"]);
+    let rounds = PageRounds::stored(&review);
+    let on = |line| ChainPlace {
+        anchor: Anchor::Line(LineOrigin {
+            commit: id("a"),
+            path: ProjectPath::parse("a.rs").unwrap(),
+            line: LineNumber(line),
+        }),
+        made_in: RoundNumber::new(1).unwrap(),
+        snippet: Some(Snippet::new("x")),
+    };
+    let placed: Vec<_> = [1, 2]
+        .map(|line| placement(&vcs, &rounds, &on(line), (1, None)).placed)
+        .into();
+    assert_eq!(placed, [Some((2, 2)), Some((3, 3))]);
 }
 
 struct OriginCase {
