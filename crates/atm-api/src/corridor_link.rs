@@ -100,7 +100,6 @@ pub(crate) struct CorridorLink {
     shelf: Arc<PieceShelf>,
 }
 
-/// How a call asked for its reply: in gzip, and in pieces when too large for one message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ReplyForm {
     gzip: bool,
@@ -210,9 +209,6 @@ fn error_kind(error: &atm_common::Error) -> &'static str {
     }
 }
 
-/// The router's `response` as a reply, in the `form` its call asked for (ATM-1411): its body gzipped when asked and
-/// the router left it uncoded; one too large for one message cut in pieces when asked, its later pieces kept on
-/// `shelf`. Up to `MAX_UNZIPPED` read when either was asked, `MAX_BODY` otherwise.
 async fn reply(
     response: Response,
     form: ReplyForm,

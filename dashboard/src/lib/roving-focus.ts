@@ -64,8 +64,6 @@ const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable=
 
 const isField = (target: EventTarget | null) => target !== null && (target as Element).matches(FIELDS);
 
-/** Whether something over the page (a panel, a dialog) hides the group: what is at the middle of its part in sight is
- * not of it */
 function isCovered(group: HTMLElement): boolean {
   const box = group.getBoundingClientRect();
   const left = Math.max(box.left, 0);
@@ -81,8 +79,6 @@ const boxesUp = function* (group: HTMLElement, item: HTMLElement) {
   for (let up = item.parentElement; up && up !== group; up = up.parentElement) yield up;
 };
 
-/** The card each item stands for: the widest box around it in the group that holds no other item, found by counting
- * the items in each box once */
 function cardsOf(group: HTMLElement, items: readonly HTMLElement[]): HTMLElement[] {
   const held = new Map<HTMLElement, number>();
   for (const item of items) for (const up of boxesUp(group, item)) held.set(up, (held.get(up) ?? 0) + 1);

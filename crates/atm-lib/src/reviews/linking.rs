@@ -63,8 +63,6 @@ pub(super) fn resolve(project: &Project, keys: &[TaskHandle]) -> Result<Vec<Task
         .collect()
 }
 
-/// The tasks of `keys` that exist, one no longer in the project left out when `review` names it, so that the review
-/// can drop it (ATM-1442).
 pub(super) fn resolve_named(
     project: &Project,
     review: &ReviewModel,

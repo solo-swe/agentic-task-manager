@@ -32,7 +32,6 @@
     onabout,
   }: {
     info?: Snippet;
-    /** Show the review's About (ATM-1456): the pill by its title, when given */
     onabout?: () => void;
     updates?: Snippet;
     page: ReviewPage;

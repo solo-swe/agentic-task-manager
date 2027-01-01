@@ -41,7 +41,6 @@
     taskLinks?: TaskLinks;
     unreadable?: UnreadableReview[];
     searchAside?: Snippet;
-    /** Its search shown in its own filters row, not offered to a title bar elsewhere (the zoom shell's, ATM-1443) */
     ownSearch?: boolean;
   } = $props();
 

@@ -6,6 +6,12 @@ use crate::kit::{
     known_failure,
 };
 
+const DATABASE: &str = "sidedb";
+
+fn moved_to_the_database() -> String {
+    format!("moved to {DATABASE}")
+}
+
 fn finish_alpha_add_gamma_and_close_cr1_in(clone: &ProjectClone) {
     clone.atm(&["task", "state", "SWI-1", "in_progress"]);
     clone.atm(&["task", "state", "SWI-1", "done", "--note", "Finished in A"]);
@@ -78,8 +84,8 @@ mod a_project_converted_back_and_forth_between_sidedb_and_the_task_files_in_diff
     use super::*;
 
     #[test]
-    fn converting_back_should_keep_a_change_another_clone_made_on_sidedb_through_every_conversion()
-    {
+    fn converting_back_should_keep_a_change_another_clone_made_on_the_database_through_every_conversion()
+     {
         let clones =
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
@@ -115,7 +121,7 @@ mod a_project_converted_back_and_forth_between_sidedb_and_the_task_files_in_diff
         assert_eq!(
             b.status_of_task_named("Beta").as_deref(),
             Some("in_progress"),
-            "in B, on sidedb again"
+            "in B, on the database again"
         );
     }
 }
@@ -279,7 +285,7 @@ mod a_switch_told_from_a_mere_difference {
         a.atm(&["db", "convert", "--to", "sidedb"]);
         a.push();
         b.atm(&["task", "state", "SWI-2", "in_progress"]);
-        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        assert!(b.atm(&["sync"]).contains(&moved_to_the_database()));
         a.atm(&["sync"]);
         a.atm(&["db", "convert", "--to", "json-git"]);
         a.push();
@@ -303,10 +309,10 @@ mod a_switch_told_from_a_mere_difference {
             );
         let (a, b) = (&clones.a, &clones.b);
         a.write(CONFIG, &with_store_line(a, "sidedb"));
-        a.commit_everything("the tasks move to sidedb, the reviews stay in the folder");
+        a.commit_everything("the tasks move to the database, the reviews stay in the folder");
         a.push();
         b.atm(&["review", "comment", "CR-1", "--body", "uncommitted comment"]);
-        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        assert!(b.atm(&["sync"]).contains(&moved_to_the_database()));
         let comments = b.atm(&["review", "comments", "CR-1"]);
         assert!(comments.contains("uncommitted comment"), "{comments}");
     }
@@ -371,7 +377,7 @@ mod a_switch_told_from_a_mere_difference {
         );
         a.atm(&["review", "comment", "CR-1", "--body", "A's comment"]);
         a.atm(&["sync"]);
-        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        assert!(b.atm(&["sync"]).contains(&moved_to_the_database()));
         a.atm(&["sync"]);
         for clone in [a, b] {
             let comments = clone.atm(&["review", "comments", "CR-1"]);
@@ -382,7 +388,8 @@ mod a_switch_told_from_a_mere_difference {
     }
 
     #[test]
-    fn a_review_closed_on_sidedb_should_stay_closed_when_a_clone_that_only_commented_follows() {
+    fn a_review_closed_on_the_database_should_stay_closed_when_a_clone_that_only_commented_follows()
+    {
         let clones =
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
@@ -395,7 +402,7 @@ mod a_switch_told_from_a_mere_difference {
         );
         a.atm(&["sync"]);
         b.atm(&["review", "comment", "CR-1", "--body", "B, later"]);
-        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        assert!(b.atm(&["sync"]).contains(&moved_to_the_database()));
         a.atm(&["sync"]);
         for clone in [a, b] {
             assert_eq!(clone.status_of_review("CR-1"), Some(Status::Closed));
@@ -405,7 +412,8 @@ mod a_switch_told_from_a_mere_difference {
     }
 
     #[test]
-    fn a_comment_reopened_on_sidedb_should_stay_open_when_a_clone_that_changed_nothing_follows() {
+    fn a_comment_reopened_on_the_database_should_stay_open_when_a_clone_that_changed_nothing_follows()
+     {
         let clones =
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
             );
@@ -425,7 +433,7 @@ mod a_switch_told_from_a_mere_difference {
             &["review", "resolve", "CR-1", "c1", "--reopen"],
         );
         a.atm(&["sync"]);
-        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        assert!(b.atm(&["sync"]).contains(&moved_to_the_database()));
         a.atm(&["sync"]);
         for clone in [a, b] {
             let open = clone.atm(&["review", "comments", "CR-1", "--open"]);
@@ -448,7 +456,7 @@ mod a_switch_told_from_a_mere_difference {
         a.atm(&["review", "comment", "CR-1", "--body", "A's comment"]);
         a.atm(&["sync"]);
         b.atm(&["review", "edit", "CR-1", "c1", "--body", "New words"]);
-        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        assert!(b.atm(&["sync"]).contains(&moved_to_the_database()));
         let comments = b.atm(&["review", "comments", "CR-1"]);
         assert!(comments.contains("New words"), "{comments}");
         assert!(!comments.contains("First words"), "{comments}");
@@ -456,7 +464,7 @@ mod a_switch_told_from_a_mere_difference {
     }
 
     #[test]
-    fn a_review_closed_on_the_task_files_should_stay_closed_and_resolved_when_converted_to_sidedb_again()
+    fn a_review_closed_on_the_task_files_should_stay_closed_and_resolved_when_converted_to_the_database_again()
      {
         let clones =
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
@@ -483,7 +491,7 @@ mod a_switch_told_from_a_mere_difference {
     }
 
     #[test]
-    fn a_review_closed_on_sidedb_and_not_synced_should_stay_closed_when_the_clone_follows_a_switch_back()
+    fn a_review_closed_on_the_database_and_not_synced_should_stay_closed_when_the_clone_follows_a_switch_back()
      {
         let clones =
             a_pushed_project_on_task_files_with_tasks_alpha_beta_and_review_cr1_and_a_second_clone(
@@ -536,7 +544,7 @@ mod a_switch_told_from_a_mere_difference {
         b.write("notes.txt", "a change to review\n");
         b.atm(&["review", "create", "--title", "B's own", "--uncommitted"]);
         b.git(&["add", "-A"]);
-        assert!(b.atm(&["sync"]).contains("moved to sidedb"));
+        assert!(b.atm(&["sync"]).contains(&moved_to_the_database()));
         b.pull();
         assert_eq!(b.status_of_review("CR-2"), Some(Status::Waiting));
     }

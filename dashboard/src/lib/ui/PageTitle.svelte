@@ -2,10 +2,8 @@
   import type { Snippet } from 'svelte';
 
   interface Props {
-    /** The heading's level: 1 on an item's page, 3 in the details panel */
     level?: 1 | 3;
     class?: string;
-    /** What names the item for short (a task's key, a review's reference), muted before its name */
     reference?: Snippet;
     children: Snippet;
   }

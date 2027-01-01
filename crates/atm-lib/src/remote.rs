@@ -525,8 +525,6 @@ pub struct RemoteReply {
 impl TryFrom<Reply> for RemoteReply {
     type Error = Error;
 
-    /// # Errors
-    /// As [`Self::of`]; `Failed` for a reply in pieces, which [`crate::Machines::request`] gathers first.
     fn try_from(reply: Reply) -> Result<Self> {
         match reply {
             Reply::Http {

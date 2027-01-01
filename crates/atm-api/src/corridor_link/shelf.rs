@@ -6,8 +6,6 @@ use atm_protocol::{HttpBody, PieceIndex, ReplyKey};
 const KEPT_FOR: Duration = Duration::from_secs(120);
 const MOST_KEPT: usize = 4;
 
-/// The later pieces of the replies sent in pieces, kept for their callers to fetch (ATM-1411): each reply until its
-/// last piece is taken, for `KEPT_FOR` at most, and only the `MOST_KEPT` newest, so what it holds stays bounded.
 #[derive(Default)]
 pub(crate) struct PieceShelf {
     kept: Mutex<ShelfContents>,
@@ -33,7 +31,6 @@ impl ShelfContents {
 }
 
 impl PieceShelf {
-    /// `later`, a reply's pieces after its first, kept under the key returned.
     pub(crate) fn keep(&self, later: Vec<HttpBody>, now: Instant) -> ReplyKey {
         let mut kept = self
             .kept
@@ -56,8 +53,6 @@ impl PieceShelf {
         key
     }
 
-    /// The piece `index` of the reply kept under `key`, once: none when it was taken, is out of the reply, or the
-    /// reply is no longer kept.
     pub(crate) fn take(&self, key: ReplyKey, index: PieceIndex, now: Instant) -> Option<HttpBody> {
         let mut kept = self
             .kept
