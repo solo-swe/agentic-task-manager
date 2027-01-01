@@ -140,6 +140,9 @@ what atm serves.
 
 ### Fixed
 
+- **A Kanban card waiting on a task names it by its key** (ATM-1485): the card's *Waiting on* line showed the start of
+  the task's ID (`Waiting on 01a2c909`), as a board's cards were served without the tasks they link. A card keeps
+  the tasks it waits for now, and names each by its key.
 - **The tab strip's + sits right after the last tab** (ATM-1461): in the macOS app a tab with a long title left a gap
   before +, the strip sized by the title's whole width. + is the strip's last item now, kept at its right edge when
   the tabs overflow without covering the tab just shown, and a tab is at most 200 px wide.

@@ -1228,6 +1228,30 @@ fn a_cards_view_leaves_out_what_only_the_details_show_and_keeps_the_latest_revie
 }
 
 #[test]
+fn a_cards_view_should_keep_the_tasks_it_waits_for_among_those_it_links() {
+    let p = project(json!([
+        {"id": "T-1", "name": "Waiting", "status": "todo",
+         "dependencies": ["T-2", "T-3"], "related": ["T-4"]},
+        {"id": "T-2", "name": "Unfinished", "status": "todo"},
+        {"id": "T-3", "name": "Finished", "status": "done"},
+        {"id": "T-4", "name": "Related", "status": "todo"}
+    ]));
+    let card = task_views(&p, &Filters::default())
+        .unwrap()
+        .into_iter()
+        .find(|v| v.id() == Some(&tid("T-1")))
+        .unwrap()
+        .as_card();
+    let linked: Vec<(&str, &str)> = card
+        .derived
+        .linked
+        .iter()
+        .map(|l| (l.id.as_str(), l.name.as_str()))
+        .collect();
+    assert_eq!(linked, [("T-2", "Unfinished")]);
+}
+
+#[test]
 fn a_rows_view_keeps_what_the_row_shows_its_description_cut_to_the_excerpt() {
     let long = "é".repeat(500);
     let p = project(json!([

@@ -19,6 +19,9 @@ test.describe('task keys', () => {
     await expect(page.locator(`.kanban-card[data-id="${LOGIN}"] .kanban-card-id`)).toHaveText('ATM-10');
     await expect(page.locator(`.kanban-card[data-id="${ONBOARDING}"] .kanban-card-id`)).toHaveText('ATM-11');
     await expect(page.locator('.provisional, .draft-info')).toHaveCount(0);
+    await expect(page.locator(`.kanban-card[data-id="${ONBOARDING}"] .kanban-readiness`)).toHaveText(
+      'Waiting on ATM-10, 3f2a9c1e:0193a5b2',
+    );
 
     await follow(page, `/projects/${tasksServer.projectId}/list`);
     await expect(page.locator(`.task-card[data-id="${SETUP}"] .task-id`)).toHaveText('ATM-2');

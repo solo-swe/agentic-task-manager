@@ -34,8 +34,9 @@ impl TaskView {
     }
 
     /// The view as a board's card shows it (ATM-1360): without what only the details show (the description, files,
-    /// requirements and use cases, the sprints it went through, the tasks it links, its work's spans), its notes but
-    /// the latest left with a review request, which the card's waiting line shows.
+    /// requirements and use cases, the sprints it went through, its work's spans), the tasks it links but those it
+    /// waits for, which its waiting line names (ATM-1485), and its notes but the latest left with a review request,
+    /// which the card's waiting line shows.
     #[must_use]
     pub fn as_card(mut self) -> Self {
         let review_note = self
@@ -54,7 +55,10 @@ impl TaskView {
         if let Ok(task) = serde_json::from_value(value) {
             self.task = task;
         }
-        self.derived.linked = Vec::new();
+        let waiting_for = &self.derived.waiting_for;
+        self.derived
+            .linked
+            .retain(|link| waiting_for.iter().any(|r| r.task() == Some(&link.id)));
         self.derived.work = None;
         self
     }
