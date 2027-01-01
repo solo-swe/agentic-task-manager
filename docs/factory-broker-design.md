@@ -79,7 +79,7 @@ a setup. The user can also choose the member without the tool, and its brief the
 team's design). When nobody else is left, the step waits for the user.
 
 **A definition that isn't accepted is flagged in the same way,** as one click puts it right: "Annya would do this. Accept
-its new definition, or Hakan can." Only nobody can start that member before, the user included.
+its new definition, or Hakan can." Until then nobody can start that member, the user included.
 
 ## 4. The order of the rest
 
