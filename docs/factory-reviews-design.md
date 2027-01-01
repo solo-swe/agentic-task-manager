@@ -228,14 +228,16 @@ makes it, at the path that the answer to the start names. Without one it reads t
 
 | The work | The step in the name | Example |
 |---|---|---|
-| a workflow's step that checks something: a review, a test, a manual test (phase 2) | the step's ID in the workflow | `ATM-12-security-audit-sean` |
+| a workflow's review step (phase 2) | the step's ID in the workflow | `ATM-12-security-audit-sean` |
 | a review without a workflow (phase 1) | the review, which is the step there | `ATM-12-CR-7-ava` |
 | a review of several tasks | the review, with the first of the tasks | `ATM-12-CR-7-ava` |
 | a review of no task | the review alone, as there is no task to name | `CR-7-ava` |
 
-**A step that builds has no worktree of its own.** It changes the task's files, so its member works in the task's
-worktree, on the task's branch, as the overall design has it (§6.6). Members who build one after another go on from
-each other's work there. A step that checks reads a commit, so several can run side by side, each in its own.
+**Only a member who reviews gets one here.** The author may be changing the task's worktree meanwhile, and several
+members can review side by side. Steps that build work in the task's worktree, on its branch, and tests and manual tests
+run there too, as the overall design has it (§4.3 and §6.6). Whether some of those are better off in a worktree of their
+own, at the cost of a build for each, is for [the executor's design](factory-executor-design.md). The name fits them as
+it is.
 
 **Every such worktree is removed, with its build:**
 
