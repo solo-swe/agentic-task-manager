@@ -22,5 +22,31 @@
         "atm: T-1 holds a change dated 2100-01-01T00:00:00Z, 26907 days ahead of this computer's time. This computer's clock is slow, or another's is fast: check them."
       ]
     }
+  },
+  {
+    "name": "a task holding a clock far ahead is started and claimed, and the clock warned of after (ATM-1459)",
+    "setup": {
+      "git": true,
+      "commit": true,
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [
+            {
+              "id": "T-1",
+              "name": "One",
+              "status": "todo",
+              "clocks": { "name": "4102444800000.0@aa" }
+            }
+          ]
+        }
+      }
+    },
+    "env": { "ATM_AGENT": "bob", "ATM_NOW": "2026-05-01T12:00:00Z" },
+    "args": ["task", "state", "T-1", "in_progress"],
+    "expect": {
+      "exit": 0,
+      "stdoutIncludes": ["T-1: todo -> in_progress", "started  2026-05-01T12:00:00Z by bob"],
+      "stderrIncludes": ["atm: T-1 holds a change dated 2100-01-01T00:00:00Z"]
+    }
   }
 ]

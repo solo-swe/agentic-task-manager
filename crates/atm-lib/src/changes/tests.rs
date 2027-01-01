@@ -41,6 +41,24 @@ fn a_change_another_came_between_is_tried_again_and_any_other_outcome_is_kept() 
 }
 
 #[test]
+fn starting_a_task_holding_a_far_clock_should_write_its_claim_and_tell_of_the_clock_after() {
+    let mut p = project(
+        &json!([{"id": "T-1", "status": "todo", "clocks": {"name": "4102444800000.0@aa"}}]),
+        "claude:a",
+    );
+    let started = change_task_status(&mut p, &plain(Command::Start), &tid("T-1"), None).unwrap();
+    assert!(started.claim.is_some());
+    assert!(p.local_record().read().claim(&tid("T-1")).is_some());
+    let told = p.tell_clock_ahead().unwrap();
+    assert!(
+        told.starts_with("T-1 holds a change dated 2100-01-01T00:00:00Z"),
+        "{told}"
+    );
+    assert!(p.local_record().read().far_clock_told().is_some());
+    assert_eq!(p.tell_clock_ahead(), None, "told once");
+}
+
+#[test]
 fn start_claims_and_done_drops_the_claim_and_says_what_is_ready() {
     let mut p = project(
         &json!([

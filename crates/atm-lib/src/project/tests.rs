@@ -238,7 +238,7 @@ fn a_clock_far_ahead_should_be_warned_of_by_one_command_and_a_later_one_only_of_
     let command = |writes: &[RecordWrite]| {
         let mut project = atm.open("p1");
         project.write_records(writes, &[]).unwrap();
-        project.clock_ahead_line()
+        project.tell_clock_ahead()
     };
     assert_eq!(command(&[made("T-1")]), None, "every clock right");
     let first = command(&[clocked("T-2", "4102444800000.0@aa")]).unwrap();

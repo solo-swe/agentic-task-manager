@@ -632,36 +632,37 @@ impl Project {
         })
     }
 
-    /// What to warn of about the clocks its writes met (ADR-022's consequences): a clock more than a minute ahead of
-    /// its runtime's time, later than any this clone warned of before; none when every clock was right or told.
-    #[must_use]
-    pub fn clock_ahead_line(&self) -> Option<String> {
-        let (far, now) = self.clock_ahead.as_ref()?;
+    /// What to warn of about the clocks its writes met (ADR-022's consequences), once its command is over: the latest
+    /// clock more than a minute ahead of its runtime's time, when its wall time is later than the one this clone last
+    /// warned of, which it then records as told; none when every clock was right or told. A record that can't be read
+    /// or written leaves the warning to be given again.
+    pub fn tell_clock_ahead(&mut self) -> Option<String> {
+        let (far, now) = self.clock_ahead.take()?;
+        if let Ok(mut local) = self.parts.local.hold() {
+            if local
+                .record
+                .far_clock_told()
+                .is_some_and(|told| !far.clock.wall_after(told))
+            {
+                return None;
+            }
+            local.record.set_far_clock_told(far.clock.clone());
+            self.parts.local.write(local).ok();
+        }
+        Some(self.clock_ahead_line(&far, now))
+    }
+
+    fn clock_ahead_line(&self, far: &crate::changes::FarClock, now: Instant) -> String {
         let key = crate::reviews::key_of_id(self, &far.task);
         let ahead = far
             .clock
-            .seconds_after(*now)
+            .seconds_after(now)
             .map_or_else(String::new, span_of);
-        Some(format!(
+        format!(
             "{key} holds a change dated {}, {ahead} ahead of this computer's time. This computer's clock is slow, or \
              another's is fast: check them. Until then, changes made elsewhere without a sync may lose to it",
             far.clock.moment()
-        ))
-    }
-
-    fn keep_clock_ahead(&mut self, far: crate::changes::FarClock, now: Instant) -> Result<()> {
-        let mut local = self.parts.local.hold()?;
-        if local
-            .record
-            .far_clock_told()
-            .is_some_and(|told| !far.clock.wall_after(told))
-        {
-            return Ok(());
-        }
-        local.record.set_far_clock_told(far.clock.clone());
-        self.parts.local.write(local)?;
-        self.clock_ahead = Some((far, now));
-        Ok(())
+        )
     }
 
     /// Write what a decision decided: `writes` to its store in one batch, each task field they set stamped with a
@@ -682,10 +683,13 @@ impl Project {
             replica: self.runtime.replica().clone(),
         };
         crate::changes::write_stamped(&self.parts.store, writes, &origin)?;
-        if self.clock_ahead.is_none()
-            && let Some(far) = crate::changes::clock_far_ahead(writes, origin.at)
+        if let Some(far) = crate::changes::clock_far_ahead(writes, origin.at)
+            && self
+                .clock_ahead
+                .as_ref()
+                .is_none_or(|(kept, _)| far.clock.wall_after(&kept.clock))
         {
-            self.keep_clock_ahead(far, origin.at)?;
+            self.clock_ahead = Some((far, origin.at));
         }
         if claims.is_empty() {
             return Ok(());

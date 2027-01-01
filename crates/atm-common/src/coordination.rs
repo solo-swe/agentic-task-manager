@@ -130,7 +130,8 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Section<T> {
 }
 
 impl CoordinationRecord {
-    /// The latest clock far ahead that this clone warned of (ATM-1459), so that it warns only of a later one.
+    /// The latest clock far ahead that this clone warned of (ATM-1459), so that it warns only of a later one: until
+    /// its wall time has passed, a nearer clock far ahead goes untold.
     #[must_use]
     pub fn far_clock_told(&self) -> Option<&crate::hlc::Hlc> {
         self.far_clock_told.as_ref()

@@ -374,7 +374,7 @@ fn remind_to_watch(folder: &mut commands::WorkingFolder, switch_said: bool) {
     {
         esay!(project, "atm: {}", switch.line());
     }
-    if let Some(line) = project.clock_ahead_line() {
+    if let Some(line) = project.tell_clock_ahead() {
         esay!(project, "atm: {line}");
     }
 }
