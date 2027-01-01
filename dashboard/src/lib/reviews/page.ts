@@ -269,7 +269,7 @@ export function chainsOf(chains: PlacedChain[], file: ViewFile): Chain[] {
     .map((c) => ({ id: c.id, comments: c.comments, anchor: { ...c.anchor, path: file.path, lines: c.placed } }));
 }
 
-/** A file's chains made on a round the view doesn't hold (ATM-725): listed with the round they are on, not placed */
+/** A file's chains made on a round after the one shown (ATM-725, ATM-1484): listed with the round they are on, not placed */
 export function elsewhereOf(chains: PlacedChain[], file: ViewFile): PlacedChain[] {
   return chains.filter((c) => !c.in_view && onFile(c, file));
 }

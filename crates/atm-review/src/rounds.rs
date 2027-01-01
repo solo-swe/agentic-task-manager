@@ -4,7 +4,7 @@ use atm_common::{Error, Instant, ObjectId, ProjectPath, Result, TASK_DIR};
 use atm_vcs::{ChangedFile, Diff, Rev, Vcs};
 
 use crate::code_review::{
-    ChainPlace, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion, Increment,
+    ChainLines, CodeReview, CodeVersion, CommitCodeVersion, CommitId, DiffCodeVersion, Increment,
     LiveReview, Markdown, Round as CodeRound, RoundContent, RoundNumber, VersionTree, round_keep,
 };
 use crate::model::{Actor, FileChange, FileStatus, Patch, ReviewRef, Round, RoundKind};
@@ -949,18 +949,18 @@ pub fn follow<'s>(
     }
 }
 
-/// Where a chain at `place`, made on round `made_on`, shows in round `to`.
+/// Where a chain on `lines` of round `made_on` (none for a whole file's or the review's) shows in round `to`.
 ///
 /// # Errors
 /// No such round, or a round's tree can't be had here.
 pub fn place(
     vcs: &Vcs,
     trees: &RoundTrees,
-    place: &ChainPlace,
+    lines: Option<ChainLines>,
     made_on: u32,
     to: u32,
 ) -> Result<Placement> {
-    let Some(at) = place.lines() else {
+    let Some(at) = lines else {
         return Ok(Placement::Whole);
     };
     if made_on == to {

@@ -83,11 +83,11 @@ fn two_uncommitted_rounds_compare_and_a_comment_moves_with_its_line_or_its_rewri
     );
 
     assert_eq!(
-        place(&vcs, &trees, &on(2, "fn b() {}"), 1, 2).unwrap(),
+        place(&vcs, &trees, on(2, "fn b() {}").lines(), 1, 2).unwrap(),
         Placement::At((4, 4))
     );
     assert_eq!(
-        place(&vcs, &trees, &on(3, "let shell = 1;"), 1, 2).unwrap(),
+        place(&vcs, &trees, on(3, "let shell = 1;").lines(), 1, 2).unwrap(),
         Placement::Drifted {
             last: Some((5, 5)),
             made_on: 1,
@@ -410,7 +410,7 @@ fn a_files_round_is_its_files_whole_as_if_added_and_compares_with_the_next() {
     assert!(!between.0.contains("+# Plan"), "{}", between.0);
     let kept = super::tests::chain_place(1, "docs/plan.md", 4, "Kept step.");
     assert_eq!(
-        place(&vcs, &trees, &kept, 1, 2).unwrap(),
+        place(&vcs, &trees, kept.lines(), 1, 2).unwrap(),
         Placement::At((4, 4))
     );
 }

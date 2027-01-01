@@ -70,7 +70,10 @@ what atm serves.
   list of "a comment on round N, which this view doesn't show" above each file. One with a place in the round shown,
   or drifted from one, is in the view now: the rendered view shows it on its paragraph and the threads pane on its
   lines. One made on a later round than the one shown stays off it. A draft on the round before stays on its lines
-  too (CR-443 c7).
+  too (CR-443 c7). A comment's line is found first in the round it was made on, and followed from there: one on a line
+  rewritten later landed on another line once lines were added or removed above it, and one on a line its own round
+  removed landed on an unrelated line; the first now stays on its line, saying it changed, and the second shows
+  where it was made.
 - **A comment keeps its place as the document changes** (ATM-1478): its lines are followed through each round in turn,
   as a CRDT keeps a position. Lines added above move it and lines added among them widen it. Text that moved is found
   again by its quote; text rewritten in place keeps it there, its thread saying its text changed. A comment a later

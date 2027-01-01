@@ -403,10 +403,10 @@ fn a_chain_about_the_review_or_a_whole_file_or_on_the_round_shown_isnt_moved() {
         (about(whole_file), 3, Placement::Whole),
         (on_lines.clone(), 1, Placement::At((4, 6))),
     ] {
-        assert_eq!(place(&vcs, &trees, &at, 1, to).unwrap(), placed);
+        assert_eq!(place(&vcs, &trees, at.lines(), 1, to).unwrap(), placed);
     }
     assert!(matches!(
-        place(&vcs, &trees, &on_lines, 1, 2),
+        place(&vcs, &trees, on_lines.lines(), 1, 2),
         Err(atm_common::Error::NotFound(_))
     ));
     assert!(matches!(

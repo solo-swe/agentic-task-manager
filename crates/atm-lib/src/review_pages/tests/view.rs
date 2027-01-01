@@ -177,6 +177,82 @@ fn a_comment_made_before_the_views_start_should_be_in_view_where_it_has_a_place_
     );
 }
 
+fn on_base_line(line: u32, text: &str) -> ChainPlace {
+    ChainPlace {
+        anchor: Anchor::Line(LineOrigin {
+            commit: id("a"),
+            path: ProjectPath::parse("a.rs").unwrap(),
+            line: LineNumber(line),
+        }),
+        made_in: RoundNumber::new(1).unwrap(),
+        snippet: Some(Snippet::new(text)),
+    }
+}
+
+#[test]
+fn a_comment_on_a_line_moved_by_its_own_round_should_be_followed_from_where_that_round_has_it() {
+    let mut repo = FakeRepository::default();
+    repo.commit_on_head(
+        "a",
+        "a",
+        &[(
+            "a.rs",
+            Some(b"one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"),
+        )],
+    );
+    repo.commit_on_head(
+        "b",
+        "b",
+        &[(
+            "a.rs",
+            Some(b"A\nB\none\ntwo\nfour\nfive\nsix\nseven\neight\nnine\nten\n"),
+        )],
+    );
+    repo.commit_on_head(
+        "c",
+        "c",
+        &[(
+            "a.rs",
+            Some(b"A\nB\none\ntwo\nfour\nfive\nSIX\nseven\neight\nnine\nten\n"),
+        )],
+    );
+    let vcs = repo.handle();
+    let review = commit_review(&["b", "c"]);
+    let rounds = PageRounds::stored(&review);
+    for view in [(2, Some(1)), (2, None)] {
+        assert_eq!(
+            placement(&vcs, &rounds, &on_base_line(6, "six"), view),
+            ViewPlacement {
+                placed: Some((7, 7)),
+                drifted: Some(CommentOrigin {
+                    round: 1,
+                    lines: Some((7, 7)),
+                }),
+                in_view: true,
+                path: None,
+                outdated_by: Some(id("c").to_string()),
+            },
+            "rewritten by round 2, in the view {view:?}: on its line, made on line 7 of round 1"
+        );
+    }
+    for view in [(1, None), (2, Some(1)), (2, None)] {
+        assert_eq!(
+            placement(&vcs, &rounds, &on_base_line(3, "three"), view),
+            ViewPlacement {
+                placed: None,
+                drifted: Some(CommentOrigin {
+                    round: 1,
+                    lines: Some((3, 3)),
+                }),
+                in_view: true,
+                path: None,
+                outdated_by: Some(id("b").to_string()),
+            },
+            "removed by the round it was made on, in the view {view:?}: where it was made, on no line"
+        );
+    }
+}
+
 struct OriginCase {
     shown: u32,
     origin: &'static str,

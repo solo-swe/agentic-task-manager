@@ -156,7 +156,7 @@ impl Scenario {
 
     fn place(&self, at: &ChainPlace, n: u32) -> Placement {
         let trees = RoundTrees::new(self.review());
-        place(&self.repo.handle(), &trees, at, at.made_in.get(), n).unwrap()
+        place(&self.repo.handle(), &trees, at.lines(), at.made_in.get(), n).unwrap()
     }
 }
 

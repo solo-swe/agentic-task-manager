@@ -379,14 +379,44 @@ pub(super) fn placement(
     } else {
         place.made_in.get()
     };
-    let in_view = rounds::in_view(since, shown, made_on);
-    let lines = place.lines().map(|at| at.lines);
-    let outdated_by = match by_origin(vcs, trees, place, (shown, made_on)) {
+    let mut found = placed_in(vcs, trees, place, (shown, made_on));
+    let in_round = found.placed.is_some() || found.drifted.is_some();
+    found.in_view = rounds::in_view(since, shown, made_on) || (made_on <= shown && in_round);
+    found
+}
+
+fn placed_in(
+    vcs: &atm_vcs::Vcs,
+    trees: &PageRounds,
+    place: &ChainPlace,
+    (shown, made_on): (u32, u32),
+) -> ViewPlacement {
+    let at_made = by_origin(vcs, trees, place, made_on);
+    let where_made = match at_made.clone() {
+        Some(code_review::Placement::On { path, line }) => {
+            place.lines().map(|at| code_review::ChainLines {
+                path,
+                lines: (line.0, line.0 + (at.lines.1 - at.lines.0)),
+                quote: at.quote,
+            })
+        }
+        Some(code_review::Placement::Outdated { by }) => {
+            return removed_where_made(place, made_on, by.to_string());
+        }
+        Some(code_review::Placement::Lost) | None => place.lines(),
+    };
+    let lines = where_made.as_ref().map(|at| at.lines);
+    let at_shown = match shown.cmp(&made_on) {
+        std::cmp::Ordering::Equal => at_made,
+        std::cmp::Ordering::Greater => by_origin(vcs, trees, place, shown),
+        std::cmp::Ordering::Less => None,
+    };
+    let outdated_by = match at_shown {
         Some(code_review::Placement::Outdated { by }) => Some(by.to_string()),
         Some(code_review::Placement::Lost) | None => None,
-        Some(found) => return of_origin(place, lines, (made_on, shown), found, in_view),
+        Some(found) => return of_origin(place, lines, made_on, found),
     };
-    let (placed, drifted) = match rounds::place(vcs, &trees.trees, place, made_on, shown) {
+    let (placed, drifted) = match rounds::place(vcs, &trees.trees, where_made, made_on, shown) {
         Ok(rounds::Placement::Whole) => (None, None),
         Ok(rounds::Placement::At(now)) => (
             Some(now),
@@ -415,7 +445,7 @@ pub(super) fn placement(
         ),
     };
     ViewPlacement {
-        in_view: in_view || placed_in_round(made_on, shown, placed.as_ref(), drifted.as_ref()),
+        in_view: false,
         placed,
         drifted,
         path: None,
@@ -423,28 +453,32 @@ pub(super) fn placement(
     }
 }
 
-fn placed_in_round<P, D>(
-    made_on: u32,
-    shown: u32,
-    placed: Option<&P>,
-    drifted: Option<&D>,
-) -> bool {
-    made_on <= shown && (placed.is_some() || drifted.is_some())
+fn removed_where_made(place: &ChainPlace, made_on: u32, outdated_by: String) -> ViewPlacement {
+    ViewPlacement {
+        in_view: false,
+        placed: None,
+        drifted: Some(CommentOrigin {
+            round: made_on,
+            lines: place.lines().map(|at| at.lines),
+        }),
+        path: None,
+        outdated_by: Some(outdated_by),
+    }
 }
 
 fn by_origin(
     vcs: &atm_vcs::Vcs,
     trees: &PageRounds,
     place: &ChainPlace,
-    (shown, made_on): (u32, u32),
+    round: u32,
 ) -> Option<code_review::Placement> {
     let code_review::Anchor::Line(origin) = &place.anchor else {
         return None;
     };
-    if origin.line.0 == 0 || shown < made_on {
+    if origin.line.0 == 0 {
         return None;
     }
-    let head = trees.round(shown).ok()?.content.version.commit()?.clone();
+    let head = trees.round(round).ok()?.content.version.commit()?.clone();
     let repo = rounds::review_repository(vcs, trees.review()).ok()?;
     code_review::place(origin, &head, &*repo).ok()
 }
@@ -452,9 +486,8 @@ fn by_origin(
 fn of_origin(
     place: &ChainPlace,
     lines: Option<(u32, u32)>,
-    (made_on, shown): (u32, u32),
+    made_on: u32,
     found: code_review::Placement,
-    in_view: bool,
 ) -> ViewPlacement {
     let made = Some(CommentOrigin {
         round: made_on,
@@ -475,7 +508,7 @@ fn of_origin(
         code_review::Placement::Lost => (None, made, None, None),
     };
     ViewPlacement {
-        in_view: in_view || placed_in_round(made_on, shown, placed.as_ref(), drifted.as_ref()),
+        in_view: false,
         placed,
         drifted,
         path,

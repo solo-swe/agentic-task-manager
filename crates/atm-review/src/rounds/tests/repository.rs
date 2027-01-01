@@ -488,11 +488,11 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
     let trees = RoundTrees::new(&r);
     let at = chain_place(1, "a.rs", 5, "five");
     assert_eq!(
-        place(&repo.handle(), &trees, &at, 1, 2).unwrap(),
+        place(&repo.handle(), &trees, at.lines(), 1, 2).unwrap(),
         Placement::At((7, 7))
     );
     assert_eq!(
-        place(&repo.handle(), &trees, &at, 1, 1).unwrap(),
+        place(&repo.handle(), &trees, at.lines(), 1, 1).unwrap(),
         Placement::At((5, 5))
     );
     let whole = crate::code_review::ChainPlace {
@@ -501,7 +501,7 @@ fn an_anchor_on_an_earlier_round_is_followed_through_the_change_between_the_tree
         ..at
     };
     assert_eq!(
-        place(&repo.handle(), &trees, &whole, 1, 2).unwrap(),
+        place(&repo.handle(), &trees, whole.lines(), 1, 2).unwrap(),
         Placement::Whole
     );
 }
@@ -520,7 +520,7 @@ fn a_commit_rounds_tree_is_its_commits_and_a_view_from_the_base_starts_at_its_ba
     assert_eq!(paths(&since), ["b.rs"]);
     let at = chain_place(1, "a.rs", 1, "one");
     assert_eq!(
-        place(&vcs, &trees, &at, 1, 2).unwrap(),
+        place(&vcs, &trees, at.lines(), 1, 2).unwrap(),
         Placement::At((1, 1))
     );
 }
@@ -628,7 +628,7 @@ fn round_trees_make_each_rounds_tree_once_however_often_it_is_asked_for() {
     let at = chain_place(1, "a.rs", 1, "one");
     for _ in 0..3 {
         between(&vcs, &trees, RoundStart::Round(1), 2).unwrap();
-        place(&vcs, &trees, &at, 1, 2).unwrap();
+        place(&vcs, &trees, at.lines(), 1, 2).unwrap();
     }
     assert_eq!(made.load(Ordering::Relaxed), 2);
 }
