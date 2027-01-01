@@ -604,6 +604,44 @@ fn a_stamped_update_should_clock_the_fields_it_sets_after_every_clock_its_task_h
     );
 }
 
+#[test]
+fn a_clock_far_ahead_should_be_the_latest_of_the_tasks_written_when_more_than_a_minute_ahead() {
+    let clocked = |clock: &str| -> Task {
+        record(json!({"id": TWO, "name": "Two", "clocks": {"name": clock}}))
+    };
+    let made = |clock| RecordWrite::CreateTask(Working, Box::new(clocked(clock)));
+    let changed = |clock| {
+        let read = clocked(clock);
+        RecordWrite::UpdateTask(
+            Working,
+            id(TWO),
+            FieldChanges::between(&read, &with(&read, &[("name", json!("Other"))])),
+        )
+    };
+    let now = Instant::from_unix_seconds(10);
+    let ahead = atm_common::hlc::Hlc::parse("200000.0@aa");
+    assert_eq!(super::clock_far_ahead(&[made("200000.0@aa")], now), ahead);
+    assert_eq!(
+        super::clock_far_ahead(&[changed("200000.0@aa")], now),
+        ahead
+    );
+    assert_eq!(
+        super::clock_far_ahead(&[changed("70000.0@aa"), made("200000.0@aa")], now),
+        ahead,
+        "the latest"
+    );
+    assert_eq!(
+        super::clock_far_ahead(&[changed("70000.0@aa")], now),
+        None,
+        "a minute ahead"
+    );
+    assert_eq!(
+        super::clock_far_ahead(&[RecordWrite::RemoveTask(Working, id(TWO))], now),
+        None
+    );
+    assert_eq!(super::clock_far_ahead(&[], now), None);
+}
+
 struct ChangedBetweenReadAndWrite<D> {
     dao: D,
     refusals: u32,

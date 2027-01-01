@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 
+use atm_common::hlc::Hlc;
 use atm_common::project::ProjectField;
 use atm_common::task::TaskField;
 use atm_common::{
@@ -549,6 +550,21 @@ pub fn write_records(store: &TaskStore, writes: &[RecordWrite]) -> Result<()> {
 pub struct WriteOrigin {
     pub at: Instant,
     pub replica: ReplicaId,
+}
+
+/// The latest clock of the tasks `writes` were decided from (each update's task as read, each task made) when it is
+/// far ahead of `now` ([`Hlc::far_ahead_of`]): a clone with a fast clock wrote it, and its changes win over later ones.
+#[must_use]
+pub fn clock_far_ahead(writes: &[RecordWrite], now: Instant) -> Option<Hlc> {
+    writes
+        .iter()
+        .filter_map(|write| match write {
+            RecordWrite::CreateTask(_, task) => task.latest_clock(),
+            RecordWrite::UpdateTask(_, _, changes) => changes.read.latest_clock(),
+            _ => None,
+        })
+        .max()
+        .filter(|latest| latest.far_ahead_of(now))
 }
 
 /// [`write_records`], each task field the writes set stamped with a clock of `origin`'s, later than every clock its

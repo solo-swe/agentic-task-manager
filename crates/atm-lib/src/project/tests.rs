@@ -221,6 +221,29 @@ fn the_records_are_written_then_the_claims_and_a_refused_write_writes_no_claim()
 }
 
 #[test]
+fn a_clock_far_ahead_met_by_its_writes_should_be_warned_of_once_and_right_clocks_not_at_all() {
+    let mut project = bare();
+    project.write_records(&[made("T-1")], &[]).unwrap();
+    assert_eq!(project.clock_ahead_line(), None, "every clock right");
+    let ahead = RecordWrite::CreateTask(
+        atm_db::TaskPlace::Working,
+        Box::new(
+            serde_json::from_value::<atm_common::Task>(
+                json!({"id": "T-2", "clocks": {"name": "9999999999999.0@aa"}}),
+            )
+            .unwrap(),
+        ),
+    );
+    project.write_records(&[ahead], &[]).unwrap();
+    project.write_records(&[made("T-3")], &[]).unwrap();
+    let line = project.clock_ahead_line().unwrap();
+    assert!(
+        line.contains("clocked 9999999999999.0@aa, more than a minute ahead"),
+        "{line}"
+    );
+}
+
+#[test]
 fn its_stamp_is_its_stores_cursor_its_branch_and_each_working_copys_own_writes() {
     let without = MemoryRuntime::of(MemoryStore::without_data()).open("p1");
     assert!(!without.stamp().has_tasks(), "no data, no stamp of it");

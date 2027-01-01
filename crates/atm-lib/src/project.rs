@@ -69,6 +69,7 @@ pub struct Project {
     root: Option<PathBuf>,
     vocabularies: VocabularyCache,
     store_switch: Option<StoreSwitch>,
+    clock_ahead: Option<atm_common::hlc::Hlc>,
 }
 
 impl Project {
@@ -89,6 +90,7 @@ impl Project {
             config,
             vocabularies: VocabularyCache::default(),
             store_switch: None,
+            clock_ahead: None,
         }
     }
 
@@ -621,6 +623,18 @@ impl Project {
         })
     }
 
+    /// What to warn of once about the clocks its writes met (ADR-022's consequences): the first clock more than a
+    /// minute ahead of its runtime's time, which a clone whose clock runs fast wrote; none when every clock was right.
+    #[must_use]
+    pub fn clock_ahead_line(&self) -> Option<String> {
+        let clock = self.clock_ahead.as_ref()?;
+        Some(format!(
+            "a task holds a change clocked {clock}, more than a minute ahead of this computer's time: a clone whose \
+             clock runs fast made it, and its changes win over later ones until the clocks agree. Check the clocks of \
+             the computers working on this project"
+        ))
+    }
+
     /// Write what a decision decided: `writes` to its store in one batch, each task field they set stamped with a
     /// clock of its runtime's ([`crate::changes::write_stamped`]), then `claims` to its local record. Each write is
     /// done when the store holds it already, so a decision whose writes stopped halfway is finished by writing them
@@ -638,6 +652,9 @@ impl Project {
             at: self.now(),
             replica: self.runtime.replica().clone(),
         };
+        if self.clock_ahead.is_none() {
+            self.clock_ahead = crate::changes::clock_far_ahead(writes, origin.at);
+        }
         crate::changes::write_stamped(&self.parts.store, writes, &origin)?;
         if claims.is_empty() {
             return Ok(());

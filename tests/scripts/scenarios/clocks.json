@@ -1,0 +1,26 @@
+[
+  {
+    "name": "a change clocked more than a minute ahead is warned of once, at the command's end (ATM-1459)",
+    "setup": {
+      "files": {
+        ".agentic-task-manager/tasks.json": {
+          "tasks": [
+            {
+              "id": "T-1",
+              "name": "One",
+              "status": "todo",
+              "clocks": { "name": "4102444800000.0@aa" }
+            }
+          ]
+        }
+      }
+    },
+    "env": { "ATM_AGENT": "bob", "ATM_NOW": "2026-05-01T12:00:00Z" },
+    "args": ["task", "edit", "T-1", "--priority", "P1"],
+    "expect": {
+      "stderrIncludes": [
+        "atm: a task holds a change clocked 4102444800000.0@aa, more than a minute ahead of this computer's time"
+      ]
+    }
+  }
+]

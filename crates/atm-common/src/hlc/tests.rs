@@ -26,6 +26,18 @@ fn a_change_later_than_the_latest_clock_should_take_its_wall_time_with_a_count_o
 }
 
 #[test]
+fn a_clock_more_than_a_minute_after_the_wall_time_should_be_far_ahead_of_it() {
+    for (wall, far) in [
+        ("70000.0@aa", false),
+        ("70001.0@aa", true),
+        ("9999999.0@aa", true),
+        ("10000.0@aa", false),
+    ] {
+        assert_eq!(clock(wall).far_ahead_of(at(10)), far, "{wall}");
+    }
+}
+
+#[test]
 fn a_change_at_or_before_the_latest_clock_should_count_on_from_it() {
     let latest = clock("5000.7@aa");
     assert_eq!(

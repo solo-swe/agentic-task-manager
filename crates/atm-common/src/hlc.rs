@@ -71,6 +71,13 @@ impl Hlc {
         }
     }
 
+    /// Whether its wall time is more than [`FAR_AHEAD_MS`] after `now`: a clone whose clock runs fast wrote it, and
+    /// its changes win over later ones of clones whose clocks are right (ADR-022's consequences).
+    #[must_use]
+    pub fn far_ahead_of(&self, now: Instant) -> bool {
+        self.wall > wall_of(now).saturating_add(FAR_AHEAD_MS)
+    }
+
     /// As text whose order is the clocks' order: its wall time and count zero-padded to a fixed width
     /// (`000001798617977000.0000000003@0193…`), which [`Self::parse`] reads back.
     #[must_use]
@@ -94,6 +101,9 @@ impl Hlc {
         })
     }
 }
+
+/// How far ahead of the wall time a clock may be before atm warns of it: a minute.
+pub const FAR_AHEAD_MS: u64 = 60_000;
 
 fn wall_of(at: Instant) -> u64 {
     u64::try_from(at.unix_seconds())
