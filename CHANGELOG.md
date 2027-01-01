@@ -76,8 +76,9 @@ what atm serves.
   holding no clocks that the branch deleted or archived is still taken out, and a task with clocks named in
   `meta.deleted` later than its last change is deleted. sidedb's schema version 11 indexes the deletion. An atm from
   before this shows deleted tasks, and a change it makes to one brings it back for everyone: restart a dashboard
-  server (`atm service stop`, then `start`) or an app still running from before the update. ADR-022 has an
-  amendment on this.
+  server (`atm service stop`, then `start`) or an app still running from before the update. Update every clone
+  before one archives: a task an older atm archives on a branch after this atm changed it stays in tasks.json as well
+  when merged, which `atm doctor` names. ADR-022 has an amendment on this.
 - **A comment from an earlier round shows on its line in a view of one round's changes** (ATM-1484): viewing round N
   since round M, a comment made on round M or before counted as off the view, so a long review's page opened with a
   list of "a comment on round N, which this view doesn't show" above each file. One with a place in the round shown,
