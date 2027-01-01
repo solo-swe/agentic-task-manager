@@ -71,11 +71,29 @@ impl Hlc {
         }
     }
 
-    /// Whether its wall time is more than [`FAR_AHEAD_MS`] after `now`: a clone whose clock runs fast wrote it, and
-    /// its changes win over later ones of clones whose clocks are right (ADR-022's consequences).
+    /// Whether its wall time is more than [`FAR_AHEAD_MS`] after `now`: one of the two computers' clocks is wrong, and
+    /// changes made elsewhere without having seen it lose to it until its time has passed (ADR-022's consequences).
     #[must_use]
     pub fn far_ahead_of(&self, now: Instant) -> bool {
         self.wall > wall_of(now).saturating_add(FAR_AHEAD_MS)
+    }
+
+    /// How many whole seconds its wall time is after `now`; none when it isn't after it.
+    #[must_use]
+    pub fn seconds_after(&self, now: Instant) -> Option<u64> {
+        self.wall.checked_sub(wall_of(now)).map(|ms| ms / 1000)
+    }
+
+    /// Whether its wall time is later than `other`'s: a change counted on from another keeps its wall time.
+    #[must_use]
+    pub fn wall_after(&self, other: &Self) -> bool {
+        self.wall > other.wall
+    }
+
+    /// Its wall time, to the second.
+    #[must_use]
+    pub fn moment(&self) -> Instant {
+        Instant::from_unix_seconds(i64::try_from(self.wall / 1000).unwrap_or(i64::MAX))
     }
 
     /// As text whose order is the clocks' order: its wall time and count zero-padded to a fixed width

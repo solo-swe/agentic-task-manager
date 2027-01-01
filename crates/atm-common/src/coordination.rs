@@ -38,6 +38,12 @@ pub struct CoordinationRecord {
         skip_serializing_if = "Option::is_none"
     )]
     upstream_switch: Option<ProjectStores>,
+    #[serde(
+        default,
+        deserialize_with = "crate::json_record::lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    far_clock_told: Option<crate::hlc::Hlc>,
 }
 
 impl<'de> Deserialize<'de> for CoordinationRecord {
@@ -124,6 +130,16 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Section<T> {
 }
 
 impl CoordinationRecord {
+    /// The latest clock far ahead that this clone warned of (ATM-1459), so that it warns only of a later one.
+    #[must_use]
+    pub fn far_clock_told(&self) -> Option<&crate::hlc::Hlc> {
+        self.far_clock_told.as_ref()
+    }
+
+    pub fn set_far_clock_told(&mut self, clock: crate::hlc::Hlc) {
+        self.far_clock_told = Some(clock);
+    }
+
     /// The claim on `task`, any of its entries read as one.
     #[must_use]
     pub fn claim(&self, task: &TaskId) -> Option<Claim> {

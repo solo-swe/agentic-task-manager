@@ -19,8 +19,8 @@ pub use note::add_task_note;
 pub use todo::todo_command;
 pub(crate) use writes::random_id;
 pub use writes::{
-    ClaimChange, Decision, FieldChanges, RecordWrite, WriteOrigin, archive_writes, clock_far_ahead,
-    record_writes, write_records, write_stamped,
+    ClaimChange, Decision, FarClock, FieldChanges, RecordWrite, WriteOrigin, archive_writes,
+    clock_far_ahead, record_writes, write_records, write_stamped,
 };
 
 use atm_common::timings::phase;

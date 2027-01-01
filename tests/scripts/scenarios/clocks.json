@@ -19,7 +19,7 @@
     "args": ["task", "edit", "T-1", "--priority", "P1"],
     "expect": {
       "stderrIncludes": [
-        "atm: a task holds a change clocked 4102444800000.0@aa, more than a minute ahead of this computer's time"
+        "atm: T-1 holds a change dated 2100-01-01T00:00:00Z, 26907 days ahead of this computer's time. This computer's clock is slow, or another's is fast: check them."
       ]
     }
   }

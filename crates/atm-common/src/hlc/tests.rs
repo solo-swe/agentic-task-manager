@@ -38,6 +38,19 @@ fn a_clock_more_than_a_minute_after_the_wall_time_should_be_far_ahead_of_it() {
 }
 
 #[test]
+fn a_clocks_wall_time_should_say_its_moment_how_far_it_is_after_now_and_whether_it_is_later() {
+    let ahead = clock("90500.3@aa");
+    assert_eq!(ahead.moment(), at(90));
+    assert_eq!(ahead.seconds_after(at(10)), Some(80));
+    assert_eq!(ahead.seconds_after(at(100)), None);
+    assert!(ahead.wall_after(&clock("90000.9@bb")));
+    assert!(
+        !ahead.wall_after(&clock("90500.0@bb")),
+        "counted on from it, the same wall time"
+    );
+}
+
+#[test]
 fn a_change_at_or_before_the_latest_clock_should_count_on_from_it() {
     let latest = clock("5000.7@aa");
     assert_eq!(

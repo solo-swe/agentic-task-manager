@@ -79,9 +79,12 @@ what atm serves.
   server (`atm service stop`, then `start`) or an app still running from before the update. Update every clone
   before one archives: a task an older atm archives on a branch after this atm changed it stays in tasks.json as well
   when merged, which `atm doctor` names. ADR-022 has an amendment on this.
-- **atm warns of a clock far ahead** (ATM-1459): when a command writes to a task holding a change clocked more than
-  a minute ahead of this computer's time, it says so once, at its end, on stderr: a clone whose clock runs fast made
-  that change, and its changes win over later ones until the clocks agree (ADR-022's consequences).
+- **atm warns of a clock far ahead** (ATM-1459): when a command writes to a task holding a change dated more than a
+  minute ahead of this computer's time, it names the task, the change's date and how far ahead it is, on stderr at
+  its end: this computer's clock is slow or another's is fast, and until that change's time has passed, changes made
+  elsewhere without a sync may lose to it (ADR-022's consequences). Each clone says so once for each such time: the
+  changes that count on from it keep its time, and a later one is told again. A deletion, and the dashboard server
+  and the app, aren't checked.
 - **A comment from an earlier round shows on its line in a view of one round's changes** (ATM-1484): viewing round N
   since round M, a comment made on round M or before counted as off the view, so a long review's page opened with a
   list of "a comment on round N, which this view doesn't show" above each file. One with a place in the round shown,

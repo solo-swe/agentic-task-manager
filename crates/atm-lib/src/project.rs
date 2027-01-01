@@ -69,7 +69,16 @@ pub struct Project {
     root: Option<PathBuf>,
     vocabularies: VocabularyCache,
     store_switch: Option<StoreSwitch>,
-    clock_ahead: Option<atm_common::hlc::Hlc>,
+    clock_ahead: Option<(crate::changes::FarClock, Instant)>,
+}
+
+fn span_of(seconds: u64) -> String {
+    match seconds {
+        s if s < 120 => format!("{s} seconds"),
+        s if s < 2 * 3600 => format!("{} minutes", s / 60),
+        s if s < 2 * 86_400 => format!("{} hours", s / 3600),
+        s => format!("{} days", s / 86_400),
+    }
 }
 
 impl Project {
@@ -623,16 +632,36 @@ impl Project {
         })
     }
 
-    /// What to warn of once about the clocks its writes met (ADR-022's consequences): the first clock more than a
-    /// minute ahead of its runtime's time, which a clone whose clock runs fast wrote; none when every clock was right.
+    /// What to warn of about the clocks its writes met (ADR-022's consequences): a clock more than a minute ahead of
+    /// its runtime's time, later than any this clone warned of before; none when every clock was right or told.
     #[must_use]
     pub fn clock_ahead_line(&self) -> Option<String> {
-        let clock = self.clock_ahead.as_ref()?;
+        let (far, now) = self.clock_ahead.as_ref()?;
+        let key = crate::reviews::key_of_id(self, &far.task);
+        let ahead = far
+            .clock
+            .seconds_after(*now)
+            .map_or_else(String::new, span_of);
         Some(format!(
-            "a task holds a change clocked {clock}, more than a minute ahead of this computer's time: a clone whose \
-             clock runs fast made it, and its changes win over later ones until the clocks agree. Check the clocks of \
-             the computers working on this project"
+            "{key} holds a change dated {}, {ahead} ahead of this computer's time. This computer's clock is slow, or \
+             another's is fast: check them. Until then, changes made elsewhere without a sync may lose to it",
+            far.clock.moment()
         ))
+    }
+
+    fn keep_clock_ahead(&mut self, far: crate::changes::FarClock, now: Instant) -> Result<()> {
+        let mut local = self.parts.local.hold()?;
+        if local
+            .record
+            .far_clock_told()
+            .is_some_and(|told| !far.clock.wall_after(told))
+        {
+            return Ok(());
+        }
+        local.record.set_far_clock_told(far.clock.clone());
+        self.parts.local.write(local)?;
+        self.clock_ahead = Some((far, now));
+        Ok(())
     }
 
     /// Write what a decision decided: `writes` to its store in one batch, each task field they set stamped with a
@@ -652,10 +681,12 @@ impl Project {
             at: self.now(),
             replica: self.runtime.replica().clone(),
         };
-        if self.clock_ahead.is_none() {
-            self.clock_ahead = crate::changes::clock_far_ahead(writes, origin.at);
-        }
         crate::changes::write_stamped(&self.parts.store, writes, &origin)?;
+        if self.clock_ahead.is_none()
+            && let Some(far) = crate::changes::clock_far_ahead(writes, origin.at)
+        {
+            self.keep_clock_ahead(far, origin.at)?;
+        }
         if claims.is_empty() {
             return Ok(());
         }

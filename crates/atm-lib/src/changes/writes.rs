@@ -552,19 +552,29 @@ pub struct WriteOrigin {
     pub replica: ReplicaId,
 }
 
+/// A clock far ahead of this computer's time, and the task holding it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FarClock {
+    pub clock: Hlc,
+    pub task: TaskId,
+}
+
 /// The latest clock of the tasks `writes` were decided from (each update's task as read, each task made) when it is
-/// far ahead of `now` ([`Hlc::far_ahead_of`]): a clone with a fast clock wrote it, and its changes win over later ones.
+/// far ahead of `now` ([`Hlc::far_ahead_of`]), with its task.
 #[must_use]
-pub fn clock_far_ahead(writes: &[RecordWrite], now: Instant) -> Option<Hlc> {
+pub fn clock_far_ahead(writes: &[RecordWrite], now: Instant) -> Option<FarClock> {
     writes
         .iter()
         .filter_map(|write| match write {
-            RecordWrite::CreateTask(_, task) => task.latest_clock(),
-            RecordWrite::UpdateTask(_, _, changes) => changes.read.latest_clock(),
+            RecordWrite::CreateTask(_, task) => Some((task.latest_clock()?, task.id()?.clone())),
+            RecordWrite::UpdateTask(_, id, changes) => {
+                Some((changes.read.latest_clock()?, id.clone()))
+            }
             _ => None,
         })
-        .max()
-        .filter(|latest| latest.far_ahead_of(now))
+        .max_by(|(a, _), (b, _)| a.cmp(b))
+        .filter(|(latest, _)| latest.far_ahead_of(now))
+        .map(|(clock, task)| FarClock { clock, task })
 }
 
 /// [`write_records`], each task field the writes set stamped with a clock of `origin`'s, later than every clock its

@@ -619,7 +619,10 @@ fn a_clock_far_ahead_should_be_the_latest_of_the_tasks_written_when_more_than_a_
         )
     };
     let now = Instant::from_unix_seconds(10);
-    let ahead = atm_common::hlc::Hlc::parse("200000.0@aa");
+    let ahead = Some(super::FarClock {
+        clock: atm_common::hlc::Hlc::parse("200000.0@aa").unwrap(),
+        task: id(TWO),
+    });
     assert_eq!(super::clock_far_ahead(&[made("200000.0@aa")], now), ahead);
     assert_eq!(
         super::clock_far_ahead(&[changed("200000.0@aa")], now),

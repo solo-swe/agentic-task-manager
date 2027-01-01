@@ -221,26 +221,55 @@ fn the_records_are_written_then_the_claims_and_a_refused_write_writes_no_claim()
 }
 
 #[test]
-fn a_clock_far_ahead_met_by_its_writes_should_be_warned_of_once_and_right_clocks_not_at_all() {
-    let mut project = bare();
-    project.write_records(&[made("T-1")], &[]).unwrap();
-    assert_eq!(project.clock_ahead_line(), None, "every clock right");
-    let ahead = RecordWrite::CreateTask(
-        atm_db::TaskPlace::Working,
-        Box::new(
-            serde_json::from_value::<atm_common::Task>(
-                json!({"id": "T-2", "clocks": {"name": "9999999999999.0@aa"}}),
-            )
-            .unwrap(),
-        ),
-    );
-    project.write_records(&[ahead], &[]).unwrap();
-    project.write_records(&[made("T-3")], &[]).unwrap();
-    let line = project.clock_ahead_line().unwrap();
+fn a_clock_far_ahead_should_be_warned_of_by_one_command_and_a_later_one_only_of_a_later_wall_time()
+{
+    let atm = MemoryRuntime::of(MemoryStore::new(vec![], vec![], &serde_json::Map::new()).unwrap());
+    let clocked = |id: &str, clock: &str| {
+        RecordWrite::CreateTask(
+            atm_db::TaskPlace::Working,
+            Box::new(
+                serde_json::from_value::<atm_common::Task>(
+                    json!({"id": id, "clocks": {"name": clock}}),
+                )
+                .unwrap(),
+            ),
+        )
+    };
+    let command = |writes: &[RecordWrite]| {
+        let mut project = atm.open("p1");
+        project.write_records(writes, &[]).unwrap();
+        project.clock_ahead_line()
+    };
+    assert_eq!(command(&[made("T-1")]), None, "every clock right");
+    let first = command(&[clocked("T-2", "4102444800000.0@aa")]).unwrap();
     assert!(
-        line.contains("clocked 9999999999999.0@aa, more than a minute ahead"),
-        "{line}"
+        first.starts_with("T-2 holds a change dated 2100-01-01T00:00:00Z, ")
+            && first.contains(
+                " days ahead of this computer's time. This computer's clock is slow, or another's"
+            ),
+        "{first}"
     );
+    assert_eq!(
+        command(&[clocked("T-3", "4102444800000.4@bb")]),
+        None,
+        "counted on from the one told, the same wall time"
+    );
+    assert!(
+        command(&[clocked("T-4", "4102444900000.0@bb")]).is_some(),
+        "a later one"
+    );
+}
+
+#[test]
+fn a_span_ahead_should_be_said_in_the_unit_it_is_best_read_in() {
+    for (seconds, said) in [
+        (61, "61 seconds"),
+        (600, "10 minutes"),
+        (3 * 3600, "3 hours"),
+        (3 * 86_400, "3 days"),
+    ] {
+        assert_eq!(super::span_of(seconds), said);
+    }
 }
 
 #[test]
