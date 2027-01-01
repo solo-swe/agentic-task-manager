@@ -142,25 +142,35 @@ tell. It gets one more kind of line, and nothing else has to be started. For exa
 {"review": "CR-7", "task": "ATM-12", "kind": "job", "member": "ava", "name": "Ava", "why": ["round 2", "2 replies"]}
 ```
 
-1. **Only on the machine where the member was added.** Adding a member spends tokens there, and a request that came with a
-   sync must not start work on any machine. So the machine keeps a note of its own when a person adds a member on it,
-   and only that note starts jobs by themselves. The synced record says who the reviewers are and starts nothing, as
-   anyone who can push could have written it. Everywhere else, the person's other machines included, the page has *Run
-   it here*, which makes such a note.
-2. **A member's first job goes first to the session that answers the review,** as it is at work on it. After two
-   minutes, every other session that listens on the project here is told too.
+1. **It starts on the machine where the session that answers the review runs,** wherever the person added the member. The
+   machine they used may have no session at all. The review names the session that answers it, so there is one such
+   machine, and a job doesn't start twice.
+2. **A member's first job goes first to that session,** as it is at work on the review. After two minutes, every other
+   session that listens on the project on the same machine is told too.
 3. **Its later jobs go to the session that has its subagent,** for as long as that session listens. Others are told only
    when it stopped listening, or didn't start the job within ten minutes. A person can start it elsewhere before that,
    on the page, which says that the member then starts anew.
 4. **The first to start the job has it.** Starting takes the lease (§5), and a second session is told who has it.
+
+**An addition made on another machine comes with a sync.** On sidedb, `atm service` syncs on a schedule while it runs.
+Two things are new: adding or removing a member syncs at once, and a watch syncs every five minutes where no service
+runs. The page says where the job will start, and that it can take a few minutes. A project that keeps its reviews in
+git gets the addition with a push and a pull, as everything else.
+
+**When no session runs on that machine any more,** the job waits, and no other machine starts it by itself, as two could
+then do so at once. It moves in two ways:
+
+- a session elsewhere takes the review over, as it can today (`atm review adopt`), and its jobs come along;
+- a person uses *Run it here* on the page of another machine. A review that a person opened has no session that answers
+  it, so there the page offers this when the member is added.
 
 **The session that wrote the change may start its reviewer.** The member's subagent has a context of its own and
 doesn't see the builder's. That it was really a subagent is the session's word (§9 of the overall design), which is
 one more reason why a person's approval stays among the rules.
 
 **atm's hook tells it as well,** for a session that forgot its watch, as it tells unread comments today. It holds a
-session's turn only for a job on a review that session answers. It reads only the open reviews that have a note on
-this machine, never all reviews, as it runs at the end of every turn.
+session's turn only for a job on a review that session answers. It reads only the open reviews that its
+session answers or that a person runs here, never all reviews, as it runs at the end of every turn.
 
 ## 5. An attempt
 
@@ -395,7 +405,7 @@ rules' own. The note on the task then says so, for example "Approved: by the rul
 
 | What | What happens | What the user sees, by example |
 |---|---|---|
-| No session listens | the job waits, and the next session that listens gets it | "Waits for a session", with how to start one |
+| No session listens on the review's machine | the job waits for the next one that listens there, or moves to another machine (§4) | "Waits for a session", with how to start one, and *Run it here* |
 | It waits for ten minutes | the app shows one notification for it | "CR-7 waits for a session to start Ava" |
 | The member isn't accepted here, or a tool is missing | no job is offered | "Can't start: Ava changed", with a link to accept |
 | The harness has no subagents | a session that didn't write the change takes the member's part itself. The one that wrote it is refused | "Waits for another session" |
@@ -489,7 +499,7 @@ session". A review waiting only for members isn't counted as waiting for the use
 |---|---|
 | `ReviewerRecord`, `ReviewerVerdict`, `ReviewRule`, and whether the rules hold | atm-review |
 | `MemberJob`, when there is one, and the brief | atm-factory |
-| `JobNote`: a member was added on this machine | atm-db, on the machine |
+| `JobNote`: a person chose *Run it here* for a review on this machine | atm-db, on the machine |
 | `StepAttempt`, `AttemptId`, `AttemptOutcome` | atm-common; stored by atm-db with the project |
 | `AttemptLease` | atm-db, on the machine, beside the watches' leases |
 | `MemberWorktree`: the unique IDs of the task, the step or review, and the member, the path atm gave, and the session that has the subagent | atm-db, on the machine |
@@ -514,8 +524,10 @@ stays decided.
 
 - **A person's approval is always needed** in phase 1. So a change that talks a member into approving gains nothing by
   it alone.
-- **Adding a member is a person's.** It starts work only on a machine that has its own note of it, never by a synced
-  record (§4).
+- **Adding a member is a person's.** The addition may come with a sync, and then starts work on the machine of the
+  session that answers the review (§4). What it can do there is limited: the review is one that a session on that
+  machine answers or a person runs there, the member is one that a person accepted on it, with the tools they saw
+  (§6.1 of the team's design), and it stops after five rounds without a person's word.
 - **An attempt's ID is good for one review,** from one session, until the attempt ends. It isn't synced before the
   attempt ended, and never stands for a person.
 - **What a member reads is data:** the change, the task and the comments, its own earlier ones too. The brief says so.
@@ -525,7 +537,8 @@ stays decided.
   takes the path from its own record of this machine only. Just before it deletes, it checks that the path is a worktree
   of this project inside `.agentic-task-manager/worktrees/`, and that neither it nor a folder above it is a link to
   somewhere else. If a check fails, it deletes nothing and says so.
-- **What stays a risk:** the session's word that the member was a subagent; a verdict that came with a sync, which
+- **What stays a risk:** anyone who can push can add a member that was accepted on a machine, and so spend tokens there
+  within those limits; the session's word that the member was a subagent; a verdict that came with a sync, which
   anyone who can push could have written; and a person's approval before the other reviewers', which stands for fixes
   they haven't seen in files with comments.
 
@@ -534,7 +547,8 @@ The threat model gets an entry point (a request for a member that came with a sy
 1. An agent's verdict approves a review only as far as the review's rules let it. In phase 1 these always ask for a
    person.
 2. No agent's verdict counts without an attempt.
-3. A synced record starts no job.
+3. A synced record starts a job only on a review that a session on this machine answers or a person runs here, and only
+   with a member accepted here.
 4. atm deletes only a worktree that it recorded on this machine, checked again just before.
 
 I23 changes twice: an agent may give a verdict as a member, by an attempt, and a person's override lifts every rule.
@@ -550,7 +564,7 @@ These go with the team's tasks (§12 there, T1 to T11) into phase 1:
 | R3 | Attempts and their leases | T1 |
 | R4 | When a member has a job, and the brief for a review | R1, R3, T2 |
 | R5 | `atm factory start`, `brief` and `end`, and `--attempt` on the review commands, with the refusals and the threat model | R4, T6 |
-| R6 | The job and letting a member go in the watch, the inbox and the hook, cleaning up worktrees, atm's watches without the worktrees' folder, and the skills' line | R5 |
+| R6 | The job and letting a member go in the watch, the inbox and the hook, cleaning up worktrees, atm's watches without the worktrees' folder, syncing when a member is added and from the watch where no service runs, and the skills' line | R5 |
 | R7 | The page: reviewers, what is missing, threads, and the lists | R2, R5, T7 |
 | R8 | The notifications in the app | R6 |
 | R9 | An end-to-end trial in Claude Code and Codex, with a change that tries to talk its reviewer into approving, and a second round where the member goes on with its subagent and its build | all |
@@ -560,8 +574,8 @@ R1 and R2 are useful without any member: two people can review one change.
 ## 14. Open questions
 
 1. **Can a person approve while comments are open (§6.2)?** Decided: no, as they can resolve the open ones easily.
-2. **Does a job start by itself only on the machine where the member was added (§4)?** *Recommended: yes, as it spends
-   tokens there.*
+2. **On which machine does a job start by itself (§4)?** Decided: where the session that answers the review runs, as the
+   machine on which the member was added may have no session.
 3. **Is the session that answers the review asked first for a member's first job, and any other after two minutes
    (§4)?** *Recommended: yes. The reviewer is a subagent with a context of its own either way.*
 4. **Does the app notify the user when a review waited ten minutes for a session (§8)?** *Recommended: yes, once for
