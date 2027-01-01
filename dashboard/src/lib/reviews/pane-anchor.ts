@@ -60,6 +60,7 @@ export class PaneAnchor<P extends Pane = Pane> {
   watch(elements: Iterable<Element>, within: Node) {
     this.resized.disconnect();
     this.changed.disconnect();
+    drawingSeen.generation++;
     for (const el of elements) this.resized.observe(el);
     this.changed.observe(within, { childList: true, subtree: true, attributes: true, characterData: true });
   }

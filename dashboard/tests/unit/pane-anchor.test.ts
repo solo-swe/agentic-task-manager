@@ -495,6 +495,19 @@ describe('the line at the pane’s top', () => {
     expect(drawingAsked()).toBe(2);
   });
 
+  test('whether a card is being drawn should be asked again after the pane is watched anew, as changes not told yet are dropped', () => {
+    const { pane, card } = paneWith();
+    const anchor = anchorOn(pane);
+    mutated();
+    pane.scrollTop = 105;
+    const asked = vi.spyOn(card, 'querySelector');
+    const target = lineAtTop(pane)!;
+    target.find();
+    anchor.watch([], {} as Node);
+    target.find();
+    expect(asked.mock.calls.filter(([selector]) => selector === DRAWING)).toHaveLength(2);
+  });
+
   test('a card being drawn should be the anchor itself, its lines not laid out yet', () => {
     const { pane, card } = paneWith();
     pane.scrollTop = 105;
