@@ -130,8 +130,10 @@ member has a job, and the approval counts meanwhile. The page shows both: "Appro
 Starting the member at the first reply would show it a change half made. So the job is there when a round is posted,
 or when no open comment is left without an answer from the author.
 
-**Two agents can't go on forever.** After five rounds with no word from a person, a member gets no further job on the
-review, and the user is asked: go on, decide, or take the member off. A workflow's own limit replaces this in phase 2.
+**Two agents can't go on forever.** After a number of rounds with no word from a person, a member gets no further job on
+the review, and the user is asked: go on, decide, or take the member off. **The workflow sets the number, and five is the
+default.** In phase 1 every review goes by the default. From phase 2 on a workflow can set its own, for the whole workflow
+or for one of its review steps.
 
 ## 4. Which session gets the job
 
@@ -427,7 +429,7 @@ A review is counted once, whatever the reason:
 
 - no session took the job for **ten minutes**. A session that just ended its watch starts it again within moments, and
   one that is busy for some minutes takes the job after. Counting at once would call the user for nothing;
-- the member isn't accepted here or a tool is missing, or it stopped after five rounds (§3) or twenty attempts (§12).
+- the member isn't accepted here or a tool is missing, or it stopped at the limit of rounds (§3) or of attempts (§12).
   These count at once, as only the user can settle them.
 
 A notification needs the app to run. In a browser the count is on the title bar and the tab.
@@ -546,8 +548,8 @@ stays decided.
   record, never on a synced one:
   1. the review is one that a session there opened or took over, or that a person runs there;
   2. the member is one that a person accepted there, with the tools they saw (§6.1 of the team's design);
-  3. a review gets at most twenty attempts a day there. Then the page asks the user whether to go on. The five rounds
-     of §3 don't serve for this, as a person's comment that came with a sync counts as a word too.
+  3. a review gets at most twenty attempts a day there. Then the page asks the user whether to go on. The limit of rounds
+     of §3 doesn't serve for this, as a person's comment that came with a sync counts as a word too.
 - **An attempt's ID is good for one review,** from one session, until the attempt ends. It isn't synced before the
   attempt ended, and never stands for a person.
 - **What a member reads is data:** the change, the task and the comments, its own earlier ones too. The brief says so.
@@ -599,5 +601,5 @@ R1 and R2 are useful without any member: two people can review one change.
    that answers the review. The machine's other sessions are told only when it can't, or didn't start within ten minutes.*
 4. **Does a review count as needing the user when no session took a member's job for ten minutes (§8)?** *Recommended:
    yes, by the count and the notification that atm has already. Otherwise it waits unseen.*
-5. **Do members stop after five rounds without a word from a person (§3)?** *Recommended: yes. Otherwise two agents
-   can go on for a night.*
+5. **When do members stop without a word from a person (§3)?** Decided: after the number of rounds the workflow sets, five
+   by default.
