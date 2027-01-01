@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { dashboard } from '../state.svelte';
   import { featureOn } from '../customization';
   import { customization } from '../customization.svelte';
@@ -30,7 +30,9 @@
   import PageTitle from '../ui/PageTitle.svelte';
   import TaskKey from '../ui/TaskKey.svelte';
   import TaskEditor from './TaskEditor.svelte';
-  import { editable } from '../task-edit';
+  import { editable, type TaskDraft } from '../task-edit';
+  import { shownTab } from '../shown-tab';
+  import { park, unpark } from '../tab-parked';
   import { CONVERSATION_MARKS, conversationMark, threadsOf } from '../conversation';
   import ItemMoves from '../inbox/ItemMoves.svelte';
   import TaskConversation from './TaskConversation.svelte';
@@ -208,17 +210,28 @@
   const collection = $derived(dashboard.collection);
   const canEdit = $derived(!partial && editable(task, archived, collection));
   const moves = $derived(collection === 'inbox' && !archived && !partial);
+  type EditLeft = { task: string; draft: TaskDraft };
+  const EDIT_LEFT = 'task-edit';
+  const shownOn = untrack(shownTab);
+  const left = untrack(() => unpark<EditLeft>(shownOn, EDIT_LEFT));
+  let leftDraft = $state.raw(left && left.task === untrack(() => task.key ?? task.id) ? left.draft : undefined);
+  let editDraft: EditLeft | null = null;
   let editing = $state(false);
+  onDestroy(() => {
+    if (editing && editDraft) park(shownOn, EDIT_LEFT, editDraft);
+  });
   let editFocus = $state<'name' | 'description'>('name');
 
   let shownId: string | undefined;
   $effect(() => {
     const id = task.id;
     if (id !== shownId) {
+      const first = shownId === undefined;
       shownId = id;
       spacer = 0;
       jumpTo = null;
-      editing = false;
+      if (!first) leftDraft = undefined;
+      editing = first && !!leftDraft;
       editFocus = 'name';
       if (body) body.scrollTop = 0;
     }
@@ -345,8 +358,16 @@
     {collection}
     focus={editFocus}
     refLabel={labelOf}
-    onsaved={() => (editing = false)}
-    oncancel={() => (editing = false)}
+    initial={leftDraft}
+    ondraft={(draft) => (editDraft = { task: task.key ?? task.id, draft })}
+    onsaved={() => {
+      editing = false;
+      leftDraft = undefined;
+    }}
+    oncancel={() => {
+      editing = false;
+      leftDraft = undefined;
+    }}
   />
 {:else}
   <div class="detail-main">

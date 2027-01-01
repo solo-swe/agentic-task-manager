@@ -23,7 +23,17 @@
     setPref('inboxLayout', next);
   }
 
-  let waitingOnly = $state(false);
+  let shownOn = untrack(() => (inApp ? appTabs.active || undefined : undefined));
+  $effect(() => {
+    if (inApp && !shownOn) shownOn = appTabs.active || undefined;
+  });
+  const waitingKey = 'inbox-waiting';
+  let waitingOnly = $state(
+    unpark<boolean>(
+      untrack(() => shownOn),
+      waitingKey,
+    ) ?? false,
+  );
   const waitingPages = $derived.by(() => {
     const query = listSource.query;
     if (dashboard.viewsFit !== 'compatible' || !query || dashboard.tab !== 'inbox') return null;
@@ -32,10 +42,6 @@
   const waiting = $derived(waitingPages?.tasks ?? []);
   const waitingCount = $derived(waitingPages?.total ?? 0);
 
-  let shownOn = untrack(() => (inApp ? appTabs.active || undefined : undefined));
-  $effect(() => {
-    if (inApp && !shownOn) shownOn = appTabs.active || undefined;
-  });
   const draftKey = 'inbox-draft';
   let draft = $state(
     unpark<string>(
@@ -45,6 +51,7 @@
   );
   onDestroy(() => {
     if (draft) park(shownOn, draftKey, draft);
+    if (waitingOnly) park(shownOn, waitingKey, true);
   });
   let box = $state<HTMLTextAreaElement>();
   let adding = $state(false);

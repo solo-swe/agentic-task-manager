@@ -97,7 +97,9 @@
     starting = null,
     you = '',
     onwant,
+    shownRuns = $bindable(new Set<number>()),
   }: {
+    shownRuns?: ReadonlySet<number>;
     onwant?: () => void;
     annotate?: FileAnnotator;
     onthread?: (chain: Chain) => void;
@@ -360,6 +362,7 @@
         <div class="review-file-later diff-loading" style:height="{estimate}px"></div>
       {:else if near && file.patch !== null}
         <DiffView
+          bind:expanded={shownRuns}
           path={file.path}
           oldPath={file.old_path}
           {before}

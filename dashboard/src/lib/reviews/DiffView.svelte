@@ -66,7 +66,9 @@
     onstart,
     starting = null,
     you = '',
+    expanded = $bindable(new Set<number>()),
   }: {
+    expanded?: ReadonlySet<number>;
     onthread?: (chain: Chain) => void;
     onstart?: (picked: LineSelection) => void;
     starting?: LineSelection | null;
@@ -140,7 +142,6 @@
   const shownView = $derived(view === 'rendered' && markdown ? 'rendered' : 'source');
   const newText = $derived(newDoc?.text ?? oldDoc?.text ?? null);
 
-  let expanded = $state(new Set<number>());
   let shownPath = untrack(() => path);
   $effect(() => {
     if (path === shownPath) return;

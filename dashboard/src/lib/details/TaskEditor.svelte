@@ -13,6 +13,8 @@
     collection = 'tasks',
     focus = 'name',
     refLabel,
+    initial,
+    ondraft,
     onsaved,
     oncancel,
   }: {
@@ -20,12 +22,18 @@
     collection?: Collection;
     focus?: 'name' | 'description';
     refLabel: (id: string) => string;
+    initial?: TaskDraft;
+    ondraft?: (draft: TaskDraft) => void;
     onsaved: () => void;
     oncancel: () => void;
   } = $props();
 
   const before: TaskDraft = untrack(() => draftOf(task, refLabel));
-  let draft = $state<TaskDraft>({ ...before });
+  let draft = $state<TaskDraft>(untrack(() => ({ ...(initial ?? before) })));
+  $effect(() => {
+    const now = $state.snapshot(draft);
+    untrack(() => ondraft?.(now));
+  });
   let preview = $state(false);
   let saving = $state(false);
   let error = $state<string | null>(null);

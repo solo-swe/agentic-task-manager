@@ -259,6 +259,7 @@
   }
 
   type Place = { path: string; top: number };
+  type FoundPlace = { path: string; index: number };
 
   type PageLeft = {
     file: string | null;
@@ -268,7 +269,8 @@
     threads: number;
     filter: ChainFilter;
     folds: Record<string, boolean>;
-    finding: { query: string; at: string | null } | null;
+    shownRuns: Record<string, ReadonlySet<number>>;
+    finding: { query: string; at: FoundPlace | null } | null;
     linked: string | null;
     starting: { path: string; at: LineSelection | null } | null;
     about: boolean;
@@ -293,7 +295,8 @@
       threads: threadsTop,
       filter,
       folds,
-      finding: finding ? { query: findQuery, at: found[foundAt] ? cardPathOf(found[foundAt]) : null } : null,
+      shownRuns,
+      finding: finding ? { query: findQuery, at: keptFound ?? placeLeft } : null,
       linked,
       starting,
       about: aboutOpen,
@@ -386,6 +389,7 @@
 
   async function showComment(id: string) {
     const thread = threadOf(id);
+    if (thread && filterChains([thread], filter).length === 0) filter = 'all';
     if (thread) threadFolds.open(thread);
     for (let i = 0; i < 120; i++) {
       const el = document.querySelector<HTMLElement>(`#review-page [data-comment="${CSS.escape(id)}"]`);
@@ -418,6 +422,8 @@
   }
 
   let folds = $state<Record<string, boolean>>(kept?.folds ?? {});
+  let shownRuns = $state.raw<Record<string, ReadonlySet<number>>>(kept?.shownRuns ?? {});
+  const NO_RUNS: ReadonlySet<number> = new Set();
   const folded = (f: ViewFile) => folds[f.path] ?? isViewed(f);
   function toggleViewed(f: ViewFile) {
     const rest = { ...folds };
@@ -589,6 +595,7 @@
   }
 
   let finding = $state(!!kept?.finding);
+  let findFocused = $state(!kept?.finding);
   let findQuery = $state(kept?.finding?.query ?? '');
   let found = $state.raw<Range[]>([]);
   let foundAt = $state(-1);
@@ -596,12 +603,20 @@
   const isDrawn = (path: string) => !!cardOf(path)?.querySelector('.diff-line, .compmd-page');
   const cardPathOf = (range: Range) =>
     range.startContainer.parentElement?.closest<HTMLElement>('.review-file-card')?.dataset.file ?? null;
-  function search(query: string, keepAt: string | null = null) {
+  let foundIn: (string | null)[] = [];
+  let placeLeft: FoundPlace | null = null;
+  const currentFound = (): FoundPlace | null => {
+    const path = foundIn[foundAt];
+    if (!path) return null;
+    return { path, index: foundIn.slice(0, foundAt).filter((p) => p === path).length };
+  };
+  function search(query: string, keep: FoundPlace | null = null, scroll = true) {
     findQuery = query;
     const wantedText = normalized(query);
     const cards = list ? [...list.querySelectorAll<HTMLElement>('.review-file-card')] : [];
     found = wantedText ? cards.flatMap((card) => findAll(card, query)) : [];
-    const drawnWith = new Set(found.map(cardPathOf));
+    foundIn = found.map(cardPathOf);
+    const drawnWith = new Set(foundIn);
     const unloaded = files.filter((f) => f.patch === null && !f.binary);
     if (wantedText && unloaded.length) onwant?.(unloaded);
     foundElsewhere = wantedText
@@ -609,24 +624,40 @@
           .filter((f) => !drawnWith.has(f.path) && !isDrawn(f.path) && normalized(f.patch ?? '').includes(wantedText))
           .map((f) => f.path)
       : [];
-    const first = keepAt === null ? 0 : found.findIndex((r) => cardPathOf(r) === keepAt);
-    foundAt = found.length ? Math.max(0, first) : -1;
-    showFound();
+    const inKept = keep ? foundIn.map((p, i) => (p === keep.path ? i : -1)).filter((i) => i >= 0) : [];
+    const first = inKept.length ? inKept[Math.min(keep!.index, inKept.length - 1)] : 0;
+    foundAt = found.length ? first : -1;
+    placeLeft = currentFound() ?? placeLeft;
+    if (scroll) showFound();
+    else markMatches(found, foundAt);
   }
-  async function findAgainOnceDrawn(at: string | null) {
-    for (let i = 0; i < 120 && !list?.querySelector('.diff-line, .compmd-page'); i++)
-      await new Promise((r) => requestAnimationFrame(r));
-    if (finding && findQuery) search(findQuery, at);
-  }
-  if (kept?.finding) void findAgainOnceDrawn(kept.finding.at);
+  let keptFound = $state.raw(kept?.finding?.at ?? null);
+  const placeFound = () => keptFound ?? currentFound();
+  $effect(() => {
+    const el = list;
+    if (!el || !finding || !findQuery || !keptFound) return;
+    let later: (() => void) | null = null;
+    const findAgain = () => {
+      later = null;
+      search(findQuery, placeFound(), false);
+    };
+    const drawn = new MutationObserver(() => (later ??= whenIdle(findAgain)));
+    drawn.observe(el, { childList: true, subtree: true });
+    later = whenIdle(findAgain);
+    return () => {
+      drawn.disconnect();
+      later?.();
+    };
+  });
   const loadedPatches = $derived(files.filter((f) => f.patch !== null).length);
   $effect(() => {
     void loadedPatches;
     untrack(() => {
-      if (finding && findQuery) search(findQuery, found[foundAt] ? cardPathOf(found[foundAt]) : null);
+      if (finding && findQuery) search(findQuery, placeFound(), !keptFound);
     });
   });
   function showFound() {
+    placeLeft = currentFound() ?? placeLeft;
     markMatches(found, foundAt);
     const range = found[foundAt];
     const el = list;
@@ -646,8 +677,8 @@
       : ([...order].reverse().find((p) => index(p) < at) ?? null);
   }
   async function stepFound(step: 1 | -1) {
-    if (found.some((r) => !r.startContainer.isConnected))
-      search(findQuery, found[foundAt] ? cardPathOf(found[foundAt]) : null);
+    if (found.some((r) => !r.startContainer.isConnected)) search(findQuery, placeFound());
+    keptFound = null;
     const past = step === 1 ? foundAt + 1 >= found.length : foundAt - 1 < 0;
     const there = past ? elsewhereFrom(step) : null;
     if (there) {
@@ -662,7 +693,7 @@
     const frame = () => new Promise((r) => requestAnimationFrame(r));
     for (let i = 0; i < 120 && !isDrawn(path); i++) await frame();
     for (let i = 0; i < 120 && cardOf(path)?.querySelector('.compmd:not([data-compmd="ready"])'); i++) await frame();
-    search(findQuery, path);
+    search(findQuery, { path, index: 0 });
     if (step === -1) {
       const inIt = found.map((r, i) => (cardPathOf(r) === path ? i : -1)).filter((i) => i >= 0);
       if (inIt.length) foundAt = inIt[inIt.length - 1];
@@ -671,7 +702,10 @@
   }
   function closeFind() {
     finding = false;
+    keptFound = null;
     found = [];
+    foundIn = [];
+    placeLeft = null;
     foundAt = -1;
     foundElsewhere = [];
     markMatches([], -1);
@@ -693,6 +727,7 @@
     e.preventDefault();
     e.stopImmediatePropagation();
     if (finding) document.querySelector<HTMLInputElement>('#find-input')?.select();
+    findFocused = true;
     finding = true;
   }
 
@@ -1073,10 +1108,14 @@
           <div class="review-find">
             <FindBar
               initial={findQuery}
+              focused={findFocused}
               count={found.length}
               current={foundAt}
               more={elsewhereSaid}
-              onquery={(q) => search(q)}
+              onquery={(q) => {
+                keptFound = null;
+                search(q);
+              }}
               onstep={(s) => void stepFound(s)}
               onclose={closeFind}
             />
@@ -1103,6 +1142,9 @@
             {docStyle}
             root={list}
             wanted={f.path === wanted}
+            bind:shownRuns={
+              () => shownRuns[f.path] ?? NO_RUNS, (runs) => (shownRuns = { ...shownRuns, [f.path]: runs ?? NO_RUNS })
+            }
             onfold={() => (folds = { ...folds, [f.path]: !folded(f) })}
             onviewed={() => toggleViewed(f)}
             oncomment={(picked, body) => oncomment({ path: f.path, picked, body })}

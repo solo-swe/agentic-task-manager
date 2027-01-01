@@ -1,18 +1,29 @@
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
   import { commentOnTask, resolveThread } from '../api/task-edits';
   import type { ChangeResult } from '../api/review-changes';
   import { threadsOf, writerOf } from '../conversation';
   import CompMd from '../documents/CompMd.svelte';
   import { formatAgoOrDate } from '../format';
+  import { shownTab } from '../shown-tab';
   import { dashboard } from '../state.svelte';
+  import { park, unpark } from '../tab-parked';
   import type { Task } from '../types';
 
   let { task, writable }: { task: Task; writable: boolean } = $props();
 
   const threads = $derived(threadsOf(task));
   const key = $derived(task.key ?? task.id);
-  let drafts = $state<Record<string, string>>({});
-  let issue = $state(false);
+  type ConversationLeft = { drafts: Record<string, string>; issue: boolean };
+  const shownOn = untrack(shownTab);
+  const parkedAs = untrack(() => `task-conversation:${key}`);
+  const left = unpark<ConversationLeft>(shownOn, parkedAs);
+  let drafts = $state<Record<string, string>>(left?.drafts ?? {});
+  let issue = $state(left?.issue ?? false);
+  onDestroy(() => {
+    if (issue || Object.values(drafts).some((d) => d.trim()))
+      park(shownOn, parkedAs, { drafts, issue } satisfies ConversationLeft);
+  });
   let busy = $state(false);
   let problem = $state<string | null>(null);
 

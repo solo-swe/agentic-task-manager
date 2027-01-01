@@ -1036,21 +1036,33 @@ test.describe('the dashboard in the atm app', () => {
     await filter.getByRole('button', { name: /^Open/ }).click();
     await page.getByRole('button', { name: 'Hide src/d1/f01.rs' }).click();
     await page.keyboard.press(`${await commandKey(page)}+f`);
-    await page.locator('#find-input').fill('value');
-    const asLeft = async () => {
-      await expect(filter.getByRole('button', { name: /^Open/ })).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByRole('button', { name: 'Show src/d1/f01.rs' })).toHaveAttribute('aria-expanded', 'false');
-      await expect(page.locator('#find-input')).toHaveValue('value');
-      await expect(page.locator('#find-count')).toHaveText(/^1 of \d+/);
-    };
-    await asLeft();
+    const input = page.locator('#find-input');
+    const diffs = await page.locator('.review-diffs').boundingBox();
+    await page.mouse.move(diffs!.x + diffs!.width / 2, diffs!.y + diffs!.height / 2);
+    await page.mouse.wheel(0, -100000);
+    await expect.poll(async () => (await review.settledWhere()).diffs).toMatch(/^src\/d0\/f00\.rs /);
+    await expect(page.locator('.review-file-card[data-file="src/d0/f00.rs"] .diff-line').first()).toBeVisible();
+    await input.fill('value');
+    for (let i = 0; i < 3; i++) await input.press('Enter');
+    await expect(page.locator('#find-count')).toHaveText(/^4 of \d+/);
+    const atMatch = await review.settledWhere();
+    await page.mouse.wheel(0, 300);
+    const left = await review.settledWhere();
+    expect(left.diffs).not.toBe(atMatch.diffs);
 
     await tasksServer.pushLink(`/projects/${tasksServer.projectId}/list`);
     await expect(tabs).toHaveCount(2);
     await expect(page.locator('#review-page')).toHaveCount(0);
     await tabs.nth(0).click();
     await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
-    await asLeft();
+    await expect(filter.getByRole('button', { name: /^Open/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Show src/d1/f01.rs' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(input).toHaveValue('value');
+    await expect(page.locator('#find-count')).toHaveText(/^4 of \d+/);
+    await expect.poll(review.whereLeft(left)).toEqual(left);
+    await expect(input).not.toBeFocused();
+    await input.press('Enter');
+    await expect(page.locator('#find-count')).toHaveText(/^5 of \d+/);
   });
 
   test('in a browser, a review scrolled, left for the list and opened again, is where it was left (ATM-1373)', async ({

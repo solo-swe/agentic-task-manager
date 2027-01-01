@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TaskEditor from '../../src/lib/details/TaskEditor.svelte';
 import DetailPanel from '../../src/lib/details/DetailPanel.svelte';
 import { dashboard } from '../../src/lib/state.svelte';
+import { forgetTab, THE_BROWSER_PAGE } from '../../src/lib/tab-parked';
 import type { Task, TasksFile } from '../../src/lib/types';
 import standard from '../fixtures/standard.json';
 import { fixtureTask, loadIntoDashboard } from './components.helpers';
@@ -132,6 +133,35 @@ describe('TaskEditor', () => {
 });
 
 describe('the details’ Edit', () => {
+  beforeEach(() => forgetTab(THE_BROWSER_PAGE));
+
+  it('an edit left open when the page goes, as on a tab switched away from, should be open again with what was typed', async () => {
+    const first = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    await shown();
+    await fireEvent.click(first.container.querySelector('#detail-edit')!);
+    await fireEvent.input(first.container.querySelector('#edit-name')!, { target: { value: 'Typed, not saved' } });
+    first.unmount();
+    const again = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    await shown();
+    expect(again.container.querySelector<HTMLInputElement>('#edit-name')?.value).toBe('Typed, not saved');
+  });
+
+  it('an edit left by showing another task should not come back when the page is made again', async () => {
+    const first = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    await shown();
+    await fireEvent.click(first.container.querySelector('#detail-edit')!);
+    dashboard.showDetail('T-001');
+    await shown();
+    first.unmount();
+    const again = render(DetailPanel);
+    dashboard.showDetail('T-005');
+    await shown();
+    expect(again.container.querySelector('#task-editor')).toBeNull();
+  });
+
   it('opens the form in the sections’ place, and Cancel brings them back', async () => {
     const { container } = render(DetailPanel);
     dashboard.showDetail('T-005');

@@ -157,6 +157,8 @@
     summary: string;
     poking: boolean;
     pokeText: string;
+    reopening: boolean;
+    reopenText: string;
   }
   const parkedAs = untrack(() => `review-forms:${review.id}`);
   const shownOn = untrack(() => appTab);
@@ -167,10 +169,20 @@
     summary = kept.summary;
     poking = kept.poking;
     pokeText = kept.pokeText;
+    reopening = kept.reopening ?? false;
+    reopenText = kept.reopenText ?? '';
   }
   onDestroy(() => {
-    if (submitting || poking || summary || pokeText)
-      park(shownOn, parkedAs, { submitting, intent, summary, poking, pokeText });
+    if (submitting || poking || reopening || summary || pokeText || reopenText)
+      park(shownOn, parkedAs, {
+        submitting,
+        intent,
+        summary,
+        poking,
+        pokeText,
+        reopening,
+        reopenText,
+      } satisfies ParkedForms);
   });
 
   let updatedAt = untrack(() => review.updated);

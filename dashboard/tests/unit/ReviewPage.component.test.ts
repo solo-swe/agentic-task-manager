@@ -958,6 +958,18 @@ describe('ReviewPage: the threads’ comments', () => {
     expect(screen.getByRole('button', { name: 'Show src/a.rs' }).getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('a link to a resolved comment on a page left with the Open filter should show it, all threads listed', async () => {
+    const page = data({ review: { ...data().review, reference: 'CR-resolved-link' }, chains });
+    const first = show(page);
+    await fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
+    first.unmount();
+    const { container } = show(page, { comment: 'c-t2' });
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('true'),
+    );
+    expect(list(container).querySelector('[data-chain="t2"]')).not.toBeNull();
+  });
+
   it('a chain’s place goes to it: its file in the diffs', async () => {
     const { container, onfile } = show(data({ chains }));
     await fireEvent.click(within(list(container)).getByRole('button', { name: 'src/a.rs · Line 2' }));

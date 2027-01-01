@@ -7,15 +7,18 @@
     current: number;
     more?: string | null;
     initial?: string;
+    focused?: boolean;
     onquery: (query: string) => void;
     onstep: (step: 1 | -1) => void;
     onclose: () => void;
   }
-  let { count, current, more = null, initial = '', onquery, onstep, onclose }: Props = $props();
+  let { count, current, more = null, initial = '', focused = true, onquery, onstep, onclose }: Props = $props();
 
   let query = $state(untrack(() => initial));
   let input = $state<HTMLInputElement>();
-  onMount(() => input?.focus());
+  onMount(() => {
+    if (focused) input?.focus();
+  });
 
   function onKeys(e: KeyboardEvent) {
     if (e.key === 'Escape') {
