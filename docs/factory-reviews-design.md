@@ -412,7 +412,7 @@ rules' own. The note on the task then says so, for example "Approved: by the rul
 | What | What happens | What the user sees, by example |
 |---|---|---|
 | No session listens on the review's machine | the job waits for the next one that listens there, or moves to another machine (§4) | "Waits for a session", with how to start one, and *Run it here* |
-| Still none after ten minutes | it counts as needing the user (below) | the same, and the project's count goes up |
+| Still none took the job after ten minutes, or after twenty where others were told | it counts as needing the user (below) | the same, and the project's count goes up |
 | The member isn't accepted here, or a tool is missing | no job is offered | "Can't start: Ava changed", with a link to accept |
 | The harness has no subagents | a session that didn't write the change takes the member's part itself. The one that wrote it is refused | "Waits for another session" |
 | The harness can't listen in the background | the session asks at its next turn, or when told to look | as without a session |
@@ -427,8 +427,10 @@ title bar and the project's tab, and a desktop notification when it goes up whil
 turned off in Settings. *A member that can't go on* becomes one more kind of thing in that count, with its own switch.
 A review is counted once, whatever the reason:
 
-- no session took the job for **ten minutes**. A session that just ended its watch starts it again within moments, and
-  one that is busy for some minutes takes the job after. Counting at once would call the user for nothing;
+- **no session took the job.** Where none listens, it counts after ten minutes. Where others listen on that machine,
+  they are told after ten minutes (§4), and it counts when none of them took it in another ten. A session that just
+  ended its watch starts it again within moments, and one that is busy for some minutes takes the job after. Counting
+  at once would call the user for nothing;
 - the member isn't accepted here or a tool is missing, or it stopped at the limit of rounds (§3) or of attempts (§12).
   These count at once, as only the user can settle them.
 
@@ -599,7 +601,8 @@ R1 and R2 are useful without any member: two people can review one change.
    machine on which the member was added may have no session.
 3. **Which session on that machine gets a job (§4)?** *Recommended: the one that has the member's subagent, else the one
    that answers the review. The machine's other sessions are told only when it can't, or didn't start within ten minutes.*
-4. **Does a review count as needing the user when no session took a member's job for ten minutes (§8)?** *Recommended:
-   yes, by the count and the notification that atm has already. Otherwise it waits unseen.*
+4. **Does a review count as needing the user when no session took a member's job for ten minutes, or twenty where
+   others were told (§8)?** *Recommended: yes, by the count and the notification that atm has already. Otherwise it
+   waits unseen.*
 5. **When do members stop without a word from a person (§3)?** Decided: after the number of rounds the workflow sets, five
    by default.
