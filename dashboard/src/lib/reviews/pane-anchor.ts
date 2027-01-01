@@ -65,20 +65,26 @@ export class PaneAnchor<P extends Pane = Pane> {
     this.changed.observe(within, { childList: true, subtree: true, attributes: true, characterData: true });
   }
 
-  /** What `find` finds is the anchor, where it is now; what `around` finds holds its place while it is not drawn */
+  /** What `find` finds is the anchor, where it is now; what `around` finds holds its place while it is not drawn. The
+   * reader's scrolling before it is over: a scroll after it with nothing of the reader's is not theirs */
   hold(find: Finder, around?: Finder) {
-    this.places = [find, around].flatMap((f) => {
-      const el = f?.();
-      return f && el ? [{ find: f, offset: topIn(this.pane, el) }] : [];
-    });
-    this.placedAt = this.pane.scrollTop;
+    this.readerAt = -Infinity;
+    this.place(find, around);
   }
 
   /** The anchor picked again, as after the reader's scroll */
   repick() {
     const target = this.pick(this.pane);
-    if (target) this.hold(target.find, target.around);
+    if (target) this.place(target.find, target.around);
     else this.places = [];
+  }
+
+  private place(find: Finder, around?: Finder) {
+    this.places = [find, around].flatMap((f) => {
+      const el = f?.();
+      return f && el ? [{ find: f, offset: topIn(this.pane, el) }] : [];
+    });
+    this.placedAt = this.pane.scrollTop;
   }
 
   /** The anchor scrolled back to where it was held; picked again when it is gone or the pane was scrolled since */
@@ -125,9 +131,14 @@ export class PaneAnchor<P extends Pane = Pane> {
   }
 
   private readonly read = (event: Event) => {
+    if (event.type === 'pointerdown') {
+      if ((event.target as unknown) !== this.pane) return;
+      this.pointerHeld = true;
+    } else if (event.type === 'pointerup' || event.type === 'pointercancel') {
+      if (!this.pointerHeld) return;
+      this.pointerHeld = false;
+    }
     this.readerAt = this.now();
-    if (event.type === 'pointerdown') this.pointerHeld = true;
-    else if (event.type === 'pointerup' || event.type === 'pointercancel') this.pointerHeld = false;
   };
 
   private readonly scrolled = () => {
@@ -148,8 +159,9 @@ const LINES = '[data-at], [data-line]';
 const COLUMN_LINES = ':scope > [data-at], :scope > [data-line]';
 const RUN = '.diff-run';
 const CARD = '.review-file-card';
-/** What a card holds while its diff or page is being drawn: its lines are not laid out until it is gone */
-export const DRAWING = '.diff-loading, [data-compmd="loading"]';
+/** What a card holds while its diff or page is being drawn: its lines are not laid out until it is gone. A diff's code
+ * waiting for its highlighting is not: its lines are drawn from the plain text, where they stay */
+export const DRAWING = '.diff-loading, [data-compmd="loading"]:not(.diff-code *)';
 
 type DrawingNote = { generation: number; drawing: boolean };
 const drawingSeen = { generation: 0, byCard: new WeakMap<Container, DrawingNote>() };

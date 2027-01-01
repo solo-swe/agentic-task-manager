@@ -96,7 +96,7 @@
 
   function measure() {
     if (!el) return;
-    const code = el.querySelector<HTMLElement>('.compmd-page pre > code');
+    const code = el.querySelector<HTMLElement>('.compmd-page:not([hidden]) pre > code');
     if (!code) {
       const state = el.querySelector('.compmd')?.getAttribute('data-compmd');
       if (state === 'failed' && layout?.lineHeight !== FALLBACK_LINE) layout = { top: 0, lineHeight: FALLBACK_LINE };
@@ -351,6 +351,7 @@
     --zoom: var(--diff-zoom, 1);
     --gutter: calc(var(--space-10) * var(--zoom));
     --plus: var(--space-8);
+    --bar-height: calc(var(--space-1) * 4 + var(--text-xs) * 1.6 + 3px);
     /* The room for what is behind a line (ATM-1133): its three buttons, left of the +, with Annotations on */
     --marks: 0px;
     position: relative;
@@ -393,8 +394,14 @@
     border-radius: 0;
   }
   .diff-code :global(.compmd-code-bar) {
+    box-sizing: border-box;
+    height: var(--bar-height);
     background: transparent;
     border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  }
+  /* The code as written, waiting for its turn, keeps the bar's room above its lines: they stay where they are drawn */
+  .diff-code :global(.compmd[data-compmd='loading'] > .compmd-waiting > pre) {
+    padding-top: calc(var(--bar-height) + var(--space-4));
   }
   .diff-code :global(.compmd-page .compmd-code > pre) {
     border-top: 0;

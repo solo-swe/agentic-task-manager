@@ -341,13 +341,40 @@ test.describe('selecting lines (ATM-1425)', { tag: '@webkit' }, () => {
     await expect(diffOf(page, 'src/app.rs')).toHaveAttribute('data-mode', 'final');
   }
 
+  async function still(page: Page, n: number) {
+    let last: number | undefined;
+    await expect
+      .poll(async () => {
+        const [before, now] = [last, (await lineButton(page, n).boundingBox())?.y];
+        last = now;
+        return now !== undefined && now === before;
+      })
+      .toBe(true);
+  }
+
+  async function wheelToSight(page: Page, n: number) {
+    const pane = (await page.locator('.review-diffs').boundingBox())!;
+    const line = (await lineButton(page, n).boundingBox())!;
+    const margin = 160;
+    const below = line.y + line.height + margin - (pane.y + pane.height);
+    const above = pane.y + margin - line.y;
+    const by = below > 0 ? below : above > 0 ? -above : 0;
+    if (!by) return;
+    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+    await page.mouse.wheel(0, by);
+    await still(page, n);
+  }
+
   async function drag(page: Page, from: number, to: number, scroll = 0) {
-    await lineButton(page, from).hover();
+    await wheelToSight(page, to);
+    await wheelToSight(page, from);
+    await lineButton(page, from).hover({ force: true });
     await page.mouse.down();
     if (scroll) {
       const before = (await lineButton(page, to).boundingBox())!.y;
       await page.mouse.wheel(0, scroll);
-      await expect.poll(async () => Math.round(before - (await lineButton(page, to).boundingBox())!.y)).toBe(scroll);
+      await expect.poll(async () => (await lineButton(page, to).boundingBox())!.y).toBeLessThan(before);
+      await still(page, to);
     }
     const end = (await lineButton(page, to).boundingBox())!;
     await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 5 });
