@@ -7,12 +7,12 @@ atm brings, how they were chosen, and how the list changes. The list is a data f
 ## 1. In short
 
 1. **58 capabilities in nine groups,** each with an ID, a label and a line saying what it covers (§2).
-2. **One gets in when it changes who should do or review a task** (§3). A kind of task, a role, a level, a tool and
-   the act of reviewing don't.
+2. **One gets in when it changes who should do or review a task** (§3). A kind of task, a role, a level and a tool
+   don't. An act, such as reviewing, does only when it takes an ability that those who know the subject don't have.
 3. **Two open vocabularies were read whole,** OASF and Linguist. 50 capabilities name an entry in one of them (§4).
 4. **Tried on 67 finished tasks of this project** by two agents that didn't see each other's choices. They chose the
    same on 49. Where they didn't, one of them mostly named one capability more (§5).
-5. **An ID is for good.** It is never removed, reused or given another meaning (§6).
+5. **An ID is for good** once a release of atm has brought it. It is never removed, reused or given another meaning (§6).
 
 ## 2. The list
 
@@ -50,10 +50,14 @@ three. Three rules settle most cases:
 | Test | In, for example | Out, for example |
 |---|---|---|
 | **It changes who should do or review a task** | `desktop-apps`: what differs between Windows and macOS isn't known to everybody who writes Rust | *dependency updates*: whoever knows the language can do them |
-| **It is a subject, and not an act** | `architecture` | *code review*, *design review*: a step asks for a review, and the capability says of what |
+| **It is a subject, or an act that takes an ability of its own,** which those who know the subject don't have | `architecture`, a subject; `fact-checking`, as being able to write doesn't include it | *code review*, *design review*: they take knowing the language or the architecture, and nothing else |
 | **It isn't told by something else atm has** | `security` | *senior* (a level), *tester* (a role), *bugfix* (a task type), *Playwright* (a tool) |
 | **It can be told from its neighbors in a line** | `containers` and `virtual-machines` | *visual design* beside `ux`: no line kept them apart |
 | **It is wider than one product,** unless that product is a field of its own | `kubernetes` | *Terraform* and *Ansible*: both are `infrastructure-as-code` |
+
+**Five acts are in by the second test:** `manual-testing`, `editing`, `fact-checking`, `translation` and `research`.
+Somebody can know a subject well and do none of them well. A review is asked for by the step, and the capability says
+of what.
 
 **How finely to divide** follows from the first test. Languages are separate, as few know many of them. TypeScript and
 JavaScript are one, as whoever reviews one can review the other. C and C++ are two, as that doesn't hold for them.
@@ -135,6 +139,9 @@ framework: three in Svelte, where one also named `typescript`, and ATM-702, a ba
 
 ## 6. How the list changes
 
+**These rules hold from the first release of atm that brings the list.** Until then anything in it may change, and it
+stays at 1.0.0, so that a mistake found while the types are built doesn't stay in everybody's list.
+
 | Change | Allowed | Version |
 |---|---|---|
 | A new capability | yes | 1.1.0, the middle number |
@@ -148,7 +155,7 @@ framework: three in Svelte, where one also named `typescript`, and ATM-702, a ba
 - **The identity** is the prefix `atm:` and the ID, as in `atm:rust`. So it isn't written for each one in the file.
 - **A release of atm takes in the list as it is in the file** and looks nothing up. The changelog names what is new.
   What a new version does to a project that has a capability of the same name is in §2.5 of the team's design.
-- **A test holds the rules:** every ID of an earlier version is still there, IDs are well formed and there once, and
+- **A test holds the rules:** every ID of a released version is still there, IDs are well formed and there once, and
   each has a label, a line and a group. It comes with the types (task 1 of §12 there).
 
 ## 7. A public repository
@@ -171,6 +178,6 @@ The prefix stays `atm:` there, as members already carry it. The repository is cr
 
 1. **Is a long list right, with 58 and not about 20?** *Recommended: yes. Only the ones in use are in a project, and a
    capability from the list means the same everywhere, which one that each project adds doesn't.*
-2. **May reviewing be no capability of its own?** *Recommended: yes. `design-review` is `architecture`, and the step says
-   that it is a review.*
+2. **May reviewing code or a design be no capability of its own (§3)?** *Recommended: yes. Whoever knows the
+   architecture can review one, and the step says that it is a review.*
 3. **Is the public repository as proposed (§7), once its time has come?** *Recommended: yes.*

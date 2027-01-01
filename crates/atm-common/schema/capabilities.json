@@ -1,5 +1,5 @@
 {
-  "description": "The capabilities atm brings: what a member of a team can do that a task or a step can need (docs/capabilities-research.md). A capability's identity is the prefix and its ID, as in atm:rust. An ID is never removed, reused or given another meaning. One that is no longer proposed gets \"retired\", the version that retired it, and \"instead\", the IDs to use for it.",
+  "description": "The capabilities atm brings: what a member of a team can do that a task or a step can need (docs/capabilities-research.md). A capability's identity is the prefix and its ID, as in atm:rust. Once a release of atm has brought an ID, it is never removed, reused or given another meaning. One that is no longer proposed gets \"retired\", the version that retired it, and \"instead\", the IDs to use for it.",
   "license": "Apache-2.0",
   "version": "1.0.0",
   "identity_prefix": "atm:",
@@ -44,7 +44,7 @@
     { "id": "vue", "label": "Vue", "group": "frameworks", "covers": "Components and state in Vue, with the TypeScript or JavaScript in and beside them.", "entries": { "linguist": ["Vue"] } },
 
     { "id": "web", "label": "Web pages", "group": "software", "covers": "HTML, CSS and how browsers behave: layout, styling, scrolling, focus. Named beside a framework when that is the hard part of the work.", "entries": { "oasf": [60201, 60202], "linguist": ["HTML", "CSS"] } },
-    { "id": "backend", "label": "Servers", "group": "software", "covers": "Services that answer requests: routes, sessions, queues, load. Not the design of their interface.", "entries": { "oasf": [60204] } },
+    { "id": "backend", "label": "Backend", "group": "software", "covers": "Services that answer requests: routes, sessions, queues, load. Not the design of their interface.", "entries": { "oasf": [60204] } },
     { "id": "desktop-apps", "label": "Desktop apps", "group": "software", "covers": "Apps for Windows, macOS or Linux: windows, menus, installers and what differs between the systems." },
     { "id": "mobile-apps", "label": "Mobile apps", "group": "software", "covers": "Apps for phones and tablets, and how they reach the stores.", "entries": { "oasf": [603] } },
     { "id": "databases", "label": "Databases and storage", "group": "software", "covers": "How data is kept, in a database or in files: schemas, queries, migrations, transactions, locks, syncing copies. Not code that only reads or writes through a store.", "entries": { "oasf": [801, 802] } },
