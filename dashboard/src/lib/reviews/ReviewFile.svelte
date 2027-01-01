@@ -1,7 +1,8 @@
 <script lang="ts" module>
   /** How far past the view a card is made ahead of being scrolled to, in pixels */
+  import { DRAWING } from './pane-anchor';
+
   export const MARGIN = 800;
-  const DRAWING = '.diff-loading, [data-compmd="loading"]';
   /** How far past the view a made card keeps its diff before giving it back (ATM-587), in pixels: well past MARGIN, so
    * a card near the edge isn't made and given back as the view moves a little */
   export const FAR = 3200;
@@ -83,7 +84,6 @@
     docStyle = null,
     root = null,
     wanted = false,
-    frozen = false,
     imageAt,
     onfold,
     onviewed,
@@ -121,7 +121,6 @@
     docStyle?: string | null;
     root?: HTMLElement | null;
     wanted?: boolean;
-    frozen?: boolean;
     imageAt?: (revision: string, path: string) => string;
     onfold: () => void;
     onviewed: () => void;
@@ -153,14 +152,6 @@
   const drafting = $derived(!!drafts && drafts.pending > 0);
 
   let el = $state<HTMLElement>();
-  let frozenAt = $state<number | null>(null);
-  $effect.pre(() => {
-    const on = frozen;
-    untrack(() => {
-      if (on && frozenAt === null && el) frozenAt = el.getBoundingClientRect().height;
-      else if (!on && frozenAt !== null) frozenAt = null;
-    });
-  });
   let near = $state(typeof IntersectionObserver === 'undefined');
   $effect(() => {
     if (wanted) near = true;
@@ -230,10 +221,6 @@
 <section
   class="review-file-card"
   class:folded
-  class:frozen={frozenAt !== null}
-  style:height={frozenAt !== null ? `${frozenAt}px` : undefined}
-  style:min-height={frozenAt !== null ? `${frozenAt}px` : undefined}
-  style:max-height={frozenAt !== null ? `${frozenAt}px` : undefined}
   bind:this={el}
   data-file={file.path}
   data-pending={!folded && !near && !file.binary && !moved ? '' : undefined}
@@ -417,11 +404,6 @@
        laying out those near the view costs nothing measurable). Never shrunk (ATM-615) */
     flex: none;
   }
-  /* A card above the file a jump went to, while it is held there (ATM-693): its height kept as it was, its content
-     clipped to it, so nothing above the held file changes size; out of view above it, so not seen */
-  .review-file-card.frozen {
-    overflow: clip;
-  }
   /* A card not made yet stands at its estimate, an empty box (ATM-646): contained, so a restyle or repaint of the rest
      of the review has nothing to do in it; a long review is mostly these (CMD CR-7: ~500,000 px). Empty, so none of
      ATM-620's leak (that was content-visibility keeping made cards' old layout) */
@@ -433,9 +415,11 @@
      its CompMD page drew, the review 12,000 px shorter for that moment: the pane, pushed to its new end, was thrown to
      the review's end by WebKit's scroll anchoring once the document was drawn. Only a card drawn before holds while
      its page draws (ATM-1367): a first one's estimate is a guess, and its drop to the height drawn moved a file just
-     jumped to */
+     jumped to. ATM-1490: before its page is there, a card drawn before stood at its file's head alone, and the pane
+     held the reader's place through a drop and a climb of the whole document above */
   .review-file-body:has(:global(.diff-loading)),
-  .review-file-body.remade:has(:global([data-compmd='loading'])) {
+  .review-file-body.remade:has(:global([data-compmd='loading'])),
+  .review-file-body.remade:has(:global(.diff-view)):not(:has(:global([data-compmd]))) {
     min-height: var(--card-estimate);
   }
   .review-file-head {

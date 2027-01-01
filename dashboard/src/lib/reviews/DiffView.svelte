@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import type { ProjectDocument } from '$generated/api';
   import { textOf, type DocumentSource } from '../documents/source';
   import type { FileAnnotator } from './annotations';
@@ -29,6 +29,7 @@
   import type { ReviewLines, Side } from '$generated/api';
   import type { Chain, LineSelection } from './types';
   import { otherLines } from './page';
+  import { laidOut, paneAnchor } from './pane-anchor';
   import { forgetUnsent, keepsUnsent } from './unsent';
   import { keymap } from '../keymap.svelte';
   import { keyLabel } from '../shortcuts';
@@ -253,6 +254,7 @@
   const changesIn = (block: number, first: number, count: number) =>
     Array.from({ length: count }, (_, i) => i).filter((i) => startKeys.has(`${block}-${first + i}`));
 
+  const anchor = paneAnchor();
   let picked = $state<{ block: number; side: Side; at: number; from: number; to: number } | null>(null);
   let dragging = $state(false);
   let draft = $state('');
@@ -263,22 +265,15 @@
     if (extend && p && p.block === block && p.side === s) {
       picked = { ...p, from: Math.min(p.from, row), to: Math.max(p.to, row) };
     } else {
-      const top = () => root?.querySelector(`[data-row="${block}-${row}"]`)?.getBoundingClientRect().top ?? 0;
-      const before = top();
+      anchor?.current?.hold(
+        () => laidOut(root?.querySelector(`[data-row="${block}-${row}"]`) ?? null),
+        () => root?.closest('.review-file-card') ?? null,
+      );
       keepAsDraft();
       picked = { block, side: s, at: row, from: row, to: row };
-      void tick().then(() => (scrollerOf(root).scrollTop += top() - before));
     }
     dragging = true;
   }
-
-  const scrollerOf = (el?: Element | null): Element =>
-    !el?.parentElement
-      ? document.documentElement
-      : el.parentElement.scrollHeight > el.parentElement.clientHeight &&
-          /auto|scroll/.test(getComputedStyle(el.parentElement).overflowY)
-        ? el.parentElement
-        : scrollerOf(el.parentElement);
 
   function over(block: number, s: Side, row: number) {
     const p = picked;

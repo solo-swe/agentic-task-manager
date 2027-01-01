@@ -53,6 +53,7 @@
     type FileScope,
   } from './page';
   import { foldsFor } from './thread-folds.svelte';
+  import { lineAtTop, PaneAnchor, providePaneAnchor } from './pane-anchor';
   import { reviewFiles } from './shown-files.svelte';
   import { TOAST_MS, type UpdatesNotice } from './updates';
   import { fly } from 'svelte/transition';
@@ -191,7 +192,6 @@
   const files = $derived(treeOrder(scopedFiles(view.files, scope)));
   const others = $derived(hasOthers(view.files));
   const owned = $derived(view.files.some((f) => f.review_lines));
-  const live = $derived(review.status === 'live');
   const rounds = $derived(page.rounds.map((r) => r.number));
   let seen = $state.raw<ReadState>(
     untrack(() =>
@@ -367,16 +367,13 @@
         : null;
       if (el && (mark || !thread?.anchor.path)) {
         commentShown = id;
-        if (pinned) {
-          release();
-          await tick();
-        }
         for (const old of document.querySelectorAll('.review-comment-in-view'))
           old.classList.remove('review-comment-in-view');
         el.classList.add('review-comment-in-view');
         el.scrollIntoView({ block: 'nearest' });
         mark?.classList.add('review-comment-in-view');
         mark?.scrollIntoView({ block: 'center' });
+        if (mark) anchor.current?.hold(() => (mark.isConnected ? mark : null));
         return;
       }
       await new Promise((r) => requestAnimationFrame(r));
@@ -423,7 +420,6 @@
     const card = cards().find((c) => c.getBoundingClientRect().bottom > box.top + 48);
     atFile = card?.dataset.file ?? null;
   }
-  let reading: Place | null = null;
   function firstInView(): Place | null {
     const el = list;
     if (!el?.isConnected) return null;
@@ -431,19 +427,8 @@
     const card = cards().find((c) => c.getBoundingClientRect().bottom > top + 1);
     return card?.dataset.file ? { path: card.dataset.file, top: card.getBoundingClientRect().top - top } : null;
   }
-  function remember() {
-    reading = firstInView();
-  }
-  function keepReading() {
-    const el = list;
-    const card = reading ? cardOf(reading.path) : null;
-    if (!el || !card || !reading) return remember();
-    const off = card.getBoundingClientRect().top - el.getBoundingClientRect().top - reading.top;
-    if (Math.abs(off) >= 1) el.scrollTop += off;
-  }
   let scrolling = 0;
   function onscroll() {
-    if (live) remember();
     if (scrolling) return;
     scrolling = requestAnimationFrame(() => {
       scrolling = 0;
@@ -478,10 +463,10 @@
     opened = true;
     holdNearCards();
     wanted = path;
-    pinOffset = at;
     await tick();
     toTop(cardOf(path), at);
-    atFile = chosen = pinned = path;
+    anchor.current?.hold(() => cardOf(path));
+    atFile = chosen = path;
     writing?.();
     if (address) writing = whenIdle(() => (comment ? onfile(path, comment) : onfile(path)));
   }
@@ -489,38 +474,23 @@
   $effect(() => reviewFiles.hold(review.reference, { files, atFile, show: (path) => void showFile(path) }));
   onDestroy(() => reviewFiles.release(untrack(() => review.reference)));
 
-  let pinned = $state<string | null>(null);
-  let pinOffset = 0;
-  const pinnedAt = $derived(pinned === null ? -1 : files.findIndex((f) => f.path === pinned));
-  function release() {
+  const anchor = providePaneAnchor();
+  $effect(() => {
     const el = list;
-    const card = pinned ? cardOf(pinned) : null;
-    const before = card ? card.getBoundingClientRect().top : null;
-    pinned = null;
-    if (!el || !card || before === null) return;
-    void tick().then(() => {
-      const off = card.getBoundingClientRect().top - before;
-      if (Math.abs(off) >= 1) el.scrollTop += off;
-    });
-  }
+    if (!el) return;
+    const kept = new PaneAnchor(el, lineAtTop);
+    anchor.current = kept;
+    kept.repick();
+    return () => {
+      kept.destroy();
+      anchor.current = null;
+    };
+  });
   $effect(() => {
     const el = list;
     void files;
     if (!el) return;
-    const unpin = () => {
-      if (pinned) release();
-    };
-    const settle = new ResizeObserver(() => {
-      if (pinned) toTop(cardOf(pinned), pinOffset);
-      else if (live) keepReading();
-    });
-    for (const card of el.querySelectorAll('.review-file-card')) settle.observe(card);
-    const events = ['wheel', 'touchstart', 'mousedown', 'keydown'] as const;
-    for (const name of events) el.addEventListener(name, unpin, { passive: true });
-    return () => {
-      settle.disconnect();
-      for (const name of events) el.removeEventListener(name, unpin);
-    };
+    anchor.current?.watch([el, ...el.querySelectorAll('.review-file-card')], el);
   });
   let opened = false;
   $effect(() => {
@@ -560,7 +530,6 @@
   }
   async function jump(back: boolean, kind: keyof typeof TARGETS = 'change') {
     holdNearCards();
-    if (pinned) release();
     await tick();
     if (!list) return;
     const target = TARGETS[kind];
@@ -574,6 +543,8 @@
     if (to.matches('.review-file-card')) {
       wanted = (to as HTMLElement).dataset.file ?? null;
       to.scrollIntoView({ block: 'start' });
+      const card = to;
+      anchor.current?.hold(() => (card.isConnected ? card : null));
       const found = await marksOf(to as HTMLElement, target.inside);
       to = back ? found.at(-1) : found[0];
       if (!to) return;
@@ -581,6 +552,8 @@
     for (const old of list.querySelectorAll('.review-current-change')) old.classList.remove('review-current-change');
     to.classList.add('review-current-change');
     to.scrollIntoView({ block: 'center' });
+    const landed = to;
+    anchor.current?.hold(() => (landed.isConnected ? landed : null));
     at = to;
     chosen = null;
     findTop();
@@ -625,10 +598,10 @@
     const range = found[foundAt];
     const el = list;
     if (!range || !el) return;
-    if (pinned) release();
     const [box, view] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
     if (box.top >= view.top + 48 && box.bottom <= view.bottom - 16) return;
     el.scrollTop += box.top - view.top - view.height / 3;
+    anchor.current?.hold(() => (range.startContainer.isConnected ? range : null));
   }
   function elsewhereFrom(step: 1 | -1): string | null {
     if (!foundElsewhere.length) return null;
@@ -1061,14 +1034,7 @@
         </div>
         {#if !threadsOpen}{@render threadsToggle()}{/if}
       </div>
-      <div
-        class="review-diffs"
-        class:live
-        class:held={pinned !== null}
-        bind:this={list}
-        {onscroll}
-        style:--diff-zoom={zoom === 100 ? null : zoom / 100}
-      >
+      <div class="review-diffs" bind:this={list} {onscroll} style:--diff-zoom={zoom === 100 ? null : zoom / 100}>
         {#if finding}
           <!-- The find bar (ATM-794): at the diffs' top right as they scroll, taking no room -->
           <div class="review-find">
@@ -1082,7 +1048,7 @@
             />
           </div>
         {/if}
-        {#each files as f, i (f.path)}
+        {#each files as f (f.path)}
           <ReviewFile
             file={f}
             {imageAt}
@@ -1103,7 +1069,6 @@
             {docStyle}
             root={list}
             wanted={f.path === wanted}
-            frozen={pinnedAt >= 0 && i < pinnedAt}
             onfold={() => (folds = { ...folds, [f.path]: !folded(f) })}
             onviewed={() => toggleViewed(f)}
             oncomment={(picked, body) => oncomment({ path: f.path, picked, body })}
@@ -1625,12 +1590,9 @@
   .review-splitter:focus-visible {
     outline: none;
   }
-  /* A live review's pane keeps the place read itself (ATM-687, keepReading): the browser's scroll anchoring off */
-  .review-diffs.live,
-  .review-diffs.held {
-    overflow-anchor: none;
-  }
+  /* The pane keeps its place itself, one anchor held (ATM-1490, pane-anchor.ts): the browser's scroll anchoring off */
   .review-diffs {
+    overflow-anchor: none;
     flex: 1;
     min-height: 0;
     overflow: auto;

@@ -622,7 +622,7 @@ describe('ReviewPage: Diffs', () => {
     expect(onviewed).toHaveBeenCalledWith(expect.objectContaining({ path: 'src/b.rs' }));
   });
 
-  it('the file gone to stays at the top while the cards around it grow, until the user scrolls', async () => {
+  it('the file gone to stays at the top while the cards above it grow, and after the reader scrolls, what they left there stays', async () => {
     const resized: ResizeObserverCallback[] = [];
     vi.stubGlobal(
       'ResizeObserver',
@@ -645,16 +645,17 @@ describe('ReviewPage: Diffs', () => {
       expect(topOf('src/a.rs')).toBe(0);
       grow(300);
       expect(topOf('src/a.rs')).toBe(0);
-      await fireEvent.wheel(list);
+      list.scrollTop += 100;
+      await fireEvent.scroll(list);
       grow(300);
-      expect(topOf('src/a.rs')).toBe(300);
+      expect(topOf('src/a.rs')).toBe(-100);
       await fireEvent.keyDown(window, { key: ']' });
       grow(300);
       expect(topOf('src/b.rs')).toBe(0);
       await fireEvent.click(screen.getByRole('button', { name: 'Next change' }));
-      const at = list.scrollTop;
+      const at = topOf('src/b.rs');
       grow(300);
-      expect(list.scrollTop).toBe(at);
+      expect(topOf('src/b.rs')).toBe(at);
     } finally {
       vi.unstubAllGlobals();
     }
