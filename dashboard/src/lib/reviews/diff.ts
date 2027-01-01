@@ -63,6 +63,12 @@ export interface SplitRow {
   newText: string | null;
 }
 
+/** A row's place in the file, the same in every layout and however its blocks are cut: its number on the new side,
+ * or on the old side for a line removed */
+export function lineKey(row: { old: number | null; new: number | null }): string {
+  return row.new !== null ? `n${row.new}` : `o${row.old}`;
+}
+
 /** A row of the unified view: one line, of one side or both */
 export interface UnifiedRow {
   kind: 'context' | 'removed' | 'added';

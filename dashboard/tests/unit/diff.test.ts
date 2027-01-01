@@ -7,6 +7,7 @@ import {
   foldKey,
   foldOver,
   isDiffMode,
+  lineKey,
   linesOf,
   linesUnder,
   nextChange,
@@ -16,6 +17,17 @@ import {
   splitBlocks,
   unifiedBlocks,
 } from '../../src/lib/reviews/diff';
+
+describe('a line’s key', () => {
+  it('should be its new number when it has one, in a context, added or changed line alike', () => {
+    expect(lineKey({ old: 4, new: 6 })).toBe('n6');
+    expect(lineKey({ old: null, new: 6 })).toBe('n6');
+  });
+
+  it('should be its old number when it was removed', () => {
+    expect(lineKey({ old: 4, new: null })).toBe('o4');
+  });
+});
 
 const NEW =
   ['one', 'two', 'THREE', 'four', 'five', 'six', 'seven', 'eight a', 'eight b', 'nine', 'ten'].join('\n') + '\n';

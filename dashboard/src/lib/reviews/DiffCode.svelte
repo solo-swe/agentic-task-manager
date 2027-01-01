@@ -6,6 +6,8 @@
     old: number | null;
     new: number | null;
     kind: 'context' | 'removed' | 'added' | 'changed' | 'pad';
+    /** The line's place in the file, the same in every layout and however its blocks are cut (`lineKey`) */
+    at?: string;
   }
 </script>
 
@@ -288,6 +290,7 @@
         class:commented={isMarked(i)}
         class:other={others?.has(i)}
         data-row={keys[i]}
+        data-at={line.kind === 'pad' ? undefined : line.at}
         data-change={starts.has(i) ? '' : undefined}
         style:top="{row.top}px"
         style:height="{row.height}px"

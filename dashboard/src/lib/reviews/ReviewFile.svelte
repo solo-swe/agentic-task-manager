@@ -1,7 +1,7 @@
 <script lang="ts" module>
-  /** How far past the view a card is made ahead of being scrolled to, in pixels */
   import { DRAWING } from './pane-anchor';
 
+  /** How far past the view a card is made ahead of being scrolled to, in pixels */
   export const MARGIN = 800;
   /** How far past the view a made card keeps its diff before giving it back (ATM-587), in pixels: well past MARGIN, so
    * a card near the edge isn't made and given back as the view moves a little */

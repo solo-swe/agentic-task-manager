@@ -16,6 +16,7 @@
     finalBlocks,
     foldKey,
     foldOver,
+    lineKey,
     nextChange,
     parseHunks,
     rowsOf,
@@ -248,9 +249,9 @@
           : (s === 'old') === (r.kind === 'removed')
             ? r.kind
             : 'pad';
-      return { text, old: s === 'old' ? r.old : null, new: s === 'new' ? r.new : null, kind };
+      return { text, old: s === 'old' ? r.old : null, new: s === 'new' ? r.new : null, kind, at: lineKey(r) };
     });
-  const unifiedLines = (rows: UnifiedRow[]): CodeLine[] => rows.map((r) => ({ ...r }));
+  const unifiedLines = (rows: UnifiedRow[]): CodeLine[] => rows.map((r) => ({ ...r, at: lineKey(r) }));
   const changesIn = (block: number, first: number, count: number) =>
     Array.from({ length: count }, (_, i) => i).filter((i) => startKeys.has(`${block}-${first + i}`));
 
@@ -265,8 +266,9 @@
     if (extend && p && p.block === block && p.side === s) {
       picked = { ...p, from: Math.min(p.from, row), to: Math.max(p.to, row) };
     } else {
+      const at = root?.querySelector(`[data-row="${block}-${row}"]`)?.getAttribute('data-at');
       anchor?.current?.hold(
-        () => laidOut(root?.querySelector(`[data-row="${block}-${row}"]`) ?? null),
+        () => laidOut(at ? (root?.querySelector(`[data-at="${at}"]`) ?? null) : null),
         () => root?.closest('.review-file-card') ?? null,
       );
       keepAsDraft();
