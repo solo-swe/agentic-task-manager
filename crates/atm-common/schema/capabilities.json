@@ -1,0 +1,89 @@
+{
+  "description": "The capabilities atm brings: what a member of a team can do that a task or a step can need (docs/capabilities-research.md). A capability's identity is the prefix and its ID, as in atm:rust. An ID is never removed, reused or given another meaning. One that is no longer proposed gets \"retired\", the version that retired it, and \"instead\", the IDs to use for it.",
+  "license": "Apache-2.0",
+  "version": "1.0.0",
+  "identity_prefix": "atm:",
+  "vocabularies": {
+    "oasf": { "version": "1.2.0", "license": "Apache-2.0", "url": "https://schema.oasf.outshift.com" },
+    "linguist": { "version": "9.8.2", "license": "MIT", "url": "https://github.com/github-linguist/linguist" }
+  },
+  "groups": [
+    { "id": "languages", "label": "Languages" },
+    { "id": "frameworks", "label": "Frameworks" },
+    { "id": "software", "label": "Building software" },
+    { "id": "design", "label": "Design" },
+    { "id": "testing", "label": "Testing" },
+    { "id": "operations", "label": "Delivery and operations" },
+    { "id": "ai-data", "label": "AI and data" },
+    { "id": "words", "label": "Words" },
+    { "id": "product", "label": "Product and process" }
+  ],
+  "capabilities": [
+    { "id": "c", "label": "C", "group": "languages", "covers": "Code in C.", "entries": { "linguist": ["C"] } },
+    { "id": "cpp", "label": "C++", "group": "languages", "covers": "Code in C++.", "entries": { "linguist": ["C++"] } },
+    { "id": "csharp", "label": "C#", "group": "languages", "covers": "Code in C# and its .NET libraries.", "entries": { "linguist": ["C#"] } },
+    { "id": "dart", "label": "Dart", "group": "languages", "covers": "Code in Dart, Flutter's included.", "entries": { "linguist": ["Dart"] } },
+    { "id": "elixir", "label": "Elixir", "group": "languages", "covers": "Code in Elixir.", "entries": { "linguist": ["Elixir"] } },
+    { "id": "go", "label": "Go", "group": "languages", "covers": "Code in Go.", "entries": { "linguist": ["Go"] } },
+    { "id": "java", "label": "Java", "group": "languages", "covers": "Code in Java.", "entries": { "linguist": ["Java"] } },
+    { "id": "kotlin", "label": "Kotlin", "group": "languages", "covers": "Code in Kotlin.", "entries": { "linguist": ["Kotlin"] } },
+    { "id": "objective-c", "label": "Objective-C", "group": "languages", "covers": "Code in Objective-C.", "entries": { "linguist": ["Objective-C"] } },
+    { "id": "php", "label": "PHP", "group": "languages", "covers": "Code in PHP.", "entries": { "linguist": ["PHP"] } },
+    { "id": "powershell", "label": "PowerShell", "group": "languages", "covers": "Scripts in PowerShell.", "entries": { "linguist": ["PowerShell"] } },
+    { "id": "python", "label": "Python", "group": "languages", "covers": "Code in Python.", "entries": { "linguist": ["Python"] } },
+    { "id": "ruby", "label": "Ruby", "group": "languages", "covers": "Code in Ruby.", "entries": { "linguist": ["Ruby"] } },
+    { "id": "rust", "label": "Rust", "group": "languages", "covers": "Code in Rust.", "entries": { "linguist": ["Rust"] } },
+    { "id": "scala", "label": "Scala", "group": "languages", "covers": "Code in Scala.", "entries": { "linguist": ["Scala"] } },
+    { "id": "shell", "label": "Shell", "group": "languages", "covers": "Scripts for Unix shells, such as Bash.", "entries": { "linguist": ["Shell"] } },
+    { "id": "swift", "label": "Swift", "group": "languages", "covers": "Code in Swift.", "entries": { "linguist": ["Swift"] } },
+    { "id": "typescript", "label": "TypeScript and JavaScript", "group": "languages", "covers": "Code in TypeScript or JavaScript that isn't part of a framework's components, with its packages.", "entries": { "linguist": ["TypeScript", "JavaScript"] } },
+
+    { "id": "angular", "label": "Angular", "group": "frameworks", "covers": "Components and state in Angular, with the TypeScript in and beside them." },
+    { "id": "react", "label": "React", "group": "frameworks", "covers": "Components and state in React, with the TypeScript or JavaScript in and beside them." },
+    { "id": "svelte", "label": "Svelte", "group": "frameworks", "covers": "Components and state in Svelte, with the TypeScript or JavaScript in and beside them.", "entries": { "linguist": ["Svelte"] } },
+    { "id": "vue", "label": "Vue", "group": "frameworks", "covers": "Components and state in Vue, with the TypeScript or JavaScript in and beside them.", "entries": { "linguist": ["Vue"] } },
+
+    { "id": "web", "label": "Web pages", "group": "software", "covers": "HTML, CSS and how browsers behave: layout, styling, scrolling, focus. Named beside a framework when that is the hard part of the work.", "entries": { "oasf": [60201, 60202], "linguist": ["HTML", "CSS"] } },
+    { "id": "backend", "label": "Servers", "group": "software", "covers": "Services that answer requests: routes, sessions, queues, load. Not the design of their interface.", "entries": { "oasf": [60204] } },
+    { "id": "desktop-apps", "label": "Desktop apps", "group": "software", "covers": "Apps for Windows, macOS or Linux: windows, menus, installers and what differs between the systems." },
+    { "id": "mobile-apps", "label": "Mobile apps", "group": "software", "covers": "Apps for phones and tablets, and how they reach the stores.", "entries": { "oasf": [603] } },
+    { "id": "databases", "label": "Databases and storage", "group": "software", "covers": "How data is kept, in a database or in files: schemas, queries, migrations, transactions, locks, syncing copies. Not code that only reads or writes through a store.", "entries": { "oasf": [801, 802] } },
+    { "id": "version-control", "label": "Version control", "group": "software", "covers": "Git beyond daily use: merges, hooks, rewriting history, and programs that drive it.", "entries": { "oasf": [610] } },
+    { "id": "performance", "label": "Performance", "group": "software", "covers": "Finding by measurement why something is slow or uses too much, and fixing it." },
+    { "id": "security", "label": "Security", "group": "software", "covers": "How software can be misused, and what prevents it: threats, permissions, secrets, untrusted input. Taking a fixed version of a dependency belongs to its language.", "entries": { "oasf": [1001, 1004] } },
+
+    { "id": "architecture", "label": "Architecture", "group": "design", "covers": "How a system is divided into parts, and the rules between them: deciding it, or judging whether a change keeps to it.", "entries": { "oasf": [609] } },
+    { "id": "api-design", "label": "API design", "group": "design", "covers": "The shape of an interface that others build on, such as HTTP routes, a library, or commands and their output: deciding or judging it, where more changes than one more field or option.", "entries": { "oasf": [60401] } },
+    { "id": "ux", "label": "User experience", "group": "design", "covers": "Whether people can do what they came for: flows, screens, wording, how things look. Deciding it where it is still open, or judging it." },
+    { "id": "accessibility", "label": "Accessibility", "group": "design", "covers": "Use by keyboard, screen reader, and with low vision or reduced motion.", "entries": { "oasf": [60206] } },
+
+    { "id": "unit-testing", "label": "Unit and integration testing", "group": "testing", "covers": "Such tests as the work itself, as in raising coverage, and what tests share. The tests that come with a change belong to its language.", "entries": { "oasf": [60501] } },
+    { "id": "e2e-testing", "label": "End-to-end testing", "group": "testing", "covers": "Automated tests that drive the whole product as a user does, in a browser or an app.", "entries": { "oasf": [60502] } },
+    { "id": "manual-testing", "label": "Manual testing", "group": "testing", "covers": "Trying the running product by hand, and reporting what was seen." },
+
+    { "id": "ci", "label": "CI", "group": "operations", "covers": "The pipelines that build, check and publish on a server.", "entries": { "oasf": [904] } },
+    { "id": "release-management", "label": "Releases", "group": "operations", "covers": "Taking a version out: its number, changelog, packages, signing, publishing and what to check before.", "entries": { "oasf": [90502] } },
+    { "id": "containers", "label": "Containers", "group": "operations", "covers": "Container images and running them, as with Docker.", "entries": { "oasf": [901] } },
+    { "id": "kubernetes", "label": "Kubernetes", "group": "operations", "covers": "Running containers on a Kubernetes cluster.", "entries": { "oasf": [902] } },
+    { "id": "virtual-machines", "label": "Virtual machines", "group": "operations", "covers": "Setting up and driving virtual machines, such as one with Windows to test on." },
+    { "id": "cloud", "label": "Cloud platforms", "group": "operations", "covers": "Services of a cloud provider: choosing, setting up, their cost.", "entries": { "oasf": [906] } },
+    { "id": "infrastructure-as-code", "label": "Infrastructure as code", "group": "operations", "covers": "Machines, networks and services described in files, as with Terraform or Ansible.", "entries": { "oasf": [903] } },
+    { "id": "observability", "label": "Observability", "group": "operations", "covers": "Logs, metrics, traces and alerts of a running system.", "entries": { "oasf": [908] } },
+
+    { "id": "agent-instructions", "label": "Instructions for agents", "group": "ai-data", "covers": "Text that agents act on: skills, prompts, briefs, and reference written for them.", "entries": { "oasf": [705] } },
+    { "id": "ai-applications", "label": "AI applications", "group": "ai-data", "covers": "Software built on language models: agents, tools for them, retrieval, and measuring how good the answers are.", "entries": { "oasf": [706, 708, 710] } },
+    { "id": "machine-learning", "label": "Machine learning", "group": "ai-data", "covers": "Training, tuning and serving models.", "entries": { "oasf": [701, 702, 704] } },
+    { "id": "data-engineering", "label": "Data engineering", "group": "ai-data", "covers": "Pipelines that collect, clean and move data, and warehouses.", "entries": { "oasf": [804, 805, 806] } },
+    { "id": "data-analysis", "label": "Data analysis", "group": "ai-data", "covers": "Answering questions from data, with statistics and charts.", "entries": { "oasf": [807, 809] } },
+
+    { "id": "documentation", "label": "Documentation", "group": "words", "covers": "Text that explains a product to its users or developers: guides, reference, help. For agents, see Instructions for agents.", "entries": { "oasf": [608, 110104] } },
+    { "id": "writing", "label": "Writing", "group": "words", "covers": "Other prose: a book, an article, a talk.", "entries": { "oasf": [1101] } },
+    { "id": "editing", "label": "Editing", "group": "words", "covers": "Improving what someone else wrote: structure, clarity, style, mistakes.", "entries": { "oasf": [1102] } },
+    { "id": "fact-checking", "label": "Fact checking", "group": "words", "covers": "Comparing what a text says with its sources.", "entries": { "oasf": [130203] } },
+    { "id": "translation", "label": "Translation", "group": "words", "covers": "Taking text from one human language to another, a product's included.", "entries": { "oasf": [104] } },
+
+    { "id": "product-management", "label": "Product management", "group": "product", "covers": "What to build and why: requirements, priorities, what is in a release.", "entries": { "oasf": [1207] } },
+    { "id": "research", "label": "Research", "group": "product", "covers": "Finding something out and reporting it: trying a technology, comparing options, reading sources, with a recommendation.", "entries": { "oasf": [130107] } },
+    { "id": "workflows", "label": "Workflows", "group": "product", "covers": "How a team's work goes from start to done: steps, reviews, and improving them from what happened. Not software about such work." }
+  ]
+}

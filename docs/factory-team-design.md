@@ -57,10 +57,10 @@ person's record is accepted like an agent's (§6.1): a changed name could let an
 
 Both are vocabularies of the project, as task types are: a list of values with an ID and a label.
 
-**Capabilities** also have a line saying what they cover, which helps an agent choose the right one. The list atm
-brings comes from research (ATM-1481, §2.5). A first sketch of it: `rust`, `typescript`, `svelte`, `web`, `python`,
-`api-design`, `architecture`, `design-review`, `ux`, `unit-testing`, `e2e-testing`, `manual-testing`, `ci`, `docker-vm`,
-`security`, `documentation`, `workflows`. A project keeps what fits it.
+**Capabilities** also have a line saying what they cover, which helps an agent choose the right one. atm brings a
+[list](../crates/atm-common/schema/capabilities.json) of 58, from languages to writing, which comes from
+[research](capabilities-research.md). A project has only those that its members, tasks and workflows use, and the page
+proposes the others when one is added.
 
 - **Anyone adds one at any time,** a person or an agent, as they add a label: an ID, a label and the line saying what it
   covers. It works at once and in everything, as those atm brings do. No list, no standard and no new atm is waited for.
@@ -159,20 +159,19 @@ commercial use. Two are used, as neither covers the list alone:
 gives a skill an ID and tags, and prescribes no words for them.
 
 **So a capability can name its entry in a public vocabulary,** and never has to. Those that atm brings name one in OASF or
-Linguist where there is one:
+Linguist where there is one. For example:
 
 | Capability | Entry |
 |---|---|
 | `rust`, `typescript`, `svelte`, `python` | Linguist: Rust, TypeScript, Svelte, Python |
-| `web` | OASF 602, Web Development |
+| `web` | OASF 60201, Frontend Development; Linguist: HTML, CSS |
 | `api-design` | OASF 60401, API Design |
 | `architecture` | OASF 609, Software Architecture and Design |
-| `design-review` | OASF 60903, Architecture Review |
 | `unit-testing`, `e2e-testing` | OASF 60501, Unit and Integration Testing; 60502, End-to-End and UI Testing |
 | `ci` | OASF 904, CI/CD Pipelines |
-| `security` | OASF 1001, Application Security |
-| `documentation` | OASF 608, Code Documentation |
-| `ux`, `manual-testing`, `docker-vm`, `workflows` | none |
+| `security` | OASF 1001, Application Security; 1004, Threat Modeling |
+| `documentation` | OASF 608, Code Documentation; 110104, Technical Writing |
+| `react`, `ux`, `manual-testing`, `virtual-machines`, `workflows` | none |
 
 - **An entry helps to find the same capability** in the second case above. It proves nothing alone, as two
   capabilities can be parts of one entry.
@@ -295,7 +294,7 @@ An example, with the fields of §2.1:
 | Field | Value |
 |---|---|
 | `id`, `name`, `role` | `ava`, Ava, Architect |
-| `capabilities` | `architecture`, `design-review`, `rust` |
+| `capabilities` | `architecture`, `rust` |
 | `level` | L3 |
 | `tools` | none beyond what every member has |
 | `documents` | `docs/layered-architecture.md`; `docs/guides/rust.md` for `crates/**` |
@@ -583,7 +582,7 @@ window "Team":
       icon name="landmark"
       text "Ava (agent) · Architect" bold
       text "L3" muted
-      text "architecture, design-review, rust" muted
+      text "architecture, rust" muted
       text "Accepted"
     separator
     row justify=between id=changed:
@@ -718,7 +717,7 @@ Each takes `--json`. The page does all of it too, and accepting is the page's al
 | Nia | Junior Rust Developer | L1 | rust, unit-testing | edit-files |
 | Lena | Senior Web Developer | L2 | svelte, typescript, web, unit-testing, e2e-testing | edit-files, browser, command:playwright |
 | Dave | Web Developer | L1 | svelte, typescript, web, unit-testing | edit-files, browser |
-| Ava | Architect | L3 | architecture, rust, design-review | |
+| Ava | Architect | L3 | architecture, rust | |
 | Annya | UX Specialist | L2 | ux, manual-testing | browser, skill:frontend-design |
 | Sean | Security Auditor | S1 | security | web, command:cargo-deny |
 | Hakan | person | | architecture, ux | |
