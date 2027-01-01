@@ -25,28 +25,64 @@ example" or "Example", or is a quoted message, a code block or a wireframe.
 
 ## 2. From adding to the verdict
 
+The diagram shows one member on one review of three rounds. **A subagent lives from its first box to its second.** The
+bar on its line shows when it works, and the line without a bar when it waits idle, which takes no tokens.
+
 ```mermaid
 sequenceDiagram
   actor U as User
   participant A as atm
   participant S as User's session
-  participant R as Member's subagent
   U->>A: add the member to the review
+  Note over A,S: Round 1: the subagent is made
   A-->>S: the watch ends: the member has a job
   S->>A: start the job
-  A-->>S: the first attempt's ID, the brief, the model
-  S->>R: start, with the brief
-  R->>A: comments, with the attempt's ID
-  R->>A: verdict: asks for changes
+  A-->>S: an attempt's ID, the whole brief, the model
+  create participant R as Member's subagent
+  S->>R: start, with the whole brief
+  activate R
+  R->>R: builds what it needs
+  R->>A: comments, and asks for changes
   R-->>S: done
+  deactivate R
   S->>A: end the attempt, with its tokens
-  Note over S,A: the author answers and posts round 2
+  Note over R: alive, idle
+  Note over A,R: Round 2: the same subagent goes on
   A-->>S: the watch ends: the member has a job
   S->>A: start the job
-  A-->>S: the second attempt's ID, and what is new
+  A-->>S: an attempt's ID, and what is new
   S->>R: go on, with what is new
-  R->>A: closes its comments, verdict: approved
+  activate R
+  R->>R: builds only what changed
+  R->>A: comments, and asks for changes
+  R-->>S: done
+  deactivate R
+  S->>A: end the attempt, with its tokens
+  destroy R
+  S-xR: lost, for example as the session was restarted
+  Note over A,S: Round 3: a new subagent, only as the first is gone
+  A-->>S: the watch ends: the member has a job
+  S->>A: start the job
+  A-->>S: an attempt's ID, the whole brief, the worktree
+  create participant N as New subagent
+  S->>N: start, with the whole brief and the same worktree
+  activate N
+  N->>N: builds only what changed
+  N->>A: verdict: approved
+  N-->>S: done
+  deactivate N
+  S->>A: end the attempt, with its tokens
+  U->>A: approves, and the review is decided
+  A-->>S: the watch ends: let the member go
+  destroy N
+  S-xN: let go
 ```
+
+| The subagent | When |
+|---|---|
+| **is made** | at the member's first job on the review |
+| **stays alive** | between rounds, also after its own approval, until the review is decided or the member taken off |
+| **is made again** | only when the old one is gone, another session took the job, the harness can't resume one, or the member's definition changed (§5.3) |
 
 **A job is what one member has to do on one review now.** Everything that is new for a member on a review is one job,
 however many comments and rounds it holds. **An attempt is one go at a job.** In phase 2 a workflow's review step is
@@ -138,6 +174,7 @@ this machine, never all reviews, as it runs at the end of every turn.
 | the attempt's ID | the member passes it with every command: `--attempt <attempt>` |
 | the brief | §3.1 of the team's design, as text to hand over unread and unchanged |
 | the model | for the member's level (§5.2 of the team's design) |
+| the worktree | the path for the member's worktree on this review, and whether it is there already (§5.2) |
 | the subagent | the file atm wrote for the member's reviews, where the harness takes tools from a file |
 | go on or start anew | whether this session had this member on this review before (§5.3) |
 
@@ -168,12 +205,12 @@ job is taken, or there is no job. The same command starts a workflow's step in p
   alone. The hook does the same where the harness tells it that a subagent is at work, which the spike checks.
 
 **It works on the round's commit,** never on the files as they lie there, as the author may be changing them. The
-brief names the commit. To build or run something, the member uses a worktree at that commit. The session makes one
-where the harness doesn't. Without one it reads through git and runs nothing.
+brief names the commit. To build or run something, the member uses a worktree at that commit. The session
+makes it, at the path that the answer to the start names. Without one it reads through git and runs nothing.
 
 - **One worktree for each member and review,** moved to the new commit with each round. What was built in it stays, so
-  the next round builds only what changed. `atm factory end` says when it can go: once the review is decided, or the
-  member taken off. atm's lists of worktrees show it as a reviewer's, and not as somebody's work.
+  the next round builds only what changed. It goes when the member is let go (§5.3). atm's lists of worktrees show it
+  as a reviewer's, and not as somebody's work.
 - **A round of uncommitted changes has no commit.** There the member reads the change through atm and runs nothing.
   The page says so when a member is added.
 
@@ -181,8 +218,20 @@ where the harness doesn't. Without one it reads through git and runs nothing.
 
 **A member's subagent stays until its review is decided,** as the overall design has it (§6.2). It keeps what it learned
 about the change and what it set up to check it, for example a test app it built. So the session doesn't end the
-subagent with an attempt, but leaves it idle between rounds. It lets it go when `atm factory end` says that the
-review is decided or the member taken off.
+subagent with an attempt, but leaves it idle between rounds.
+
+**The watch says when to let it go,** as no attempt may be running when a person decides, or takes the member off. The
+session that has the subagent gets a line for it, then ends the subagent and removes the worktree. For example:
+
+```json
+{"review": "CR-7", "kind": "let_go", "member": "ava", "name": "Ava", "why": "approved", "worktree": "…/CR-7-ava"}
+```
+
+- **When that session is gone,** its subagent is gone too. The next session that listens on the project on this machine
+  gets the line, for the worktree. Until then atm's lists of worktrees show it as one that can go.
+- **atm only ever names a worktree at a path it gave itself,** from this machine's own record and never from a synced one.
+  So nobody's work can be removed by it.
+- **A job that comes later,** for example by a question on a decided review, starts anew.
 
 The answer to a start has one of two briefs:
 
@@ -306,6 +355,7 @@ rules' own. The note on the task then says so, for example "Approved: by the rul
 | The harness can't listen in the background | the session asks at its next turn, or when told to look | as without a session |
 | The lease ran out | nothing yet, and after an hour the job is offered again (§5.4) | "No word from Ava for 12 min", with *Start again* |
 | The attempt takes over an hour and still gives signs of life | nothing is stopped | "Reviewing for 1 h 10 min", and one notification |
+| The review was decided and the session that had the member is gone | the next session here removes the member's worktree (§5.3) | the worktree, listed as one that can go |
 | Two machines ran the same job, as *Run it here* was used on both | both verdicts are kept, and the later one counts | both, in the history |
 
 ## 9. What the user sees
@@ -395,6 +445,7 @@ session". A review waiting only for members isn't counted as waiting for the use
 | `JobNote`: a member was added on this machine | atm-db, on the machine |
 | `StepAttempt`, `AttemptId`, `AttemptOutcome` | atm-common; stored by atm-db with the project |
 | `AttemptLease` | atm-db, on the machine, beside the watches' leases |
+| `ReviewerWorktree`: the path atm gave for a member on a review, and the session that has its subagent | atm-db, on the machine |
 | Starting, ending, and the jobs of this machine's sessions | atm-lib, its `factory` module |
 
 **Verdicts are added and never changed,** each a record of its own, so two that come together from two clones don't
@@ -447,7 +498,7 @@ These go with the team's tasks (§12 there, T1 to T11) into phase 1:
 | R3 | Attempts and their leases | T1 |
 | R4 | When a member has a job, and the brief for a review | R1, R3, T2 |
 | R5 | `atm factory start`, `brief` and `end`, and `--attempt` on the review commands, with the refusals and the threat model | R4, T6 |
-| R6 | The job in the watch, the inbox and the hook, and the skills' line | R5 |
+| R6 | The job and letting a member go in the watch, the inbox and the hook, and the skills' line | R5 |
 | R7 | The page: reviewers, what is missing, threads, and the lists | R2, R5, T7 |
 | R8 | The notifications in the app | R6 |
 | R9 | An end-to-end trial in Claude Code and Codex, with a change that tries to talk its reviewer into approving, and a second round where the member goes on with its subagent and its build | all |
