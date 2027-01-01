@@ -18,7 +18,6 @@ pub(super) enum RoundSource {
     WorkingCopy,
 }
 
-/// Which reverse blame of a file: from a commit to a round's, made once for all the chains anchored there.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct BlameSpan {
     from: String,
