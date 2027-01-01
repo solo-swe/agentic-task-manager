@@ -11,9 +11,14 @@ export type Pane = Box & {
   scrollTop: number;
   readonly scrollHeight: number;
   readonly clientHeight: number;
-  addEventListener(type: 'scroll', listener: () => void, options?: AddEventListenerOptions): void;
-  removeEventListener(type: 'scroll', listener: () => void): void;
+  addEventListener(type: PaneEvent, listener: (event: Event) => void, options?: AddEventListenerOptions): void;
+  removeEventListener(type: PaneEvent, listener: (event: Event) => void): void;
 };
+
+type PaneEvent = 'scroll' | ReaderInput;
+type ReaderInput = (typeof READER_INPUTS)[number];
+const READER_INPUTS = ['wheel', 'keydown', 'touchmove', 'pointerdown', 'pointerup', 'pointercancel'] as const;
+const READER_SCROLL_MS = 1000;
 
 type HeldPlace = { find: Finder; offset: number };
 
@@ -22,20 +27,26 @@ const topIn = (pane: Box, el: Box) => el.getBoundingClientRect().top - pane.getB
 /** The review pane's one rule for staying put (ATM-1490): one element is the anchor, at its distance from the pane's
  * top, and after any change in the pane, of a size or of what it holds, the pane scrolls it back there, before anything
  * else reads the page or paints it. A scroll it did not make itself (the reader's, a jump's) is never undone: it picks
- * the anchor again with `pick`. */
+ * the anchor again with `pick`. A scroll up with nothing of the reader's just before it (a wheel, a key, a touch, a
+ * pointer held on the scroll bar) is the browser pulling the pane up while what it holds is cut short for a moment:
+ * the anchor stays. */
 export class PaneAnchor<P extends Pane = Pane> {
   private places: HeldPlace[] = [];
   private placedAt = 0;
+  private readerAt = -Infinity;
+  private pointerHeld = false;
   private readonly resized: ResizeObserver;
   private readonly changed: MutationObserver;
 
   constructor(
     private readonly pane: P,
     private readonly pick: (pane: P) => AnchorTarget | null,
+    private readonly now: () => number = () => performance.now(),
   ) {
     this.resized = new ResizeObserver(() => this.keep());
     this.changed = new MutationObserver(() => this.keep());
     pane.addEventListener('scroll', this.scrolled, { passive: true });
+    for (const type of READER_INPUTS) pane.addEventListener(type, this.read, { passive: true });
   }
 
   /** Watch these (the pane's cards) for size changes, and `within` for changes to what it holds, in place of those
@@ -83,13 +94,22 @@ export class PaneAnchor<P extends Pane = Pane> {
     this.resized.disconnect();
     this.changed.disconnect();
     this.pane.removeEventListener('scroll', this.scrolled);
+    for (const type of READER_INPUTS) this.pane.removeEventListener(type, this.read);
   }
 
   private scrolledSince() {
     const { scrollTop, scrollHeight, clientHeight } = this.pane;
-    const cutShort = scrollTop < this.placedAt && scrollTop >= scrollHeight - clientHeight - 1;
-    return !cutShort && Math.abs(scrollTop - this.placedAt) >= 1;
+    const atEnd = scrollTop >= scrollHeight - clientHeight - 1;
+    const readerScrolling = this.pointerHeld || this.now() - this.readerAt < READER_SCROLL_MS;
+    const pulledUp = scrollTop < this.placedAt && (atEnd || !readerScrolling);
+    return !pulledUp && Math.abs(scrollTop - this.placedAt) >= 1;
   }
+
+  private readonly read = (event: Event) => {
+    this.readerAt = this.now();
+    if (event.type === 'pointerdown') this.pointerHeld = true;
+    else if (event.type === 'pointerup' || event.type === 'pointercancel') this.pointerHeld = false;
+  };
 
   private readonly scrolled = () => {
     if (this.scrolledSince()) this.repick();
@@ -101,9 +121,11 @@ type Container = {
   querySelectorAll(selector: string): ArrayLike<PaneElement>;
   querySelector(selector: string): PaneElement | null;
 };
-type PaneElement = Box & AttributeHolder & Container & { readonly parentElement: unknown };
+type PaneElement = Box & AttributeHolder & Container & { readonly parentElement: Container | null };
 
 const LINES = '[data-at], [data-line]';
+const COLUMN_LINES = ':scope > [data-at], :scope > [data-line]';
+const RUN = '.diff-run';
 const CARD = '.review-file-card';
 /** What a card holds while its diff or page is being drawn: its lines are not laid out until it is gone */
 export const DRAWING = '.diff-loading, [data-compmd="loading"]';
@@ -131,15 +153,16 @@ function halvedToFirstBelow<T extends Box>(items: ArrayLike<T>, top: number): T 
   return items[low];
 }
 
-function linesOfFirstColumn(card: Container): PaneElement[] {
-  const lines = Array.from(card.querySelectorAll(LINES));
-  const column = lines[0]?.parentElement;
-  return lines.filter((line) => line.parentElement === column);
+function lineInSight(card: Container, top: number): PaneElement | undefined {
+  const runs = card.querySelectorAll(RUN);
+  const within = runs.length ? halvedToFirstBelow(runs, top) : card;
+  const column = within?.querySelector(LINES)?.parentElement;
+  return column ? halvedToFirstBelow(column.querySelectorAll(COLUMN_LINES), top) : undefined;
 }
 
-/** The review pane's anchor at its top: the first line in sight of the first card in sight (a diff's line, a rendered
- * document's), found again by its side and number when redrawn, its card around it; the card alone when it has no line
- * drawn there */
+/** The review pane's anchor at its top: the first line in sight of the first card in sight (in a diff, of its run in
+ * sight and of that run's first column; in a rendered document, of its outermost blocks), found again by its side and
+ * number when redrawn, its card around it; the card alone when it has no line drawn there */
 export function lineAtTop(
   pane: Pane & Container,
 ): { find: () => PaneElement | null; around?: () => PaneElement | null } | null {
@@ -149,7 +172,7 @@ export function lineAtTop(
   const path = card.getAttribute('data-file');
   const cardOf = () =>
     Array.from(pane.querySelectorAll(CARD)).find((c) => c.getAttribute('data-file') === path) ?? null;
-  const line = drawing(card) ? undefined : halvedToFirstBelow(linesOfFirstColumn(card), top);
+  const line = drawing(card) ? undefined : lineInSight(card, top);
   const selector = line ? selectorOf(line) : null;
   if (!selector) return { find: cardOf };
   const lineOf = () => {

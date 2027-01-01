@@ -9,18 +9,24 @@ class FakePane {
   readonly clientHeight = 600;
   readonly top = 100;
   readonly cards: FakeBlock[] = [];
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Map<string, Set<(event: Event) => void>>();
   getBoundingClientRect() {
     return { top: this.top, bottom: this.top + 600 };
   }
-  addEventListener(_type: 'scroll', listener: () => void) {
-    this.listeners.add(listener);
+  addEventListener(type: string, listener: (event: Event) => void) {
+    this.listeners.set(type, (this.listeners.get(type) ?? new Set()).add(listener));
   }
-  removeEventListener(_type: 'scroll', listener: () => void) {
-    this.listeners.delete(listener);
+  removeEventListener(type: string, listener: (event: Event) => void) {
+    this.listeners.get(type)?.delete(listener);
+  }
+  dispatch(type: string) {
+    for (const listener of this.listeners.get(type) ?? []) listener({ type } as Event);
   }
   scrolled() {
-    for (const listener of this.listeners) listener();
+    this.dispatch('scroll');
+  }
+  listening() {
+    return Array.from(this.listeners.values()).reduce((n, set) => n + set.size, 0);
   }
   querySelectorAll(selector: string) {
     return selector === '.review-file-card' ? this.cards : [];
@@ -33,15 +39,23 @@ class FakePane {
 let boxesRead = 0;
 
 class FakeBlock {
-  readonly rows: FakeBlock[] = [];
+  readonly children: FakeBlock[] = [];
   readonly drawing: FakeBlock[] = [];
-  parentElement: unknown = 'the first column';
+  parentElement: FakeBlock | null = null;
   constructor(
     private readonly pane: FakePane,
     public at: number,
     public height: number,
     private readonly attributes: Record<string, string> = {},
   ) {}
+  add(...children: FakeBlock[]) {
+    for (const child of children) child.parentElement = this;
+    this.children.push(...children);
+    return this;
+  }
+  clear() {
+    this.children.splice(0);
+  }
   getBoundingClientRect() {
     boxesRead++;
     const top = this.pane.top + this.at - this.pane.scrollTop;
@@ -50,14 +64,22 @@ class FakeBlock {
   getAttribute(name: string) {
     return this.attributes[name] ?? null;
   }
+  private get isLine() {
+    return this.getAttribute('data-at') !== null || this.getAttribute('data-line') !== null;
+  }
+  private descendants(): FakeBlock[] {
+    return this.children.flatMap((child) => [child, ...child.descendants()]);
+  }
   querySelectorAll(selector: string) {
-    if (selector === DRAWING) return this.drawing;
-    return selector === '[data-at], [data-line]' ? this.rows : [];
+    if (selector === '.diff-run') return this.descendants().filter((b) => b.getAttribute('class') === 'diff-run');
+    if (selector === ':scope > [data-at], :scope > [data-line]') return this.children.filter((b) => b.isLine);
+    return [];
   }
   querySelector(selector: string) {
     if (selector === DRAWING) return this.drawing[0] ?? null;
+    if (selector === '[data-at], [data-line]') return this.descendants().find((b) => b.isLine) ?? null;
     const [, name, value] = /^\[([\w-]+)="(.*)"\]$/.exec(selector) ?? [];
-    return this.rows.find((row) => name && row.getAttribute(name) === value) ?? null;
+    return this.descendants().find((b) => name && b.getAttribute(name) === value) ?? null;
   }
 }
 
@@ -88,7 +110,8 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 type Pick = (pane: FakePane) => AnchorTarget | null;
-const anchorOn = (pane: FakePane, pick: Pick = () => null) => new PaneAnchor(pane, pick);
+let clock = 0;
+const anchorOn = (pane: FakePane, pick: Pick = () => null) => new PaneAnchor(pane, pick, () => clock);
 
 describe('the pane anchor', () => {
   test('an element held should be scrolled back to where it was when something above it grows', () => {
@@ -174,6 +197,70 @@ describe('the pane anchor', () => {
     expect(pick).toHaveBeenCalledOnce();
   });
 
+  describe('a scroll up', () => {
+    const scrolledUp = (before?: (pane: FakePane) => void) => {
+      clock = 10_000;
+      const pane = new FakePane();
+      const line = new FakeBlock(pane, 5000, 20);
+      const other = new FakeBlock(pane, 800, 20);
+      const pick = vi.fn(() => ({ find: () => other }));
+      pane.scrollTop = 4500;
+      const anchor = anchorOn(pane, pick);
+      anchor.hold(() => line);
+      before?.(pane);
+      line.at += 313;
+      pane.scrollTop = 4187;
+      resized();
+      return { pane, line, pick };
+    };
+
+    test('with nothing of the reader’s before it should keep the anchor where it was, as the browser pulled the pane up', () => {
+      const { pane, line, pick } = scrolledUp();
+      expect(pick).not.toHaveBeenCalled();
+      expect(pane.scrollTop).toBe(4813);
+      expect(line.getBoundingClientRect().top).toBe(600);
+    });
+
+    for (const input of ['wheel', 'keydown', 'touchmove'])
+      test(`just after a ${input} should be the reader’s, the anchor picked again`, () => {
+        const { pick } = scrolledUp((pane) => {
+          pane.dispatch(input);
+          clock += 999;
+        });
+        expect(pick).toHaveBeenCalledOnce();
+      });
+
+    test('a second after the reader’s last input should be the browser’s again', () => {
+      const { pick } = scrolledUp((pane) => {
+        pane.dispatch('wheel');
+        clock += 1000;
+      });
+      expect(pick).not.toHaveBeenCalled();
+    });
+
+    test('while a pointer is held on the pane (the scroll bar dragged) should be the reader’s, however long, until it is let go', () => {
+      const held = scrolledUp((pane) => {
+        pane.dispatch('pointerdown');
+        clock += 60_000;
+      });
+      expect(held.pick).toHaveBeenCalledOnce();
+      const letGo = scrolledUp((pane) => {
+        pane.dispatch('pointerdown');
+        pane.dispatch('pointerup');
+        clock += 60_000;
+      });
+      expect(letGo.pick).not.toHaveBeenCalled();
+    });
+
+    test('its listeners should all go with the anchor', () => {
+      const pane = new FakePane();
+      const anchor = anchorOn(pane);
+      expect(pane.listening()).toBe(7);
+      anchor.destroy();
+      expect(pane.listening()).toBe(0);
+    });
+  });
+
   test('a pane cut short under the anchor, pulled up to its end, should keep it and have it back in place when it grows again', () => {
     const pane = new FakePane();
     const line = new FakeBlock(pane, 5000, 20);
@@ -254,13 +341,15 @@ describe('the line at the pane’s top', () => {
     const pane = new FakePane();
     const above = new FakeBlock(pane, 0, 80, { 'data-file': 'a.md' });
     const card = new FakeBlock(pane, 80, 2000, { 'data-file': 'src/app.rs' });
-    card.rows.push(
+    const column = new FakeBlock(pane, 80, 60).add(
       new FakeBlock(pane, 80, 20, { 'data-at': 'n1' }),
       new FakeBlock(pane, 100, 20, { 'data-at': 'o2' }),
       new FakeBlock(pane, 120, 20, { 'data-at': 'n2' }),
     );
+    const run = new FakeBlock(pane, 80, 60, { class: 'diff-run' }).add(column);
+    card.add(run);
     pane.cards.push(above, card);
-    return { pane, card };
+    return { pane, card, run, column };
   };
 
   test('the first line in sight of the first card in sight should be the anchor', () => {
@@ -272,49 +361,72 @@ describe('the line at the pane’s top', () => {
   });
 
   test('the line should be found again by its side and number once redrawn, wherever its block is cut, and none while it is not', () => {
-    const { pane, card } = paneWith();
+    const { pane, card, run } = paneWith();
     pane.scrollTop = 105;
     const { find } = lineAtTop(pane)!;
-    card.rows.splice(0, card.rows.length);
+    card.clear();
     expect(find()).toBeNull();
-    card.rows.push(
+    const joined = new FakeBlock(pane, 300, 40).add(
       new FakeBlock(pane, 300, 20, { 'data-at': 'n1' }),
       new FakeBlock(pane, 320, 20, { 'data-at': 'o2' }),
     );
-    expect(find()).toBe(card.rows[1]);
+    card.add(run);
+    run.clear();
+    run.add(joined);
+    expect(find()).toBe(joined.children[1]);
   });
 
   test('a split diff’s line should be of its first column, the other column’s lines not read', () => {
-    const { pane, card } = paneWith();
-    const other = new FakeBlock(pane, 80, 20, { 'data-at': 'n1' });
-    other.parentElement = 'the second column';
-    card.rows.push(other);
+    const { pane, run } = paneWith();
+    run.add(new FakeBlock(pane, 80, 60).add(new FakeBlock(pane, 80, 20, { 'data-at': 'n1' })));
     pane.scrollTop = 105;
     expect(lineAtTop(pane)?.find()?.getAttribute('data-at')).toBe('o2');
+  });
+
+  test('a line past the file’s first run should be found in the run in sight', () => {
+    const { pane, card } = paneWith();
+    const later = new FakeBlock(pane, 400, 40).add(
+      new FakeBlock(pane, 400, 20, { 'data-at': 'n30' }),
+      new FakeBlock(pane, 420, 20, { 'data-at': 'n31' }),
+    );
+    card.add(new FakeBlock(pane, 400, 40, { class: 'diff-run' }).add(later));
+    pane.scrollTop = 425;
+    expect(lineAtTop(pane)?.find()?.getAttribute('data-at')).toBe('n31');
   });
 
   test('the line in sight of a long diff should be found reading a few boxes, not every line above it', () => {
     const pane = new FakePane();
     const card = new FakeBlock(pane, 0, 200_000, { 'data-file': 'src/long.rs' });
-    card.rows.push(
-      ...Array.from({ length: 10_000 }, (_, i) => new FakeBlock(pane, i * 20, 20, { 'data-at': `n${i}` })),
-    );
+    for (let r = 0; r < 100; r++) {
+      const column = new FakeBlock(pane, r * 2000, 2000).add(
+        ...Array.from({ length: 100 }, (_, i) => {
+          const n = r * 100 + i;
+          return new FakeBlock(pane, n * 20, 20, { 'data-at': `n${n}` });
+        }),
+      );
+      card.add(new FakeBlock(pane, r * 2000, 2000, { class: 'diff-run' }).add(column));
+    }
     pane.cards.push(card);
     pane.scrollTop = 150_010;
     boxesRead = 0;
     const target = lineAtTop(pane);
-    expect(target?.find()?.getAttribute('data-at')).toBe('n7500');
     expect(boxesRead).toBeLessThan(40);
+    expect(target?.find()?.getAttribute('data-at')).toBe('n7500');
   });
 
   test('a rendered document’s line should be the anchor as a diff’s row is', () => {
     const pane = new FakePane();
     const card = new FakeBlock(pane, 0, 2000, { 'data-file': 'docs/a.md' });
-    card.rows.push(new FakeBlock(pane, 0, 30, { 'data-line': '1' }), new FakeBlock(pane, 30, 30, { 'data-line': '4' }));
+    const page = new FakeBlock(pane, 0, 2000).add(
+      new FakeBlock(pane, 0, 30, { 'data-line': '1' }),
+      new FakeBlock(pane, 30, 30, { 'data-line': '4' }),
+    );
+    card.add(page);
     pane.cards.push(card);
     pane.scrollTop = 35;
     const { find } = lineAtTop(pane)!;
-    card.rows.splice(0, 2, new FakeBlock(pane, 60, 30, { 'data-line': '4' }));
+    page.clear();
+    page.add(new FakeBlock(pane, 60, 30, { 'data-line': '4' }));
     expect(find()?.getAttribute('data-line')).toBe('4');
   });
 

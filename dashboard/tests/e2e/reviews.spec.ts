@@ -1626,6 +1626,61 @@ test.describe('a review’s page', () => {
     },
   );
 
+  test(
+    'the line read stays put when the lines hidden above it are shown (ATM-1490)',
+    WEBKIT_TOO,
+    async ({ page, tasksServer }) => {
+      const path = 'src/long.rs';
+      const old = Array.from({ length: 200 }, (_, k) => `let old_${k + 1} = ${k + 1};`);
+      const added = Array.from({ length: 100 }, (_, k) => `let added_${k + 1} = ${k + 1};`);
+      const now = [...old.slice(0, 2), 'let first = 0;', ...old.slice(2, 150), ...added, ...old.slice(150)];
+      const patch =
+        `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n` +
+        `@@ -1,3 +1,4 @@\n ${old[0]}\n ${old[1]}\n+let first = 0;\n ${old[2]}\n` +
+        `@@ -149,3 +150,103 @@\n ${old[148]}\n ${old[149]}\n${added.map((l) => `+${l}`).join('\n')}\n ${old[150]}\n`;
+      const rust = { kind: 'code', language: 'rust', line_offset: 1 } as const;
+      tasksServer
+        .setRevisionDocument('base-long', projectDocument(path, old.join('\n') + '\n', rust))
+        .setRevisionDocument('head3', projectDocument(path, now.join('\n') + '\n', rust));
+      await openReviews(page, tasksServer);
+      tasksServer.setReview(
+        'CR-2',
+        reviewPage({ view: { round: 3, against: null, files: [file(path, patch, 'modified', 'base-long')] } }),
+      );
+      await page.goto(reviewPath(tasksServer, '/CR-2'));
+      await pickLayout(page, 'Unified');
+      const view = diffOf(page, path);
+      const read = view.locator('[data-at="n201"]');
+      await expect(read).toBeAttached();
+      await expect(view.locator('.compmd:not([data-compmd="ready"])')).toHaveCount(0);
+      const atTop = () =>
+        view.evaluate((diff) => {
+          const top = diff.closest<HTMLElement>('.review-diffs')!.getBoundingClientRect().top;
+          const line = Array.from(diff.querySelectorAll<HTMLElement>('[data-at]')).find(
+            (l) => l.getBoundingClientRect().bottom > top + 1,
+          )!;
+          return `${line.dataset.at} at ${Math.round(line.getBoundingClientRect().top - top)}`;
+        });
+      await page.waitForTimeout(600);
+      await expect(async () => {
+        await read.evaluate((line) => {
+          const pane = line.closest<HTMLElement>('.review-diffs')!;
+          pane.scrollTop += line.getBoundingClientRect().top - pane.getBoundingClientRect().top - 120;
+        });
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        expect(await atTop()).toMatch(/^n19\d at /);
+      }).toPass();
+      const before = await atTop();
+      const shownBefore = await view.locator('.diff-line').count();
+      await view
+        .getByRole('button', { name: 'Show 145 unchanged lines' })
+        .evaluate((fold: HTMLElement) => fold.click());
+      await expect.poll(() => view.locator('.diff-line').count()).toBeGreaterThan(shownBefore);
+      await expect(view.locator('.compmd:not([data-compmd="ready"])')).toHaveCount(0);
+      await expect.poll(atTop).toBe(before);
+    },
+  );
+
   for (const wrapped of [true, false])
     test(
       `+ on a line ${wrapped ? 'wrapped' : 'not wrapped'} opens the comment box where it is; the pane stays`,
