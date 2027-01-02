@@ -810,7 +810,7 @@
   }
   let drawn: PlacedItem[] = [];
 
-  let lineRead: { id: string; line: string; offset: number } | null = null;
+  let lineRead: { id: string; at: Element; offset: number } | null = null;
 
   function documentOf(id: string): HTMLElement | null {
     return blocksBox?.querySelector<HTMLElement>(`[data-block="${CSS.escape(id)}"]`) ?? null;
@@ -820,32 +820,34 @@
     return line.getBoundingClientRect().top - block.getBoundingClientRect().top;
   }
 
+  function textAt(block: HTMLElement, y: number): Element | null {
+    const spans = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return box.height > 0 && box.top <= y && box.bottom > y;
+    };
+    let found = [...block.querySelectorAll('.diff-new .doc-part, .diff-new .doc-fold')].find(spans) ?? null;
+    for (let inside = found; inside;) {
+      inside = [...inside.children].find(spans) ?? null;
+      if (inside) found = inside;
+    }
+    return found;
+  }
+
   function noteLineRead() {
     const read = viewport.at(metrics.headHeight);
     const block = read?.item.kind === 'block' ? documentOf(read.item.id) : null;
     if (!read || !block) return void (lineRead = null);
-    const lines = block.querySelectorAll('.diff-new .doc-gutter [data-line]');
-    const from = metrics.headHeight - read.top;
-    let [low, high] = [0, lines.length - 1];
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      const line = lines[middle];
-      if (offsetOf(block, line) + line.getBoundingClientRect().height <= from) low = middle + 1;
-      else high = middle;
-    }
-    const line = lines[low];
-    const number = line?.getAttribute('data-line');
-    lineRead = line && number ? { id: read.item.id, line: number, offset: offsetOf(block, line) } : null;
+    if (block.offsetHeight !== measured.get(read.item.id)) return;
+    const at = textAt(block, block.getBoundingClientRect().top + metrics.headHeight - read.top);
+    lineRead = at ? { id: read.item.id, at, offset: offsetOf(block, at) } : null;
   }
 
   function holdLineRead(id: string) {
     const held = lineRead?.id === id ? lineRead : null;
     const block = held ? documentOf(id) : null;
-    const line = held && block ? block.querySelector(`.diff-new .doc-gutter [data-line="${held.line}"]`) : null;
     const top = held ? viewport.topOf(id) : null;
-    if (!held || !block || !line || top === null) return;
-    const moved = offsetOf(block, line) - held.offset;
-    if (Math.abs(moved) < 1) return;
+    if (!held || !block || !held.at.isConnected || top === null) return;
+    const moved = offsetOf(block, held.at) - held.offset;
     held.offset += moved;
     void tick().then(() => {
       viewport.show(id, top - moved);

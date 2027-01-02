@@ -794,13 +794,19 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
   test.describe('rendered', () => {
     const TALL =
       '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#888"/></svg>';
-    const guide = () =>
+    const paragraphs = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => [
+        `Paragraph ${from + i} of the guide, long enough to read.`,
+        '',
+      ]).flat();
+    const picture = ['![a tall picture](tall.svg)', ''];
+    const guide = (where: 'above' | 'below' = 'above') =>
       added('docs/guide.md', [
         '# Guide',
         '',
-        '![a tall picture](tall.svg)',
-        '',
-        ...Array.from({ length: 40 }, (_, i) => [`Paragraph ${i + 1} of the guide, long enough to read.`, '']).flat(),
+        ...(where === 'above'
+          ? [...picture, ...paragraphs(1, 40)]
+          : [...paragraphs(1, 12), ...picture, ...paragraphs(13, 40)]),
       ]);
 
     const lineAt = (page: Page, line: string) =>
@@ -808,53 +814,70 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
         .locator(`.canvas-document .diff-new .doc-gutter [data-line="${line}"]`)
         .evaluate((el) => Math.round(el.getBoundingClientRect().top));
 
-    test('the document is today’s page, whole, and a picture finishing above the line read moves it not', async ({
-      page,
-      tasksServer,
-    }) => {
-      tasksServer.setImage('docs/tall.svg', 'image/svg+xml', Buffer.from(TALL), 'head1');
-      let asked = 0;
-      await page.route(/tall\.svg/, async (route) => {
-        asked += 1;
-        await new Promise((done) => setTimeout(done, 1500));
-        await route.fallback();
+    for (const where of ['above', 'below'] as const)
+      test(`the document is today’s page, whole, and a picture finishing ${where} the line read moves it not`, async ({
+        page,
+        tasksServer,
+      }) => {
+        tasksServer.setImage('docs/tall.svg', 'image/svg+xml', Buffer.from(TALL), 'head1');
+        let asked = 0;
+        await page.route(/tall\.svg/, async (route) => {
+          asked += 1;
+          await new Promise((done) => setTimeout(done, 1500));
+          await route.fallback();
+        });
+        await openCanvas(page, tasksServer, [guide(where)], false, '', 'rendered');
+        await loaded(page);
+        const shown = page.locator('.canvas-document');
+        await expect(shown).toHaveCount(1);
+        await expect(shown.locator('.doc-page')).toHaveCount(1);
+        await expect(shown.locator('.diff-new .doc-gutter [data-line="45"]')).toHaveCount(1);
+        const pane = page.locator('.canvas-pane');
+        const box = (await pane.boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        const unscrolled = await shown.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+        await page.mouse.wheel(0, 300);
+        await expect
+          .poll(() => shown.evaluate((el) => Math.round(el.getBoundingClientRect().top)))
+          .toBe(unscrolled - 300);
+        const read = await page.evaluate(
+          ([top, bottom, above]) => {
+            const picture = document.querySelector('.canvas-document img')!.getBoundingClientRect();
+            const lines = [...document.querySelectorAll('.canvas-document .diff-new .doc-gutter [data-line]')];
+            const line = lines.find((el) => {
+              const at = el.getBoundingClientRect().top;
+              return above
+                ? at > Math.max(top + 60, picture.bottom) && at < bottom - 60
+                : at > top + 60 && at < Math.min(bottom - 60, picture.top - 20);
+            });
+            const at = line?.getBoundingClientRect();
+            const text = at
+              ? [...document.querySelectorAll('.canvas-document .diff-new .doc-part p')].find((p) => {
+                  const box = p.getBoundingClientRect();
+                  return box.bottom > at.top && box.top < at.bottom;
+                })
+              : null;
+            return line && text ? { line: line.getAttribute('data-line')!, text: text.textContent! } : null;
+          },
+          [box.y, box.y + box.height, where === 'above'] as const,
+        );
+        expect(read).not.toBeNull();
+        const paragraph = shown.locator('.diff-new .doc-part p', { hasText: read!.text });
+        const textAt = () => paragraph.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+        const [before, textBefore] = [await lineAt(page, read!.line), await textAt()];
+        expect(
+          await shown.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalHeight > 0),
+          'the picture still coming',
+        ).toBe(false);
+        expect(asked).toBeGreaterThan(0);
+        await expect
+          .poll(() => shown.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalHeight > 0))
+          .toBe(true);
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await expect.poll(textAt, 'the paragraph read').toBe(textBefore);
+        await expect.poll(() => lineAt(page, read!.line), 'its number beside it').toBe(before);
+        await page.screenshot({ path: test.info().outputPath('rendered.png') });
       });
-      await openCanvas(page, tasksServer, [guide()], false, '', 'rendered');
-      await loaded(page);
-      const shown = page.locator('.canvas-document');
-      await expect(shown).toHaveCount(1);
-      await expect(shown.locator('.doc-page')).toHaveCount(1);
-      await expect(shown.locator('.diff-new .doc-gutter [data-line="45"]')).toHaveCount(1);
-      const pane = page.locator('.canvas-pane');
-      const box = (await pane.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.wheel(0, 300);
-      const read = await page.evaluate(
-        ([top, bottom]) => {
-          const picture = document.querySelector('.canvas-document img')!.getBoundingClientRect().bottom;
-          const lines = [...document.querySelectorAll('.canvas-document .diff-new .doc-gutter [data-line]')];
-          const line = lines.find((el) => {
-            const at = el.getBoundingClientRect().top;
-            return at > Math.max(top + 60, picture) && at < bottom - 60;
-          });
-          return line?.getAttribute('data-line') ?? null;
-        },
-        [box.y, box.y + box.height] as const,
-      );
-      expect(read).not.toBeNull();
-      const before = await lineAt(page, read!);
-      expect(
-        await shown.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalHeight > 0),
-        'the picture still coming',
-      ).toBe(false);
-      expect(asked).toBeGreaterThan(0);
-      await expect
-        .poll(() => shown.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalHeight > 0))
-        .toBe(true);
-      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-      await expect.poll(() => lineAt(page, read!)).toBe(before);
-      await page.screenshot({ path: test.info().outputPath('rendered.png') });
-    });
 
     test.describe('find', () => {
       const doc = (path: string, extra: string[] = []) =>
