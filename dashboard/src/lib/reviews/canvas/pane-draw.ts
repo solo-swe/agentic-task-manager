@@ -29,6 +29,8 @@ export interface PaneFonts {
 export interface PaneMarks {
   picked: ReadonlySet<string>;
   cursor: string | null;
+  /** The item the last jump between changes or threads landed on */
+  current?: string | null;
   /** The rows a thread is on, and those of the thread pointed at */
   anchored: ReadonlySet<string>;
   marked: ReadonlySet<string>;
@@ -63,6 +65,8 @@ const ANCHORED = 0.1;
 const ANCHORED_EDGE = 0.7;
 const MARKED = 0.22;
 const EMPTY_SIDE = 0.18;
+const CURRENT = 0.9;
+const CURRENT_WIDTH = 4;
 const PAD = 8;
 
 function tint(ctx: Painter, color: string, alpha: number, x: number, y: number, w: number, h: number) {
@@ -226,6 +230,14 @@ function drawItem(
         ctx.fillRect(m.gutterWidth - PAD, top, 3, height);
       }
       return;
+    case 'binary':
+      if (item.image) return;
+      ctx.font = fonts.head;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = c.muted;
+      ctx.fillText('A binary file: listed, not shown.', m.gutterWidth, top + height / 2);
+      return;
     case 'gap':
       return;
   }
@@ -271,6 +283,7 @@ export function drawPane(
   const sticky = stickyHead(placed, m);
   if (sticky) drawHead(ctx, sticky.path, sticky.top, size.width, m, c, fonts);
   for (const p of placed) {
+    if (p.item.id === marks.current) tint(ctx, c.accent, CURRENT, 0, p.top, CURRENT_WIDTH, p.height);
     if (p.item.id === marks.cursor) drawRing(ctx, c.accent, 0, p.top, p.height, size.width);
     if (p.item.kind !== 'pair') continue;
     const half = sideX(m, 'new');

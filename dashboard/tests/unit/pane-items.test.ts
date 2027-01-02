@@ -106,6 +106,17 @@ describe('the pane items', () => {
     });
   });
 
+  test.each([
+    ['an image', 'image', true],
+    ['another binary file', 'other', false],
+  ] as const)('of %s should be its head, one item for it, and a gap, in any layout', (_, binary, image) => {
+    for (const layout of ['unified', 'split', 'final'] as const) {
+      const items = paneItems([{ ...loaded, patch: null, text: null, loaded: false, binary }], layout);
+      expect(items.map((i) => i.kind)).toEqual(['head', 'binary', 'gap']);
+      expect(items[1]).toMatchObject({ id: 'a.rs#binary', image });
+    }
+  });
+
   test('final should hold the file as it is after the change', () => {
     const items = paneItems([loaded], 'final');
     expect(items.flatMap((i) => (i.kind === 'row' ? [i.row.text] : []))).toEqual(['one', 'TWO', 'three']);

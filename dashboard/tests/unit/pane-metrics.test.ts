@@ -101,6 +101,8 @@ describe('pane metrics', () => {
     expect(heightOf({ kind: 'gap', id: 'g', path: 'a' }, m)).toBe(16);
     expect(heightOf({ kind: 'fold', id: 'f', path: 'a', fold: { oldFrom: 1, newFrom: 1, count: 9 } }, m)).toBe(24);
     expect(heightOf({ kind: 'pending', id: 'p', path: 'a', lines: 7 }, m)).toBe(140);
+    expect(heightOf({ kind: 'binary', id: 'b', path: 'a', image: false }, m)).toBe(40);
+    expect(heightOf({ kind: 'binary', id: 'b', path: 'a', image: true }, m)).toBe(240);
     expect(
       heightOf({ kind: 'row', id: 'r', path: 'a', row: { kind: 'added', old: null, new: 1, text: 'x'.repeat(25) } }, m),
     ).toBe(60);

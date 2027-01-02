@@ -63,10 +63,17 @@ async function copied(page: Page): Promise<string> {
   return (await page.locator('body').getAttribute('data-copied')) ?? '';
 }
 
+type ReviewedFile = {
+  path: string;
+  patch: string;
+  text: string;
+  binary?: { before: string | null; after: string | null };
+};
+
 async function openCanvas(
   page: Page,
   tasksServer: TasksServer,
-  files: ReturnType<typeof longReview>,
+  files: readonly ReviewedFile[],
   wrap = false,
   query = '',
   view: 'source' | 'rendered' = 'source',
@@ -104,16 +111,17 @@ async function openCanvas(
         path: f.path,
         old_path: f.path,
         status: 'modified',
-        binary: false,
+        binary: !!f.binary,
         patch: f.patch,
-        before: 'base1',
-        after: 'head1',
+        before: f.binary ? f.binary.before : 'base1',
+        after: f.binary ? f.binary.after : 'head1',
       })),
     },
     needs_you: true,
     you: 'Ana',
   });
   for (const f of files) {
+    if (f.binary) continue;
     const kind = f.path.endsWith('.md') ? { kind: 'markdown' } : { kind: 'code', language: 'rust' };
     tasksServer.setRevisionDocument('head1', projectDocument(f.path, f.text, kind));
     tasksServer.setRevisionDocument('base1', projectDocument(f.path, 'line 1\nline 2\nline 3\n', { kind: 'code' }));
@@ -634,6 +642,99 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       const { pane, box, half } = await geometry(page);
       await page.mouse.click(box.x + half + 20, box.y + rowY(6));
       await expect(pane).toHaveAttribute('data-picked', 'new 4-4');
+    });
+  });
+
+  test.describe('zoom, the keys between places, images', () => {
+    test('zoomed in, the code is drawn larger, the line read staying where it was', async ({ page, tasksServer }) => {
+      await openCanvas(page, tasksServer, longReview(3, 40));
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      const box = (await pane.boundingBox())!;
+      const gutter = Number(await pane.getAttribute('data-gutter'));
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 410);
+      await expect.poll(() => place(page)).not.toBe('src/f000.rs#head 0');
+      const before = await place(page);
+      await page.locator('#review-zoom-in').click();
+      const zoom = parseInt((await page.locator('#review-zoom-level').textContent()) ?? '100', 10);
+      expect(zoom).toBeGreaterThan(100);
+      await expect.poll(async () => Number(await pane.getAttribute('data-gutter'))).toBeGreaterThan(gutter);
+      const [id, top] = (before ?? '').split(' ');
+      const [idNow, topNow] = ((await place(page)) ?? '').split(' ');
+      expect(idNow).toBe(id);
+      const grown = Math.round((ROW * zoom) / 100) - ROW;
+      expect(Number(topNow)).toBe(Number(top) < 0 ? Number(top) - grown : Number(top));
+      await pane.focus();
+      await page.keyboard.press('Home');
+      await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+      const row = Math.round((ROW * zoom) / 100);
+      await page.mouse.click(box.x + 20, box.y + HEAD + 4 * row + row / 2);
+      await expect(pane).toHaveAttribute('data-picked', 'new 5-5');
+    });
+
+    test('the next and previous change and comment land on each in turn, in files not come yet too', async ({
+      page,
+      tasksServer,
+    }) => {
+      const thread = {
+        id: 't3',
+        anchor: { round: 1, path: 'src/f002.rs', side: 'new', lines: [10, 12], quote: null },
+        comments: [
+          { id: 'c-t3', author: 'Ana', at: '2026-11-17T10:00:00Z', body: 'Why?', resolved: false, replies: [] },
+        ],
+        placed: [10, 12],
+        drifted: null,
+        in_view: true,
+      };
+      const files = [...changeAfterUnchanged(60), ...longReview(3, 40).slice(1)];
+      await openCanvas(page, tasksServer, files, false, '', 'source', true, { chains: [thread] });
+      const pane = page.locator('.canvas-pane');
+      await expect(pane).toHaveAttribute('data-place', /^src\/f000\.rs#head 0$/);
+      const current = () => pane.getAttribute('data-current');
+      await page.locator('#review-next-change').click();
+      await expect.poll(current).toBe('src/f000.rs#o62-');
+      await page.locator('#review-next-change').click();
+      await expect.poll(current).toBe('src/f001.rs#n4');
+      await expect.poll(() => place(page)).toMatch(/^src\/f001\.rs#/);
+      await page.locator('#review-prev-change').click();
+      await expect.poll(current).toBe('src/f000.rs#o62-');
+      await page.locator('#review-next-comment').click();
+      await expect.poll(current).toBe('src/f002.rs#n10');
+      await expect(page.locator('#review-threads .chain[data-chain="t3"]')).toBeVisible();
+      await page.locator('#review-prev-change').click();
+      await expect.poll(current).toBe('src/f002.rs#n4');
+    });
+
+    test('an image file shows its pictures before and after, another binary file is listed, and nothing moves', async ({
+      page,
+      tasksServer,
+    }) => {
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        'base64',
+      );
+      tasksServer.setImage('docs/shot.png', 'image/png', png, 'base1');
+      tasksServer.setImage('docs/shot.png', 'image/png', png, 'head1');
+      const binary = (path: string) => ({ path, patch: '', text: '', binary: { before: 'base1', after: 'head1' } });
+      await openCanvas(page, tasksServer, [binary('docs/shot.png'), binary('bin/tool.wasm'), ...longReview(1, 40)]);
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      const sides = pane.locator('.canvas-block[data-block="docs/shot.png#binary"] .review-image');
+      await expect(sides.locator('figcaption')).toHaveText(['Before', 'After']);
+      await expect
+        .poll(() => sides.locator('img').evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).naturalWidth)))
+        .toEqual([1, 1]);
+      await expect(
+        page.getByRole('option', { name: 'bin/tool.wasm: a binary file, not shown', exact: true }),
+      ).toBeAttached();
+      expect(await place(page)).toBe('bin/tool.wasm#head 0');
+      const block = (await pane.locator('.canvas-block[data-block="docs/shot.png#binary"]').boundingBox())!;
+      const box = (await pane.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, Math.round(block.y + block.height - box.y) + 1);
+      await expect.poll(() => place(page)).toMatch(/^docs\/shot\.png#gap -?[01]$/);
+      await page.screenshot({ path: test.info().outputPath('images.png') });
     });
   });
 

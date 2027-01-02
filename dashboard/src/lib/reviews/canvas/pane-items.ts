@@ -29,6 +29,7 @@ export type PaneItem =
   | { kind: 'fold'; id: string; path: string; fold: Fold }
   | { kind: 'pending'; id: string; path: string; lines: number }
   | { kind: 'block'; id: string; path: string; from: number; to: number; changed: boolean }
+  | { kind: 'binary'; id: string; path: string; image: boolean }
   | { kind: 'gap'; id: string; path: string };
 
 /** A rendered document's top-level block: its first and last line */
@@ -46,6 +47,8 @@ export interface PaneFile {
   loaded: boolean;
   changed: number;
   blocks?: readonly PaneBlock[] | null;
+  /** A file with no lines to show: an image, shown as pictures, or another binary file, listed only */
+  binary?: 'image' | 'other';
 }
 
 export type PaneLayout = 'unified' | 'final' | 'split';
@@ -130,6 +133,15 @@ export function paneItems(
   return files.flatMap((file): PaneItem[] => {
     const head: PaneItem = { kind: 'head', id: `${file.path}#head`, path: file.path };
     const gap: PaneItem = { kind: 'gap', id: `${file.path}#gap`, path: file.path };
+    if (file.binary) {
+      const binary: PaneItem = {
+        kind: 'binary',
+        id: `${file.path}#binary`,
+        path: file.path,
+        image: file.binary === 'image',
+      };
+      return [head, binary, gap];
+    }
     if (!file.loaded || file.patch === null) {
       const lines = patchLines(file.patch, file.changed);
       return [head, { kind: 'pending', id: `${file.path}#pending`, path: file.path, lines }, gap];

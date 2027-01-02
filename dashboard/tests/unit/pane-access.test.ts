@@ -32,6 +32,12 @@ describe('what a screen reader is told of an item', () => {
     ['a fold of one line', fold(1), '1 line unchanged, folded'],
     ['a fold of many', fold(7), '7 lines unchanged, folded'],
     ['a file not come yet', { kind: 'pending', id: 'a#pending', path: 'a', lines: 3 }, 'a loading'],
+    ['an image', { kind: 'binary', id: 'i#binary', path: 'i.png', image: true }, 'i.png: an image, before and after'],
+    [
+      'another binary file',
+      { kind: 'binary', id: 'b#binary', path: 'b.bin', image: false },
+      'b.bin: a binary file, not shown',
+    ],
     ['a gap, nothing', gap, null],
     ['a rendered block, nothing: its own DOM is read', block, null],
   ])('%s', (_, item, label) => {

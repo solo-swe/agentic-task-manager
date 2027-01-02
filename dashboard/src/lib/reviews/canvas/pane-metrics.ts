@@ -105,6 +105,8 @@ export function heightOf(item: PaneItem, metrics: PaneMetrics): number {
       return Math.max(1, item.lines) * metrics.lineHeight;
     case 'block':
       return (item.to - item.from + 1) * metrics.lineHeight;
+    case 'binary':
+      return item.image ? IMAGE_ESTIMATE : 2 * metrics.lineHeight;
     case 'row':
       return visualRows(item.row.text, metrics) * metrics.lineHeight;
     case 'pair': {
@@ -116,6 +118,7 @@ export function heightOf(item: PaneItem, metrics: PaneMetrics): number {
 }
 
 const COLUMN_PAD = 4;
+const IMAGE_ESTIMATE = 240;
 
 /** Where a split view's column begins, from the pane's left: the old at the left, the new at the middle */
 export const sideX = (metrics: PaneMetrics, column: Side) =>

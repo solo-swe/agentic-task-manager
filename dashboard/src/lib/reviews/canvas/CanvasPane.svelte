@@ -37,6 +37,8 @@
   import { hasItems, lineItems, type FileAnnotator, type LineItems } from '../annotations';
   import LineMarks from '../LineMarks.svelte';
   import ThreadMark from '../ThreadMark.svelte';
+  import ReviewImage, { isImage } from '../ReviewImage.svelte';
+  import { jumpTargets, nextTarget, type JumpKind } from './pane-jump';
   import { chainRows, foldsOverThreads, threadPlaces } from './pane-threads';
 
   let {
@@ -53,7 +55,11 @@
     you = '',
     onthread,
     annotators = null,
+    zoom = 100,
+    imageAt,
   }: {
+    zoom?: number;
+    imageAt?: (revision: string, path: string) => string;
     chainsOf?: (file: ViewFile) => Chain[];
     you?: string;
     onthread?: (chain: Chain) => void;
@@ -86,6 +92,37 @@
     showMatch(foundAt);
   }
 
+  /** The next change or thread below the last one reached, or below the pane's top; the one before it going `back` */
+  export function jump(back: boolean, kind: JumpKind) {
+    const threaded = new Set([...threads.starts.keys()].map(place));
+    const withThreads = new Set([...chainsByPath].flatMap(([path, list]) => (list.length ? [path] : [])));
+    const targets = jumpTargets(items, kind, threaded, withThreads);
+    const reached = jumped === null ? undefined : indexOf.get(jumped);
+    const top = viewport.at(metrics.headHeight);
+    const from = reached ?? (top ? (indexOf.get(top.item.id) ?? 0) : 0);
+    const to = nextTarget(indexOf, targets, from, back, reached === undefined);
+    if (to) landOn(to, back, kind);
+  }
+
+  function landOn(id: string, back: boolean, kind: JumpKind) {
+    const at = indexOf.get(id);
+    if (at === undefined) return;
+    const item = items[at];
+    jumped = id;
+    if (item.kind === 'pending') {
+      jumpInto = { path: item.path, back, kind };
+      return showFile(item.path);
+    }
+    viewport.setItems(items, heights);
+    viewport.show(id, Math.max(metrics.headHeight, (size.height - heights[at]) / 2));
+    schedule();
+    const chain = kind === 'comment' ? flatRows([item]).flatMap((line) => threads.starts.get(line.id) ?? [])[0] : null;
+    if (chain) {
+      keptChain = chain.id;
+      onthread?.(chain);
+    }
+  }
+
   export function endFind() {
     findQuery = '';
     foundAt = -1;
@@ -103,6 +140,9 @@
   const FONT_SIZE = 12;
   const LINE_HEIGHT = 20;
   const SCROLLBAR = 10;
+  const scale = $derived(zoom / 100);
+  const fontSize = $derived(FONT_SIZE * scale);
+  const lineHeight = $derived(Math.round(LINE_HEIGHT * scale));
 
   let host = $state<HTMLElement>();
   let canvas = $state<HTMLCanvasElement>();
@@ -120,7 +160,9 @@
   let plus = $state.raw<{ id: string; top: number; height: number; left: number } | null>(null);
   let blockLists = $state.raw(new Map<string, readonly PaneBlock[]>());
   let measured = $state.raw(new Map<string, number>());
-  let shownBlocks = $state.raw<{ item: Extract<PaneItem, { kind: 'block' }>; top: number; file: ViewFile }[]>([]);
+  let shownBlocks = $state.raw<
+    { item: Extract<PaneItem, { kind: 'block' | 'binary' }>; top: number; file: ViewFile }[]
+  >([]);
   let blockClip = $state(0);
 
   const MARKDOWN = /\.(md|markdown)$/i;
@@ -137,15 +179,16 @@
         loaded: texts.has(key) && (!rendersAsBlocks(f) || blocks !== null),
         changed: f.added + f.removed,
         blocks,
+        binary: f.binary ? (imageAt && isImage(f.path) && (f.before || f.after) ? 'image' : 'other') : undefined,
       };
     }),
   );
   const MARKS_ROOM = 96;
   const marksWidth = $derived(annotators ? MARKS_ROOM : 0);
-  const gutterWidth = $derived(Math.round((charWidth || FONT_SIZE * 0.6) * 12 + 16) + marksWidth);
+  const gutterWidth = $derived(Math.round((charWidth || fontSize * 0.6) * 12 + 16) + marksWidth);
   const metrics = $derived<PaneMetrics>({
-    lineHeight: LINE_HEIGHT,
-    charWidth: charWidth || FONT_SIZE * 0.6,
+    lineHeight,
+    charWidth: charWidth || fontSize * 0.6,
     headHeight: 36,
     foldHeight: 24,
     gapHeight: 16,
@@ -178,6 +221,21 @@
 
   const chainsByPath = $derived(new Map(files.map((f) => [f.path, chainsOf?.(f) ?? []])));
   const threads = $derived(threadPlaces(rows, chainsByPath));
+  let jumped = $state<string | null>(null);
+  let jumpInto = $state.raw<{ path: string; back: boolean; kind: JumpKind } | null>(null);
+  $effect(() => {
+    const into = jumpInto;
+    if (!into || items.some((i) => i.path === into.path && i.kind === 'pending')) return;
+    jumpInto = null;
+    untrack(() => {
+      const threaded = new Set([...threads.starts.keys()].map(place));
+      const inFile = jumpTargets(items, into.kind, threaded, new Set()).filter(
+        (id) => items[indexOf.get(id) ?? -1]?.path === into.path,
+      );
+      const to = into.back ? inFile.at(-1) : inFile[0];
+      if (to) landOn(to, into.back, into.kind);
+    });
+  });
   let pointedChain = $state<string | null>(null);
   let keptChain = $state<string | null>(null);
   const shownChain = $derived.by(() => {
@@ -405,7 +463,7 @@
       return showFile(m.path);
     }
     const top = viewport.topOf(place(m.id));
-    if (top === null || top < metrics.headHeight + 12 || top > size.height - 2 * LINE_HEIGHT)
+    if (top === null || top < metrics.headHeight + 12 || top > size.height - 2 * lineHeight)
       viewport.show(place(m.id), size.height / 3);
     schedule();
   }
@@ -458,7 +516,7 @@
 
   function fonts(): PaneFonts {
     return {
-      code: `${FONT_SIZE}px ${cssVar('--font-mono') || 'monospace'}`,
+      code: `${fontSize}px ${cssVar('--font-mono') || 'monospace'}`,
       head: `600 13px ${cssVar('--font-sans') || 'sans-serif'}`,
     };
   }
@@ -503,6 +561,7 @@
     drawPane(ctx, drawn, { width, height: size.height }, metrics, colors(), fonts(), {
       picked: pickedIds,
       cursor: cursorShown ? cursor : null,
+      current: jumped,
       anchored: threads.anchored,
       marked: markedRows,
       selected: (row) => selectedSpans(listFor(selection?.anchor.id), selection, row, metricsOf(row)),
@@ -532,6 +591,7 @@
     host?.setAttribute('data-pending', String(pending));
     host?.setAttribute('data-gutter', String(metrics.gutterWidth));
     host?.setAttribute('data-colored', String(colored.size));
+    host?.setAttribute('data-current', jumped ?? '');
     const middle = viewport.at(size.height / 2);
     if (middle) host?.setAttribute('data-middle', `${middle.item.id} ${Math.round(middle.top)}`);
   }
@@ -549,7 +609,10 @@
     blockClip = sticky ? Math.max(0, sticky.top + metrics.headHeight) : 0;
     const next = drawn.flatMap((p) => {
       const file = fileOf.get(p.item.path);
-      return p.item.kind === 'block' && file ? [{ item: p.item, top: p.top, file }] : [];
+      const laid = p.item.kind === 'block' || (p.item.kind === 'binary' && p.item.image);
+      return laid && file && (p.item.kind === 'block' || p.item.kind === 'binary')
+        ? [{ item: p.item, top: p.top, file }]
+        : [];
     });
     const same =
       next.length === shownBlocks.length &&
@@ -571,8 +634,8 @@
       flatRows([p.item]).flatMap((line) => {
         const chains = threads.starts.get(line.id);
         const left = leftOf(line.id);
-        return chains && !pickedIds.has(line.id) && p.top + LINE_HEIGHT / 2 > below
-          ? [{ id: line.id, top: p.top + LINE_HEIGHT / 2, left, chains }]
+        return chains && !pickedIds.has(line.id) && p.top + lineHeight / 2 > below
+          ? [{ id: line.id, top: p.top + lineHeight / 2, left, chains }]
           : [];
       }),
     );
@@ -587,7 +650,7 @@
       );
     if (!same) threadMarks = next;
     const top = behind ? viewport.topOf(place(behind.id)) : null;
-    behindTop = top === null ? null : top + LINE_HEIGHT / 2;
+    behindTop = top === null ? null : top + lineHeight / 2;
   }
 
   function leftOf(id: string): number {
@@ -613,6 +676,7 @@
     void colored;
     void cursor;
     void cursorShown;
+    void jumped;
     void threads;
     void markedRows;
     void behind;
@@ -691,7 +755,7 @@
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       stopFling();
-      const unit = e.deltaMode === 1 ? LINE_HEIGHT : e.deltaMode === 2 ? size.height : 1;
+      const unit = e.deltaMode === 1 ? lineHeight : e.deltaMode === 2 ? size.height : 1;
       scroll(e.deltaY * unit);
     };
     el.addEventListener('wheel', wheel, { passive: false });
@@ -717,7 +781,7 @@
     if (at === undefined) return false;
     const item = rows[at];
     const list = listFor(item.id);
-    const page = Math.max(1, Math.floor((size.height * 0.9) / LINE_HEIGHT));
+    const page = Math.max(1, Math.floor((size.height * 0.9) / lineHeight));
     const by: Record<string, number> = {
       ArrowDown: 1,
       ArrowUp: -1,
@@ -764,8 +828,8 @@
     }
     const page = size.height * 0.9;
     const by: Record<string, number> = {
-      ArrowDown: LINE_HEIGHT * 3,
-      ArrowUp: -LINE_HEIGHT * 3,
+      ArrowDown: lineHeight * 3,
+      ArrowUp: -lineHeight * 3,
       PageDown: page,
       PageUp: -page,
       ' ': e.shiftKey ? -page : page,
@@ -1074,13 +1138,22 @@
           style:width="{metrics.textWidth}px"
           bind:offsetHeight={() => measured.get(b.item.id) ?? 0, (h) => measureBlock(b.item.id, h)}
         >
-          <CompMd
-            text={texts.get(textKey(b.file)) ?? ''}
-            path={b.file.path}
-            only={[b.item.from, b.item.to]}
-            imageUrl={images.get(b.file.path)}
-            readText={readers.get(b.file.path)}
-          />
+          {#if b.item.kind === 'block'}
+            <div class="canvas-zoomed" style:zoom={scale} style:width="{metrics.textWidth / scale}px">
+              <CompMd
+                text={texts.get(textKey(b.file)) ?? ''}
+                path={b.file.path}
+                only={[b.item.from, b.item.to]}
+                imageUrl={images.get(b.file.path)}
+                readText={readers.get(b.file.path)}
+              />
+            </div>
+          {:else if imageAt}
+            <div class="canvas-images">
+              {#if b.file.before}<ReviewImage url={imageAt(b.file.before, b.file.old_path)} label="Before" />{/if}
+              {#if b.file.after}<ReviewImage url={imageAt(b.file.after, b.file.path)} label="After" />{/if}
+            </div>
+          {/if}
         </div>
       {/each}
     </div>
@@ -1121,7 +1194,7 @@
       class="canvas-plus"
       type="button"
       aria-label="Comment on these lines"
-      style:top="{plus.top + Math.min(plus.height, LINE_HEIGHT) / 2}px"
+      style:top="{plus.top + Math.min(plus.height, lineHeight) / 2}px"
       style:margin-left="{plus.left}px"
       onclick={startHere}>+</button
     >
@@ -1187,6 +1260,11 @@
     position: absolute;
     display: flow-root;
     pointer-events: auto;
+  }
+  .canvas-images {
+    display: flex;
+    gap: var(--space-6);
+    padding: var(--space-4) 0;
   }
   .canvas-marks {
     position: absolute;

@@ -23,6 +23,8 @@ export function itemLabel(item: PaneItem): string | null {
       return `${lines(item.fold.count)} unchanged, folded`;
     case 'pending':
       return `${item.path} loading`;
+    case 'binary':
+      return item.image ? `${item.path}: an image, before and after` : `${item.path}: a binary file, not shown`;
     case 'pair':
     case 'block':
     case 'gap':

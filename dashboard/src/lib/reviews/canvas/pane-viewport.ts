@@ -29,6 +29,7 @@ function readingOf(item: PaneItem, top: number): Reading {
     case 'gap':
       return at('new', Infinity);
     case 'pending':
+    case 'binary':
       return at('new', 1);
     case 'head':
       return at('new', 0);
@@ -46,6 +47,7 @@ function distance(item: PaneItem, reading: Reading): number {
     case 'gap':
       return line === Infinity ? 0 : Infinity;
     case 'pending':
+    case 'binary':
       return 0;
     case 'fold':
       return span(side === 'old' ? item.fold.oldFrom : item.fold.newFrom, item.fold.count);

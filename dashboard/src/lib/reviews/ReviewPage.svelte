@@ -573,6 +573,7 @@
     return [];
   }
   async function jump(back: boolean, kind: keyof typeof TARGETS = 'change') {
+    if (canvasPane) return canvasView?.jump(back, kind);
     holdNearCards();
     await tick();
     if (!list) return;
@@ -1158,6 +1159,8 @@
             you={page.you}
             onthread={(chain) => void openThread(chain)}
             {annotators}
+            {zoom}
+            {imageAt}
           />
         </div>
       {:else}

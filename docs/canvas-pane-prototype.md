@@ -6,14 +6,15 @@ its place, after ATM-1489 and ATM-1490 showed that correcting the browser's scro
 
 ## The model
 
-Five small modules, none of which knows about the canvas, each unit-tested:
+Small modules, none of which knows about the canvas, each unit-tested:
 
 | Module | What it is |
 |---|---|
-| `pane-items.ts` | The pane's items in order: each file's head, its rows and folds (one item for its lines until its text comes), a gap. Every item has an ID that stays through every change. |
-| `pane-metrics.ts` | Each item's height from fixed metrics: a line is 20 px, a long line wraps at the pane's width in columns of a monospace font measured once. |
-| `pane-viewport.ts` | Where the pane is: one item and its distance from the pane's top. Everything on screen is worked out from that. A height that changes moves only what is on the far side of the item from the place. A scroll moves the place, then names the item now at the top. |
-| `pane-pick.ts` | Lines picked by press and drag, by row IDs, and the lines and side they name for a comment. |
+| `pane-items.ts` | The pane's items in order: each file's head, its rows (in split view a row holding its two lines), folds, rendered blocks, a binary file, one item for its lines until its text comes, a gap. Every item has an ID that stays through every change. |
+| `pane-metrics.ts` | Each item's height from fixed metrics: a line is 20 px at 100%, a long line wraps at the pane's (or its column's) width, cut between graphemes at their measured widths. |
+| `pane-viewport.ts` | Where the pane is: what the reader reads (a file, a line on one side) and its distance from the pane's top. Everything on screen is worked out from that. A height that changes moves only what is on the far side of the place. A scroll moves the place, then names the item now at the top. |
+| `pane-pick.ts`, `pane-select.ts` | Lines picked by press and drag, for a comment; text selected, as the files have it. |
+| `pane-find.ts`, `pane-colors.ts`, `pane-threads.ts`, `pane-jump.ts`, `pane-access.ts` | Find over the model; highlighting's colored runs; the threads' places; the places the keys between changes and comments land on; what a screen reader is told of each item. |
 | `pane-fling.ts` | A touch fling's speed on release and how it slows. |
 
 The canvas component (`CanvasPane.svelte`) draws what the viewport says is visible, with the themes' colors, and
@@ -44,9 +45,6 @@ Fixed on the way: a press on the sticky file head picked the row hidden under it
 line or a fold at the top threw the pane to another file (the place went by index); wide characters were counted as
 one column; another round of the review kept the earlier round's texts.
 
-**Not built:** highlighting, zoom, the keys between changes and between files, rendered Markdown, split view, threads
-in the diff.
-
 ## Nothing given up: each part built on the canvas
 
 Each part the canvas would give up, built with our own code on the same model, one at a time. What counts as it
@@ -61,32 +59,44 @@ holding is set before it is built.
 | Accessibility | a screen reader is given each line with its number and whether it was added or removed; the keyboard reaches everything the mouse does | held in both engines. A hidden list box mirrors the items shown: each line ("line 62 added: …", "line 62 removed: …"), each file's head, each fold ("60 lines unchanged, folded"), with its place among all the review's lines and whether it is picked. Tab from the pane goes into it, onto a line cursor the canvas draws as a ring: the arrows, Page Up and Down, Home and End move it, the pane scrolling the least that keeps it in sight; Space picks its line, Shift with a move picks on, Enter opens a fold or a comment on the lines picked, Ctrl+C copies them, Escape lets go of the pick and then of the list. Not like a page: a screen reader's own reading past the last line shown doesn't scroll the pane; the cursor does |
 | Threads in the diff, Annotations beside the line numbers | the marks and comment boxes as today, a comment box opening moving nothing above it | held in both engines. On the review page today's diff shows each thread's mark at its first line and its lines tinted, the threads themselves in the sidebar, and so does the canvas: the tints are drawn, the marks are today's buttons laid over the canvas at their rows (a click shows the thread in the sidebar, pointing at it marks its lines), the + giving way to them as today. A thread in a fold opens it. With Annotations on, the gutter takes today's room for them, and a line pointed at shows today's buttons for what is behind it. Nothing of these takes a height, so a mark coming or a comment box opening in the sidebar moves no line |
 | Split view | the old and new sides of each hunk side by side, the same cases as Unified | held in both engines. A split row is one item holding its two lines, the old at the left and the new at the right, each drawn by the same function as a Unified line in half the width, as tall as its taller side wrapped. Picking, selecting, finding, the keyboard's cursor and the threads work on the lines: a press in a column's numbers picks that side's lines and a drag stays on its side (the comment goes on that side), text dragged in a column copies only that side, the cursor steps down its column. The line read comes back through a switch to Split and back, a removed line too. Not yet: with Annotations on, Split keeps no room for their buttons |
-| Zoom, the keys between changes, comments and files, images in a diff | as today | to do |
+| Zoom, the keys between changes, comments and files, images in a diff | zoomed, the code and its numbers drawn at the zoom, the line read staying; the next and previous change and comment landing on each in turn, in files not come yet too, a comment's thread shown; an image file's pictures before and after, another binary file listed, nothing moving | held in both engines. Zoom scales the code's font and line height, the gutter measured again; the place's own item grows upward as any item does, so the line read keeps its bottom edge; rendered blocks are zoomed in their DOM and measured. The keys and buttons go to the first line of each run of changed lines (a split row changed on either side, a changed rendered block), or each line a thread starts on, from the last one reached or the pane's top; a file not come yet is shown, then its first (or last) one once it comes; the one reached is marked in the gutter. The file keys were the page's already. An image is an item laid over the canvas as the rendered blocks are, today's before and after pictures, measured; another binary file says it is listed, not shown |
 
 Not yet like today's rendered side: each block is rendered alone, so the document's heading sizes and spacing
 between blocks differ a little, and only the new side is shown.
 
-## What the canvas gives up
+## What the canvas had to build, and what is left
 
-What the browser does for text in the DOM, the canvas must do itself:
+Everything the DOM gave for free was built on the model, with our own code and no new dependency:
 
-- **Selecting and copying text**: only lines picked for a comment exist; no native selection, no copy.
-- **Find in page**: the browser's find doesn't see a canvas.
-- **Accessibility**: a screen reader sees one image. A hidden DOM mirror of the visible lines would be needed.
-- **Highlighting**: CompMD gives a rendered tree, not tokens. A canvas needs colored runs, from walking CompMD's
-  code spans or from a highlighter giving tokens (a new dependency).
-- **The rendered Markdown side**: tables, diagrams and math can't be drawn by our code. They would stay DOM, laid over
-  the canvas at the model's places, with measured heights.
-- **Threads in the diff, split view, search marks**: each drawn and hit-tested by hand.
+- **Selecting and copying text**: hit tests on the cut of each line, the selection drawn, the copy from the model's
+  text.
+- **Find**: over the model, folded lines and files not come yet included (today's find counts only what is drawn).
+- **Accessibility**: a hidden list box of the lines shown, and a keyboard cursor that reaches what the mouse does.
+- **Highlighting**: CompMD's own render, walked into colored runs.
+- **The rendered Markdown side, images, thread marks, Annotations**: DOM laid over the canvas at the model's places,
+  measured where they have a height.
+- **Split view, folds, picks, the marks of find and threads**: drawn and hit-tested by the one function that cuts a
+  line.
+
+What is left, none of it a case that failed:
+- a screen reader reading on by itself stops at the last line shown: the cursor scrolls the pane, its own reading
+  doesn't;
+- the browser's own find (Ctrl+F in the browser, not the page's find bar) sees nothing on the canvas;
+- rendered Markdown blocks are rendered one by one (spacing a little off), the old side not rendered;
+- Split keeps no room for Annotations' buttons;
+- the text's right-click menu is the canvas's, not a text menu (Copy works by the keys).
 
 ## Size
 
 | | Lines |
 |---|---|
-| The prototype: the model | 450 (`pane-items`, `pane-metrics`, `pane-viewport`, `pane-pick`, `pane-fling`) |
-| The prototype: drawing and input | 700 (`pane-draw`, `CanvasPane`) |
-| Its tests | 960 (unit 620, e2e 340) |
+| The model | 1,010 (`pane-items`, `pane-metrics`, `pane-viewport`, `pane-pick`, `pane-fling`, `pane-select`, `pane-find`, `pane-colors`, `pane-access`, `pane-threads`, `pane-jump`) |
+| Drawing and input | 1,610 (`pane-draw` 290, `CanvasPane` 1,320) |
+| Its tests | 2,350 (unit 1,350, e2e 1,000: 36 cases in each engine) |
 | The DOM pane it would replace | 3,030 (`DiffView`, `DiffCode`, `ReviewFile`, `RenderedSide`, `LineMarks`, `pane-anchor`) |
+
+The long review's frames, measured alone on one worker with everything built: median 16.0 ms and worst 22 ms in
+WebKit, median 16.7 ms and worst 20 ms in Chromium.
 
 ## Recommendation
 
@@ -94,8 +104,24 @@ What held the cases was the model, not the canvas. The place as what the reader 
 the items, a scroll naming the item at the top: no layout is read back and nothing is guessed from timing, so nothing
 can move on its own.
 
-**Keep the model and draw it in the DOM**, if a first task, a gate, shows it holds there. Every result above is the
-canvas's; a DOM pane on the model is untried.
+With every part built, there are two ways on, each on the same model:
+
+- **The canvas, as it stands.** Complete, every case held in both engines, 2,620 lines against today's 3,030. What is
+  left is the short list above. It draws its own text, so everything text does is ours to keep: a new text feature
+  (a right-click menu, a spell check, a new kind of mark) is built here, not given by the browser.
+- **The model drawn in the DOM.** The browser's text back (native selection, the browser's find, a screen reader
+  reading on), and less of our own drawing and hit testing. Untried: a gate first, below, and then the parts built
+  again for the DOM, where the canvas already has them.
+
+**Recommended now: the canvas.** It is built and it holds; the DOM pane would spend a gate and a rebuild to win
+the short list above, of which only the screen reader's own reading matters much, and the list box mirror can grow to
+hold more than the lines shown. The way to the switch:
+1. Use it for a while as the layout's `canvas` flag, on real reviews, in the app on macOS too.
+2. The left items above, each a task.
+3. The switch: the canvas the default; the DOM pane (`DiffView`, `DiffCode`, the diff part of `ReviewFile`,
+   `RenderedSide`'s diff use, `pane-anchor.ts`) removed with the flag.
+
+If the DOM way is chosen instead, the gate below comes first.
 
 The DOM pane, as it would be built:
 
@@ -125,13 +151,5 @@ What counts as holding, set before it is built:
 - the browser's own scroll, turned into `scrollBy`, is never seen: its `scroll` event comes after the browser has
   scrolled, so a selection dragged past the edge is checked frame by frame for a frame drawn with both.
 
-The rest, in tasks:
-1. Threads and comment boxes as items with heights, and the marks beside line numbers.
-2. Split view as items of two columns.
-3. The rendered side: its blocks as items with measured heights.
-4. Zoom, and the keys between changes and files.
-5. The switch: the new pane the default; `pane-anchor.ts`, the provisional measuring, this prototype's canvas (its
-   700 lines) and the layout's `canvas` flag removed.
-
-The size is a guess: split view, threads and the rendered side aren't in the prototype and are most of today's 3,030
-lines. More than one sprint is likely.
+After the gate, the parts built on the canvas would be built again for the DOM: the model's modules carry over as they
+are (1,010 lines), the drawing and input (1,610) don't.
