@@ -66,25 +66,29 @@ describe('fileAnnotators', () => {
   it('reads each file’s line at the file’s commit, through the host, and opens through it', async () => {
     const links = { load: vi.fn(async () => answer), open: vi.fn() };
     const files = [
-      { path: 'a.md', after: 'c1' },
-      { path: 'gone.md', after: null },
+      { path: 'a.md', after: 't1', annotated_at: 'c1' },
+      { path: 'gone.md', after: null, annotated_at: null },
+      { path: 'draft.md', after: 't2', annotated_at: null },
     ] as ViewFile[];
-    const made = fileAnnotators(files, false, 'range', links);
+    const made = fileAnnotators(files, false, links);
     expect([...made.keys()]).toEqual(['a.md']);
     expect(await made.get('a.md')!.load(4)).toBe(answer);
     expect(links.load).toHaveBeenCalledWith('a.md', 'c1', 4);
     made.get('a.md')!.open({ kind: 'task', key: 'ATM-7' });
     expect(links.open).toHaveBeenCalledWith({ kind: 'task', key: 'ATM-7' });
-    expect([...fileAnnotators(files, false, 'files', links).keys()]).toEqual([]);
   });
 });
 
 describe('annotatedAt', () => {
-  const file = (after: string | null) => ({ path: 'a.md', after }) as ViewFile;
-  it('annotates a commit round at its commit, a live review’s now in the working copy, and no tree', () => {
-    for (const kind of ['range', 'commits', 'commit']) expect(annotatedAt(file('c1'), false, kind)).toBe('c1');
-    expect(annotatedAt(file('t1'), true, undefined)).toBeNull();
-    for (const kind of ['working', 'files', undefined]) expect(annotatedAt(file('t1'), false, kind)).toBeUndefined();
-    expect(annotatedAt(file(null), false, 'range')).toBeUndefined();
+  const file = (after: string | null, at: string | null) => ({ path: 'a.md', after, annotated_at: at }) as ViewFile;
+  it('annotates at the commit atm serves, never the tree the side is read from', () => {
+    expect(annotatedAt(file('t1', 'c1'), false)).toBe('c1');
+  });
+  it('annotates a live review’s now in the working copy', () => {
+    expect(annotatedAt(file('t1', null), true)).toBeNull();
+  });
+  it('annotates nothing where atm serves no commit: a working or files round, a file deleted', () => {
+    expect(annotatedAt(file('t1', null), false)).toBeUndefined();
+    expect(annotatedAt(file(null, null), false)).toBeUndefined();
   });
 });

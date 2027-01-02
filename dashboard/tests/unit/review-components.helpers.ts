@@ -18,6 +18,7 @@ export const file = (path: string, more: Partial<ViewFile> = {}): ViewFile => {
     ...countsOf(patch ?? ''),
     change: fingerprintOf(patch ?? ''),
     ...more,
+    annotated_at: more.annotated_at === undefined ? 'head2' : more.annotated_at,
     patch,
   };
 };

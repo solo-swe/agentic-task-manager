@@ -72,6 +72,7 @@
   let hover = $state<number | null>(null);
 
   let behind = $state.raw<{ index: number; items: LineItems } | null>(null);
+  let asking = $state.raw<{ index: number; failed: string | null } | null>(null);
   let listing = $state(false);
   const ANNOTATE_AFTER_MS = 200;
   $effect(() => {
@@ -80,15 +81,21 @@
     const number = lines[i]?.new;
     if (number === null || number === undefined || behind?.index === i) return;
     const timer = setTimeout(async () => {
-      const annotations = await annotator.load(number);
-      if (hover !== i) return;
-      const items = annotations ? lineItems(annotations, number) : null;
-      behind = items && hasItems(items) ? { index: i, items } : null;
+      asking = { index: i, failed: null };
+      try {
+        const annotations = await annotator.load(number);
+        if (hover !== i) return;
+        const items = annotations ? lineItems(annotations, number) : null;
+        behind = items && hasItems(items) ? { index: i, items } : null;
+        if (asking?.index === i) asking = null;
+      } catch (e) {
+        if (hover === i) asking = { index: i, failed: e instanceof Error ? e.message : String(e) };
+      }
     }, ANNOTATE_AFTER_MS);
     return () => clearTimeout(timer);
   });
   $effect(() => {
-    if (!annotate) behind = null;
+    if (!annotate) [behind, asking] = [null, null];
   });
   const showsBehind = (i: number) => !!behind && behind.index === i && (hover === i || listing);
 
@@ -314,6 +321,19 @@
               onopen={(target) => annotate?.open(target)}
               onlist={(open) => (listing = open)}
             />
+          {:else if asking?.index === i && hover === i}
+            <span
+              class="diff-asking"
+              class:failed={asking.failed !== null}
+              style:left="calc(var(--gutter) + var(--space-1))"
+              style:top={wrap ? 'calc(var(--line-height) / 2)' : '50%'}
+              role="status"
+              title={asking.failed ?? undefined}
+              aria-label={asking.failed === null
+                ? `Reading what is behind line ${line.new}`
+                : `What is behind line ${line.new} can't be read: ${asking.failed}`}
+              >{asking.failed === null ? '…' : '!'}</span
+            >
           {/if}
           {#if threadMarks && threadsAt?.has(i) && !isPicked(i)}
             <div class="diff-thread-marks" style:top={wrap ? 'calc(var(--line-height) / 2)' : '50%'}>
@@ -514,5 +534,17 @@
   .diff-number:hover,
   .picked .diff-number {
     color: var(--accent);
+  }
+  .diff-asking {
+    position: absolute;
+    translate: 0 -50%;
+    padding: 0 var(--space-1);
+    color: var(--text-muted);
+    font-size: calc(var(--text-xs) * var(--zoom));
+    pointer-events: auto;
+  }
+  .diff-asking.failed {
+    color: var(--red);
+    font-weight: 600;
   }
 </style>

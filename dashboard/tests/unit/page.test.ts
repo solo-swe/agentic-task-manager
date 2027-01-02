@@ -193,6 +193,7 @@ const file = (path: string, patch = '', more: Partial<ViewFile> = {}): ViewFile 
   before: 'b',
   after: 'a',
   ...more,
+  annotated_at: more.annotated_at === undefined ? null : more.annotated_at,
 });
 
 const chain = (id: string, path: string | null, placed: [number, number] | null, more: Partial<PlacedChain> = {}) =>

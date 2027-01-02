@@ -377,7 +377,7 @@
     const line = item?.kind === 'row' ? item.row.new : null;
     if (!annotator || line === null || untrack(() => behind)?.id === id) return;
     const timer = setTimeout(async () => {
-      const annotations = await annotator.load(line);
+      const annotations = await annotator.load(line).catch(() => null);
       if (hovered !== id) return;
       const found = annotations ? lineItems(annotations, line) : null;
       behind = found && hasItems(found) ? { id, line, items: found } : null;

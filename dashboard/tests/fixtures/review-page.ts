@@ -82,6 +82,7 @@ export const APP: ViewFile = counted({
   patch: APP_PATCH,
   before: 'base',
   after: 'r2',
+  annotated_at: 'r2',
 });
 
 export const NOTES_FILE: ViewFile = counted({
@@ -93,6 +94,7 @@ export const NOTES_FILE: ViewFile = counted({
   patch: NOTES_PATCH,
   before: null,
   after: 'r2',
+  annotated_at: 'r2',
 });
 
 /** CR-7, waiting on Ana: two rounds of the agent's commits, two files, Ana's question on line 5 */

@@ -206,7 +206,7 @@ export const ANNOTATIONS_CAP = 500;
 export const WORKING_ANNOTATION_MS = 5000;
 
 /** What is behind line `line` of `path` in project `project`, as commit `at` has the file (the working copy's when
- * null), in full; null when atm can't say (the line isn't in git, the read failed) */
+ * null), in full. Rejects when the read fails, saying why, and keeps no failure */
 export function loadLineAnnotations(
   project: string,
   path: string,
@@ -218,11 +218,11 @@ export function loadLineAnnotations(
   const url = annotationsUrl(project, path, at, String(line));
   const kept = annotated.get(url);
   if (kept && (at || now() - kept.at < WORKING_ANNOTATION_MS)) return kept.answer;
-  const answer = getJson<LineAnnotations>(url, fetchFn).catch(() => null);
+  const answer = getJson<LineAnnotations>(url, fetchFn);
   annotated.delete(url);
   annotated.set(url, { at: now(), answer });
   if (annotated.size > ANNOTATIONS_CAP) annotated.delete(annotated.keys().next().value!);
-  void answer.then((a) => a === null && annotated.get(url)?.answer === answer && annotated.delete(url));
+  answer.catch(() => annotated.get(url)?.answer === answer && annotated.delete(url));
   return answer;
 }
 

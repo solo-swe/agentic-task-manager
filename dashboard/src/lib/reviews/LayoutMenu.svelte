@@ -12,6 +12,7 @@
     canvas = $bindable(false),
     colorable,
     annotatable,
+    annotationsWork = true,
   }: {
     mode: DiffMode;
     wrap: boolean;
@@ -20,6 +21,8 @@
     canvas?: boolean;
     colorable: boolean;
     annotatable: boolean;
+    /** Whether the view shown can show them (Source view): else the item says so, grayed out */
+    annotationsWork?: boolean;
   } = $props();
 
   const COLORINGS = [
@@ -39,8 +42,8 @@
   }
 </script>
 
-{#snippet option(id: string, name: string, note: string, checked: boolean, onchange: () => void)}
-  <DropdownMenu.CheckboxItem {checked} closeOnSelect={false} onCheckedChange={onchange}>
+{#snippet option(id: string, name: string, note: string, checked: boolean, onchange: () => void, disabled = false)}
+  <DropdownMenu.CheckboxItem {checked} {disabled} closeOnSelect={false} onCheckedChange={onchange}>
     {#snippet child({ props, checked: on })}
       <div {...props} class="review-menu-item" {id}>
         <span class="review-menu-check"
@@ -94,11 +97,14 @@
               {@render option(
                 'review-annotate',
                 'Annotations',
-                'The tasks, reviews and comments behind the line under the pointer',
+                annotationsWork
+                  ? 'The tasks, reviews and comments behind the line under the pointer'
+                  : 'In Source view only: turn Rendered off to see them',
                 annotating,
                 () => {
                   annotating = !annotating;
                 },
+                !annotationsWork,
               )}
             {/if}
             {@render option(

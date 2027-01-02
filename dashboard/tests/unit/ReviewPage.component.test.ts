@@ -422,6 +422,7 @@ describe('ReviewPage: Diffs', () => {
   it('Annotations: offered with a host, off by default; on, a line under the pointer is asked of at its round’s commit', async () => {
     const commits = data();
     commits.rounds = commits.rounds.map((r) => ({ ...r, kind: { kind: 'range', base: 'base1', head: 'head2' } }));
+    commits.view.files = commits.view.files.map((f) => ({ ...f, after: 'tree2', annotated_at: 'head2' }));
     show(commits);
     expect(await annotate()).toBeNull();
     document.body.innerHTML = '';
@@ -440,7 +441,9 @@ describe('ReviewPage: Diffs', () => {
     await fireEvent.mouseMove(run, { clientY: 5 });
     await vi.waitFor(() => expect(annotations.load).toHaveBeenCalledWith('src/a.rs', 'head2', 1));
     document.body.innerHTML = '';
-    const trees = show(data(), { annotations });
+    const unannotated = data();
+    unannotated.view.files = unannotated.view.files.map((f) => ({ ...f, annotated_at: null }));
+    const trees = show(unannotated, { annotations });
     expect(await annotate()).toHaveAttribute('aria-checked', 'true');
     expect(trees.container.querySelector('.diff-code.annotating')).toBeNull();
   });

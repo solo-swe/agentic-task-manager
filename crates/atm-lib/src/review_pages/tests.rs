@@ -312,6 +312,7 @@ fn view_file(path: &str, diff: &str, own: Option<bool>) -> ViewFile {
         change: String::new(),
         before: None,
         after: None,
+        annotated_at: None,
         review_lines: own.map(|in_review| ReviewLines {
             in_review,
             ..ReviewLines::default()

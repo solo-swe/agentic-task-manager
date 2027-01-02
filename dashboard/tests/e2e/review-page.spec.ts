@@ -474,6 +474,7 @@ test.describe('rounds of images, binary files and a submodule (§3.1)', () => {
         patch: '',
         before: 'base',
         after: 'r2',
+        annotated_at: 'r2',
       }),
     );
     await fake.open('?file=docs/shot.png');
@@ -493,6 +494,7 @@ test.describe('rounds of images, binary files and a submodule (§3.1)', () => {
         patch: '',
         before: null,
         after: 'r2',
+        annotated_at: 'r2',
       }),
     );
     await fake.open('?file=data/blob.bin');
@@ -511,6 +513,7 @@ test.describe('rounds of images, binary files and a submodule (§3.1)', () => {
         patch: '',
         before: 'base',
         after: 'r2',
+        annotated_at: 'r2',
       }),
     );
     await fake.open('?file=lib');

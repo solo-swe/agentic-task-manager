@@ -61,6 +61,7 @@ const file = (path: string, patch: string | null = '@@ -1 +1 @@\n-a\n+b\n', chan
   change,
   before: 'b',
   after: 'a',
+  annotated_at: 'a',
 });
 
 beforeEach(() => {
@@ -158,11 +159,11 @@ describe('what is behind a line', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('is null when atm refuses or the read fails, and is asked again next time', async () => {
+  it('fails saying why when atm refuses or the read fails, and is asked again next time', async () => {
     const refusing = fetching(400, '{"error":"no such line"}');
-    expect(await loadLineAnnotations('p1', 'gone.md', 'c1', 3, refusing)).toBeNull();
+    await expect(loadLineAnnotations('p1', 'gone.md', 'c1', 3, refusing)).rejects.toThrow(/no such line/);
     await Promise.resolve();
-    expect(await loadLineAnnotations('p1', 'gone.md', 'c1', 3, refusing)).toBeNull();
+    await expect(loadLineAnnotations('p1', 'gone.md', 'c1', 3, refusing)).rejects.toThrow(/no such line/);
     expect(refusing).toHaveBeenCalledTimes(2);
   });
 

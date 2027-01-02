@@ -120,6 +120,10 @@ pub struct ViewFile {
     pub before: Option<String>,
     /// Where its right side is read from; none for a file deleted.
     pub after: Option<String>,
+    /// The commit its right side's lines are annotated at (their tasks, reviews and comments): the round's own commit,
+    /// or a moved submodule's commit for the submodule's files; none for a round that named no commit (the working
+    /// tree, files) or a file deleted. `after` may be a tree, which has no history to annotate.
+    pub annotated_at: Option<String>,
     /// Its lines the review's tasks wrote (ATM-1129); none when that isn't known, so all of it is the review's.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[specta(type = super::ReviewLines)]
@@ -238,13 +242,37 @@ pub(super) fn view(
     view_of(vcs, trees, (shown, against), &[])
 }
 
+fn unpatched(f: &atm_common::review::FileChange) -> FilePatch {
+    FilePatch {
+        path: f.path.clone(),
+        old_path: match &f.status {
+            reviews::FileStatus::Renamed { from } => from.clone(),
+            _ => f.path.clone(),
+        },
+        status: match &f.status {
+            reviews::FileStatus::Added => FileChangeKind::Added,
+            reviews::FileStatus::Deleted => FileChangeKind::Deleted,
+            reviews::FileStatus::Renamed { .. } => FileChangeKind::Renamed,
+            reviews::FileStatus::Modified => FileChangeKind::Modified,
+        },
+        binary: f.binary,
+        submodule: None,
+        patch: String::new(),
+    }
+}
+
 pub(super) fn view_of(
     vcs: &atm_vcs::Vcs,
     trees: &PageRounds,
     (shown, against): (u32, Option<u32>),
     paths: &[String],
 ) -> Result<ReviewView> {
-    trees.round(shown)?;
+    let round_commit = trees
+        .round(shown)?
+        .content
+        .version
+        .commit()
+        .map(ToString::to_string);
     if against == Some(shown) {
         return Err(Error::Invalid(format!(
             "round {shown} against itself: name an earlier round"
@@ -274,8 +302,9 @@ pub(super) fn view_of(
             }
         })
     };
-    let entry = |file: &FilePatch, before: Option<&String>, after: &String| {
+    let entry = |file: &FilePatch, before: Option<&String>, after: &String, annotated: Option<&String>| {
         let (added, removed) = line_counts(&file.patch);
+        let deleted = file.status == FileChangeKind::Deleted;
         ViewFile {
             path: file.path.clone(),
             old_path: file.old_path.clone(),
@@ -291,16 +320,13 @@ pub(super) fn view_of(
             } else {
                 before.cloned()
             },
-            after: if file.status == FileChangeKind::Deleted {
-                None
-            } else {
-                Some(after.clone())
-            },
+            after: (!deleted).then(|| after.clone()),
+            annotated_at: annotated.filter(|_| !deleted).cloned(),
             review_lines: None,
         }
     };
     let side = |file: &FilePatch| {
-        let mut out = vec![entry(file, before.as_ref(), &after)];
+        let mut out = vec![entry(file, before.as_ref(), &after, round_commit.as_ref())];
         if let Some((Some(from), Some(to))) = &file.submodule
             && from != to
             && let Some(sub) = vcs.submodule_at(&file.path)
@@ -310,7 +336,7 @@ pub(super) fn view_of(
             out.extend(
                 file_patches(&diff.patch)
                     .iter()
-                    .map(|inner| entry(inner, Some(from), to)),
+                    .map(|inner| entry(inner, Some(from), to, Some(to))),
             );
         }
         out
@@ -319,22 +345,7 @@ pub(super) fn view_of(
         .iter()
         .flat_map(|f| {
             let found = patches.iter().find(|p| p.path == f.path).cloned();
-            side(&found.unwrap_or_else(|| FilePatch {
-                path: f.path.clone(),
-                old_path: match &f.status {
-                    reviews::FileStatus::Renamed { from } => from.clone(),
-                    _ => f.path.clone(),
-                },
-                status: match &f.status {
-                    reviews::FileStatus::Added => FileChangeKind::Added,
-                    reviews::FileStatus::Deleted => FileChangeKind::Deleted,
-                    reviews::FileStatus::Renamed { .. } => FileChangeKind::Renamed,
-                    reviews::FileStatus::Modified => FileChangeKind::Modified,
-                },
-                binary: f.binary,
-                submodule: None,
-                patch: String::new(),
-            }))
+            side(&found.unwrap_or_else(|| unpatched(f)))
         })
         .collect();
     Ok(ReviewView {

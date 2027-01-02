@@ -73,13 +73,12 @@ export function lineItems(annotations: LineAnnotations, line: number): LineItems
 export const hasItems = (items: LineItems): boolean =>
   items.tasks.length + items.reviews.length + items.comments.length > 0;
 
-/** The commit a file's new side is annotated at in the view shown: the round's own commit (a range, commits or commit
- * round's `after`), the working copy (null) for a live review's now; undefined where its side is no commit (a working
- * or files round's tree), which isn't annotated */
-export function annotatedAt(file: ViewFile, now: boolean, kind: string | undefined): string | null | undefined {
+/** The commit a file's new side is annotated at in the view shown: the one atm serves for it (`annotated_at`, the
+ * round's own commit: its `after` may be a tree, which has no history), the working copy (null) for a live review's
+ * now; undefined where atm serves none (a working or files round, a file deleted), which isn't annotated */
+export function annotatedAt(file: ViewFile, now: boolean): string | null | undefined {
   if (now) return null;
-  if (!file.after || !(kind === 'range' || kind === 'commits' || kind === 'commit')) return undefined;
-  return file.after;
+  return file.annotated_at ?? undefined;
 }
 
 /** Each file's annotator in the view shown, by its path: its new side read at `annotatedAt`'s commit; none for a file
@@ -87,12 +86,11 @@ export function annotatedAt(file: ViewFile, now: boolean, kind: string | undefin
 export function fileAnnotators(
   files: readonly ViewFile[],
   now: boolean,
-  kind: string | undefined,
   links: LineLinks,
 ): ReadonlyMap<string, FileAnnotator> {
   return new Map(
     files.flatMap((file) => {
-      const at = annotatedAt(file, now, kind);
+      const at = annotatedAt(file, now);
       if (at === undefined) return [];
       const annotator: FileAnnotator = { load: (line) => links.load(file.path, at, line), open: links.open };
       return [[file.path, annotator] as const];

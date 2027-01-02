@@ -12,12 +12,23 @@ pub(crate) fn failure(args: &[&str], answer: &GitAnswer) -> Error {
     } else {
         stderr
     };
-    let command = args
-        .iter()
-        .find(|a| !a.starts_with('-'))
-        .copied()
-        .unwrap_or_default();
-    Error::failed(format!("git {command} failed: {}", message.trim()))
+    Error::failed(format!(
+        "git {} failed: {}",
+        subcommand(args),
+        message.trim()
+    ))
+}
+
+fn subcommand<'a>(args: &[&'a str]) -> &'a str {
+    let mut given = args.iter().copied();
+    while let Some(arg) = given.next() {
+        if arg == "-c" || arg == "-C" {
+            given.next();
+        } else if !arg.starts_with('-') {
+            return arg;
+        }
+    }
+    ""
 }
 
 impl GitVcs {
@@ -67,12 +78,9 @@ impl GitVcs {
             .run(args, &self.root, env, stdin)
             .ok_or_else(|| Error::failed(format!("git isn't available: git {}", args.join(" "))))?;
         if !answer.success() {
-            let command = args
-                .iter()
-                .find(|a| !a.starts_with('-') && **a != "core.quotepath=off");
             return Err(Error::failed(format!(
                 "git {} failed: {}",
-                command.copied().unwrap_or_default(),
+                subcommand(args),
                 String::from_utf8_lossy(&answer.stderr).trim()
             )));
         }
@@ -89,6 +97,18 @@ mod tests {
 
     use crate::git::test_support::vcs;
     use atm_fs::git::scripted::ScriptedGit;
+
+    #[test]
+    fn a_failed_command_should_be_named_by_its_subcommand_past_its_options_and_their_values() {
+        for (args, named) in [
+            (&["-c", "core.quotepath=off", "blame", "x"][..], "blame"),
+            (&["-C", "lib", "--no-pager", "log"][..], "log"),
+            (&["--no-pager", "merge", "b"][..], "merge"),
+            (&["-c", "a=b"][..], ""),
+        ] {
+            assert_eq!(super::subcommand(args), named, "{args:?}");
+        }
+    }
 
     #[test]
     fn a_failed_steps_error_is_gits_message_from_stderr_else_stdout() {

@@ -61,6 +61,10 @@
 .review-menu-item[data-highlighted] {
   background: var(--surface2);
 }
+.review-menu-item[data-disabled] {
+  color: var(--text-muted);
+  cursor: default;
+}
 .review-menu-check {
   flex: none;
   width: 14px;

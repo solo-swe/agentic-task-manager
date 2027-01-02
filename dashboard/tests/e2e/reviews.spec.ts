@@ -81,6 +81,7 @@ const file = (path: string, patch: string, status = 'modified', before: string |
   patch,
   before,
   after: 'head3',
+  annotated_at: 'head3',
 });
 
 function reviewPage(more: Record<string, unknown> = {}) {
@@ -2360,6 +2361,31 @@ test.describe('the diff viewer on a review’s page', () => {
 
     await page.reload();
     await annotationsOn(true);
+  });
+
+  test('Annotations: a line whose read fails says so on the line, with why, in place of showing nothing', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openDiffs(page, tasksServer);
+    await page.route(/\/annotations\?.*lines=3$/, (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'git blame failed: fatal: no such commit' }),
+      }),
+    );
+    await inLayoutMenu(page, async (menu) => {
+      const item = menu.locator('#review-annotate');
+      if ((await item.getAttribute('aria-checked')) !== 'true') await item.click();
+      await expect(item).toHaveAttribute('aria-checked', 'true');
+    });
+    await drawn(diffOf(page, 'src/a.rs'));
+    const newSide = diffOf(page, 'src/a.rs').locator('.diff-new').first();
+    await newSide.getByRole('button', { name: 'Line 3', exact: true }).hover();
+    const mark = newSide.locator('.diff-asking.failed');
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveAttribute('title', /git blame failed/);
   });
 
   test('Final: each file as it is after the change, whole and unmarked; its chains on their lines; kept for the next page', async ({
@@ -4780,6 +4806,7 @@ test.describe('performance', { tag: '@timed' }, () => {
         patch: patchOf(path),
         before: 'base1',
         after: 'head3',
+        annotated_at: 'head3',
       }),
       ...(withPatch ? {} : { patch: null }),
       review_lines: { in_review: own, added: [], deleted: [], others: own ? 'nobody' : 'other_tasks' },

@@ -133,6 +133,7 @@ async function openCanvas(
         patch: f.patch,
         before: f.binary ? f.binary.before : 'base1',
         after: f.binary ? f.binary.after : 'head1',
+        annotated_at: f.binary ? null : 'head1',
       })),
     },
     needs_you: true,

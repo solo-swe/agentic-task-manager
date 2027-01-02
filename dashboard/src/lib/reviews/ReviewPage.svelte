@@ -232,11 +232,8 @@
   });
   const trees = $derived(filesRoundTrees(page));
   const sideOf = (revision: string | null) => (revision ? side(revision, trees.get(revision)) : null);
-  const roundKind = $derived(page.rounds.find((r) => r.number === view.round)?.kind.kind);
   const annotators = $derived(
-    annotations && annotating && rendered === 'source'
-      ? fileAnnotators(view.files, !!view.now, roundKind, annotations)
-      : null,
+    annotations && annotating && rendered === 'source' ? fileAnnotators(view.files, !!view.now, annotations) : null,
   );
   const totals = $derived(fileTotals(files));
 
@@ -1094,6 +1091,7 @@
           bind:canvas={canvasPane}
           colorable={owned}
           annotatable={!!annotations}
+          annotationsWork={rendered === 'source'}
         />
         {#if hasMarkdown}
           <div class="review-segmented" role="group" aria-label="View">

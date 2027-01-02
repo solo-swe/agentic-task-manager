@@ -211,7 +211,8 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             "removed",
             "change",
             "before",
-            "after"
+            "after",
+            "annotated_at"
         ]
     );
     assert_eq!(page["review"]["reference"], "CR-1");
@@ -224,7 +225,8 @@ fn a_page_shows_a_rounds_files_with_their_two_sides() {
             "round": 1, "against": null, "now": false,
             "files": [{
                 "path": "a.rs", "old_path": "a.rs", "status": "modified", "binary": false, "submodule": null,
-                "patch": PATCH, "added": 1, "removed": 1, "change": "f64fa94f", "before": BASE, "after": TREE
+                "patch": PATCH, "added": 1, "removed": 1, "change": "f64fa94f", "before": BASE, "after": TREE,
+                "annotated_at": "2".repeat(40)
             }]
         })
     );
