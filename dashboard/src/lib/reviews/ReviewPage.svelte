@@ -178,7 +178,15 @@
   let scope = $state<FileScope>(stored.scope === 'range' ? 'range' : 'review');
   let color = $state(stored.color === true);
   let annotating = $state(stored.annotate === true);
-  const canvasPane = stored.canvas === true;
+  let canvasPane = $state(stored.canvas === true);
+  let paneShown = untrack(() => canvasPane);
+  $effect(() => {
+    const now = canvasPane;
+    if (now === paneShown) return;
+    paneShown = now;
+    const reading = untrack(() => atFile);
+    if (reading) void tick().then(() => showFile(reading, false));
+  });
   $effect(() =>
     writeStored(LAYOUT_KEY, {
       mode,
@@ -1078,7 +1086,15 @@
         <span class="review-tool-divider" aria-hidden="true"></span>
         <!-- Split, Unified or Final (ATM-731: the file after the change, nothing marked), Wrap, Annotations and which
              lines are colored (ATM-1129, all by default), in one combo (ATM-1138) -->
-        <LayoutMenu bind:mode bind:wrap bind:color bind:annotating colorable={owned} annotatable={!!annotations} />
+        <LayoutMenu
+          bind:mode
+          bind:wrap
+          bind:color
+          bind:annotating
+          bind:canvas={canvasPane}
+          colorable={owned}
+          annotatable={!!annotations}
+        />
         {#if hasMarkdown}
           <div class="review-segmented" role="group" aria-label="View">
             <button

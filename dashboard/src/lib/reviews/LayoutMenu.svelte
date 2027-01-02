@@ -9,6 +9,7 @@
     wrap = $bindable(),
     color = $bindable(),
     annotating = $bindable(),
+    canvas = $bindable(false),
     colorable,
     annotatable,
   }: {
@@ -16,6 +17,7 @@
     wrap: boolean;
     color: boolean;
     annotating: boolean;
+    canvas?: boolean;
     colorable: boolean;
     annotatable: boolean;
   } = $props();
@@ -99,6 +101,15 @@
                 },
               )}
             {/if}
+            {@render option(
+              'review-canvas',
+              'Canvas (prototype)',
+              'The diffs drawn on one canvas that keeps its place (ATM-1492)',
+              canvas,
+              () => {
+                canvas = !canvas;
+              },
+            )}
             {#if colorable}
               <DropdownMenu.Separator class="layout-separator" />
               <DropdownMenu.RadioGroup

@@ -1003,6 +1003,21 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     });
   });
 
+  test('the Layout menu turns the canvas on and off, the file read staying in sight', async ({ page, tasksServer }) => {
+    await openCanvas(page, tasksServer, longReview(5, 40), false, '?file=src/f003.rs', 'source', false);
+    const toggle = async () => {
+      await page.locator('#review-layout').click();
+      await page.locator('#review-canvas').click();
+      await page.keyboard.press('Escape');
+    };
+    await toggle();
+    await expect(page.locator('.canvas-pane canvas')).toBeVisible();
+    await expect.poll(() => place(page)).toMatch(/^src\/f003\.rs#/);
+    await toggle();
+    await expect(page.locator('.review-file-card').first()).toBeVisible();
+    await expect(page.locator('.canvas-pane')).toHaveCount(0);
+  });
+
   test.describe('round 6', () => {
     const LONG = (n: number) => `let far_${n} = "${'z'.repeat(360)}END${n}";`;
     const scrollX = async (page: Page) =>
