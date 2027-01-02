@@ -1,0 +1,50 @@
+import { finalBlocks, parseHunks, unifiedBlocks, type Fold, type UnifiedRow } from '../diff';
+
+/** One thing the canvas pane shows, in the order it shows them; `id` stays the same through every change of the pane */
+export type PaneItem =
+  | { kind: 'head'; id: string; path: string }
+  | { kind: 'row'; id: string; path: string; row: UnifiedRow }
+  | { kind: 'fold'; id: string; path: string; fold: Fold }
+  | { kind: 'pending'; id: string; path: string; lines: number }
+  | { kind: 'gap'; id: string; path: string };
+
+/** A file of the review as the pane knows it: its patch, and its text after the change once it has come */
+export interface PaneFile {
+  path: string;
+  patch: string;
+  text: string | null;
+  loaded: boolean;
+}
+
+export type PaneLayout = 'unified' | 'final';
+
+const rowId = (path: string, row: UnifiedRow) =>
+  `${path}#${row.new !== null ? `n${row.new}` : `o${row.old}`}${row.kind === 'removed' ? '-' : ''}`;
+
+function patchLines(patch: string): number {
+  return parseHunks(patch).reduce((n, h) => n + h.lines.length, 0);
+}
+
+/** Every item of the pane: each file's head, its rows and folds once it has come (until then one item standing for
+ * its lines), and a gap after it */
+export function paneItems(files: readonly PaneFile[], layout: PaneLayout): PaneItem[] {
+  return files.flatMap((file): PaneItem[] => {
+    const head: PaneItem = { kind: 'head', id: `${file.path}#head`, path: file.path };
+    const gap: PaneItem = { kind: 'gap', id: `${file.path}#gap`, path: file.path };
+    if (!file.loaded) {
+      return [
+        head,
+        { kind: 'pending', id: `${file.path}#pending`, path: file.path, lines: patchLines(file.patch) },
+        gap,
+      ];
+    }
+    const hunks = parseHunks(file.patch);
+    const blocks = layout === 'final' ? finalBlocks(hunks, file.text) : unifiedBlocks(hunks, file.text);
+    const body = blocks.flatMap((block): PaneItem[] =>
+      block.type === 'fold'
+        ? [{ kind: 'fold', id: `${file.path}#fold${block.fold.newFrom}`, path: file.path, fold: block.fold }]
+        : block.rows.map((row) => ({ kind: 'row', id: rowId(file.path, row), path: file.path, row })),
+    );
+    return [head, ...body, gap];
+  });
+}
