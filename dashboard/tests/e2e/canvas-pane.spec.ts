@@ -878,6 +878,28 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await expect.poll(() => place(page)).toBe('src/f005.rs#head 0');
   });
 
+  test('a scroll in the frame after the first file picked in the tree stays once the address follows', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openCanvas(page, tasksServer, longReview(20, 120));
+    await loaded(page);
+    await page.evaluate(() => {
+      const row = [...document.querySelectorAll<HTMLElement>('.review-files li')].find((li) =>
+        li.textContent?.includes('f010.rs'),
+      )!;
+      (row.querySelector<HTMLElement>('button, a') ?? row).click();
+      const pane = document.querySelector<HTMLElement>('.canvas-pane')!;
+      requestAnimationFrame(() => {
+        for (let i = 0; i < 5; i++)
+          pane.dispatchEvent(new WheelEvent('wheel', { deltaY: 200, bubbles: true, cancelable: true }));
+      });
+    });
+    await expect(page).toHaveURL(/file=[^&]*f010/);
+    await page.waitForTimeout(500);
+    expect(await place(page)).toMatch(/^src\/f010\.rs#n\d+/);
+  });
+
   test('a long review scrolled to the end and back by the wheel never steps back, and by the keys lands at each end', async ({
     page,
     tasksServer,
