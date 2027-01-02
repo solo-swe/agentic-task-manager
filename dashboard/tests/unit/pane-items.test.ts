@@ -184,14 +184,14 @@ describe('the pane items', () => {
       loaded: true,
       changed: 2,
       blocks: [
-        { from: 1, to: 1 },
-        { from: 3, to: 3 },
+        { from: 1, to: 1, text: 'Title' },
+        { from: 3, to: 3, text: 'New words' },
       ],
     };
     expect(paneItems([doc], 'unified')).toEqual([
       { kind: 'head', id: 'a.md#head', path: 'a.md' },
-      { kind: 'block', id: 'a.md#b1', path: 'a.md', from: 1, to: 1, changed: false },
-      { kind: 'block', id: 'a.md#b3', path: 'a.md', from: 3, to: 3, changed: true },
+      { kind: 'block', id: 'a.md#b1', path: 'a.md', from: 1, to: 1, changed: false, text: 'Title' },
+      { kind: 'block', id: 'a.md#b3', path: 'a.md', from: 3, to: 3, changed: true, text: 'New words' },
       { kind: 'gap', id: 'a.md#gap', path: 'a.md' },
     ]);
   });

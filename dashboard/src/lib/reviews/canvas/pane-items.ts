@@ -28,14 +28,15 @@ export type PaneItem =
   | { kind: 'pair'; id: string; path: string; old: RowItem | null; new: RowItem | null }
   | { kind: 'fold'; id: string; path: string; fold: Fold }
   | { kind: 'pending'; id: string; path: string; lines: number }
-  | { kind: 'block'; id: string; path: string; from: number; to: number; changed: boolean }
+  | { kind: 'block'; id: string; path: string; from: number; to: number; changed: boolean; text: string }
   | { kind: 'binary'; id: string; path: string; image: boolean }
   | { kind: 'gap'; id: string; path: string };
 
-/** A rendered document's top-level block: its first and last line */
+/** A rendered document's top-level block: its first and last line, and the text a reader sees of it */
 export interface PaneBlock {
   from: number;
   to: number;
+  text: string;
 }
 
 /** A file of the review as the pane knows it: its patch once asked for, its text after the change once it has come,
@@ -182,6 +183,7 @@ export function paneItems(
         path: file.path,
         from: b.from,
         to: b.to,
+        text: b.text,
         changed: Array.from({ length: b.to - b.from + 1 }, (_, i) => b.from + i).some((n) => added.has(n)),
       }));
       return [head, ...rendered, gap];

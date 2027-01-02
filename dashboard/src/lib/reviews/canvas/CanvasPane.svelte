@@ -17,11 +17,12 @@
     type PaneLayout,
     type RowItem,
   } from './pane-items';
-  import { completeRequest, loadCompmd, processText, topBlocks } from '../../compmd';
+  import { completeRequest, loadCompmd, processText, textBlocks } from '../../compmd';
   import CompMd from '../../documents/CompMd.svelte';
   import { heightOf, measuredWidths, sideMetrics, sideways, sideX, type PaneMetrics } from './pane-metrics';
   import { flingStep, releaseSpeed } from './pane-fling';
   import { findMatches } from './pane-find';
+  import { findAll, markMatches } from '../../find';
   import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
   import {
     allText,
@@ -40,6 +41,7 @@
   import LineMarks from '../LineMarks.svelte';
   import ThreadMark from '../ThreadMark.svelte';
   import ReviewImage, { isImage } from '../ReviewImage.svelte';
+  import DiffView from '../DiffView.svelte';
   import { jumpTargets, nextTarget, type JumpKind } from './pane-jump';
   import { chainRows, foldsOverThreads, threadPlaces } from './pane-threads';
 
@@ -59,7 +61,9 @@
     annotators = null,
     zoom = 100,
     imageAt,
+    docStyle = null,
   }: {
+    docStyle?: string | null;
     zoom?: number;
     imageAt?: (revision: string, path: string) => string;
     chainsOf?: (file: ViewFile) => Chain[];
@@ -465,7 +469,9 @@
   }
 
   function measureBlock(id: string, height: number) {
-    if (height > 0 && measured.get(id) !== height) measured = new Map([...measured, [id, height]]);
+    if (height <= 0 || measured.get(id) === height) return;
+    if (revealing < 0) holdLineRead(id);
+    measured = new Map([...measured, [id, height]]);
   }
 
   $effect(() => {
@@ -479,10 +485,15 @@
           const request = await completeRequest(compmd, text, { path: f.path, readText: readerOf(f) }).catch(
             () => null,
           );
-          const blocks = request
-            ? topBlocks(processText(compmd, text, undefined, f.path, {}, false, request).tree)
+          const parts = request
+            ? textBlocks(processText(compmd, text, undefined, f.path, {}, false, request).tree)
             : [];
-          return [textKey(f), blocks] as const;
+          const whole: PaneBlock = {
+            from: 1,
+            to: Math.max(1, text.split('\n').length),
+            text: request ? parts.map((p) => p.text).join(' ') : text,
+          };
+          return [textKey(f), [whole]] as const;
         }),
       );
       if (!gone) blockLists = new Map([...untrack(() => blockLists), ...found]);
@@ -491,16 +502,6 @@
       gone = true;
     };
   });
-
-  const readers = $derived(new Map(files.map((f) => [f.path, readerOf(f)])));
-  const images = $derived(
-    new Map(
-      files.map((f) => {
-        const source = sideOf(f.after);
-        return [f.path, source ? (path: string) => source.imageUrl(path) : undefined];
-      }),
-    ),
-  );
 
   function readerOf(f: ViewFile) {
     return async (path: string) => {
@@ -523,7 +524,7 @@
     return on;
   });
 
-  function showMatch(index: number) {
+  function showMatch(index: number): void {
     const m = matches[index];
     if (!m) return;
     const item = lineOf(m.id);
@@ -537,6 +538,12 @@
       return showFile(m.path);
     }
     const top = viewport.topOf(place(m.id));
+    if (item?.kind === 'block') {
+      revealing = index;
+      revealTries = 0;
+      if (top === null || top > size.height - 2 * lineHeight) viewport.show(place(m.id), size.height / 3);
+      return schedule();
+    }
     if (top === null || top < metrics.headHeight + 12 || top > size.height - 2 * lineHeight)
       viewport.show(place(m.id), size.height / 3);
     if (item?.kind === 'row') showSideways(item, m.from, m.to);
@@ -551,7 +558,16 @@
     scrollX = Math.min(Math.max(span.x - m.textWidth / 3, 0), maxX);
   }
 
-  function showLine(path: string, line: number, from = 0) {
+  function showLine(path: string, line: number, from = 0): void {
+    const inBlock = matches.findIndex((m) => {
+      const item = m.path === path ? lineOf(m.id) : null;
+      return item?.kind === 'block' && item.from <= line && line <= item.to;
+    });
+    if (inBlock >= 0) {
+      foundAt = inBlock;
+      viewport.setItems(items, heights);
+      return showMatch(inBlock);
+    }
     const index = matches.findIndex((m) => m.path === path && m.line === line && m.from >= from);
     if (index >= 0) foundAt = index;
     const id = matches[index]?.id;
@@ -565,13 +581,94 @@
 
   $effect(() => {
     const target = chasing;
-    if (!target || !rows.some((i) => i.path === target.path && i.kind === 'row')) return;
+    if (!target || !rows.some((i) => i.path === target.path && (i.kind === 'row' || i.kind === 'block'))) return;
     chasing = null;
     untrack(() => showLine(target.path, target.line));
   });
 
   $effect(() => {
     onfound?.(matches.length, foundAt);
+  });
+
+  let viewFound: typeof view | null = null;
+  $effect(() => {
+    const was = viewFound;
+    viewFound = view;
+    if (was === null || was === view) return;
+    untrack(() => {
+      if (findQuery) find(findQuery);
+    });
+  });
+
+  let blocksBox = $state<HTMLElement>();
+  let blocksMarked = false;
+  let revealing = -1;
+  let revealTries = 0;
+  const REVEAL_TRIES = 4;
+
+  function markBlocks() {
+    const box = blocksBox;
+    if (!box || !findQuery) {
+      if (blocksMarked) markMatches([], -1);
+      blocksMarked = false;
+      return;
+    }
+    const current = matches[foundAt];
+    const ranges: Range[] = [];
+    let currentAt = -1;
+    for (const el of box.querySelectorAll<HTMLElement>('[data-block]')) {
+      const inBlock = findAll(el.querySelector('.diff-new .doc-page') ?? el, findQuery);
+      if (current && current.id === el.dataset.block && inBlock.length) {
+        const before = matches.slice(0, foundAt).filter((m) => m.id === current.id).length;
+        currentAt = ranges.length + Math.min(before, inBlock.length - 1);
+      }
+      ranges.push(...inBlock);
+    }
+    markMatches(ranges, currentAt);
+    blocksMarked = ranges.length > 0;
+    if (revealing === foundAt && current && currentAt >= 0) revealMark(ranges[currentAt], current.id);
+  }
+
+  function revealMark(range: Range, id: string) {
+    const block = blocksBox?.querySelector<HTMLElement>(`[data-block="${CSS.escape(id)}"]`);
+    if (!canvas || !block) return;
+    const [mark, pane, top] = [
+      range.getBoundingClientRect(),
+      canvas.getBoundingClientRect(),
+      block.getBoundingClientRect().top,
+    ];
+    const at = mark.top - pane.top;
+    revealTries += 1;
+    if (
+      revealTries > REVEAL_TRIES ||
+      (at >= metrics.headHeight + 12 && mark.bottom - pane.top <= size.height - 2 * lineHeight)
+    ) {
+      revealing = -1;
+      return;
+    }
+    viewport.show(place(id), size.height / 3 - (mark.top - top));
+    schedule();
+  }
+
+  let marking = 0;
+  const markSoon = () => (marking ||= requestAnimationFrame(() => ((marking = 0), markBlocks())));
+
+  $effect(() => {
+    void [matches, foundAt, shownBlocks, blocksBox];
+    untrack(markSoon);
+  });
+
+  $effect(() => {
+    const box = blocksBox;
+    if (!box) return;
+    const changes = new MutationObserver(markSoon);
+    changes.observe(box, { childList: true, subtree: true, characterData: true });
+    return () => changes.disconnect();
+  });
+
+  $effect(() => () => {
+    if (marking) cancelAnimationFrame(marking);
+    if (blocksMarked) markMatches([], -1);
   });
 
   const picked = $derived(pickedRows(listFor(pick?.anchor), pick));
@@ -709,8 +806,52 @@
       next.length === shownBlocks.length &&
       next.every((b, i) => b.item === shownBlocks[i].item && b.top === shownBlocks[i].top);
     if (!same) shownBlocks = next;
+    noteLineRead();
   }
   let drawn: PlacedItem[] = [];
+
+  let lineRead: { id: string; line: string; offset: number } | null = null;
+
+  function documentOf(id: string): HTMLElement | null {
+    return blocksBox?.querySelector<HTMLElement>(`[data-block="${CSS.escape(id)}"]`) ?? null;
+  }
+
+  function offsetOf(block: HTMLElement, line: Element): number {
+    return line.getBoundingClientRect().top - block.getBoundingClientRect().top;
+  }
+
+  function noteLineRead() {
+    const read = viewport.at(metrics.headHeight);
+    const block = read?.item.kind === 'block' ? documentOf(read.item.id) : null;
+    if (!read || !block) return void (lineRead = null);
+    const lines = block.querySelectorAll('.diff-new .doc-gutter [data-line]');
+    const from = metrics.headHeight - read.top;
+    let [low, high] = [0, lines.length - 1];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const line = lines[middle];
+      if (offsetOf(block, line) + line.getBoundingClientRect().height <= from) low = middle + 1;
+      else high = middle;
+    }
+    const line = lines[low];
+    const number = line?.getAttribute('data-line');
+    lineRead = line && number ? { id: read.item.id, line: number, offset: offsetOf(block, line) } : null;
+  }
+
+  function holdLineRead(id: string) {
+    const held = lineRead?.id === id ? lineRead : null;
+    const block = held ? documentOf(id) : null;
+    const line = held && block ? block.querySelector(`.diff-new .doc-gutter [data-line="${held.line}"]`) : null;
+    const top = held ? viewport.topOf(id) : null;
+    if (!held || !block || !line || top === null) return;
+    const moved = offsetOf(block, line) - held.offset;
+    if (Math.abs(moved) < 1) return;
+    held.offset += moved;
+    void tick().then(() => {
+      viewport.show(id, top - moved);
+      schedule();
+    });
+  }
 
   function seenAt(y: number): PlacedItem | null {
     const head = stickyHead(drawn, metrics);
@@ -1317,26 +1458,41 @@
     </div>
   {/if}
   {#if shownBlocks.length}
-    <div class="canvas-blocks" style:clip-path="inset({blockClip}px 0 0 0)" style:right="{SCROLLBAR}px">
+    <div
+      class="canvas-blocks"
+      bind:this={blocksBox}
+      style:clip-path="inset({blockClip}px 0 0 0)"
+      style:right="{SCROLLBAR}px"
+    >
       {#each shownBlocks as b (b.item.id)}
         <div
-          class="canvas-block doc-sheet"
+          class="canvas-block"
+          class:doc-sheet={b.item.kind !== 'block'}
+          class:canvas-document={b.item.kind === 'block'}
           data-block={b.item.id}
           style:top="{b.top}px"
-          style:left="{metrics.gutterWidth}px"
-          style:width="{metrics.textWidth}px"
+          style:left="{b.item.kind === 'block' ? 0 : metrics.gutterWidth}px"
+          style:width="{b.item.kind === 'block' ? size.width - SCROLLBAR : metrics.textWidth}px"
           bind:offsetHeight={() => measured.get(b.item.id) ?? 0, (h) => measureBlock(b.item.id, h)}
         >
-          {#if b.item.kind === 'block'}
-            <div class="canvas-zoomed" style:zoom={scale} style:width="{metrics.textWidth / scale}px">
-              <CompMd
-                text={texts.get(textKey(b.file)) ?? ''}
-                path={b.file.path}
-                only={[b.item.from, b.item.to]}
-                imageUrl={images.get(b.file.path)}
-                readText={readers.get(b.file.path)}
-              />
-            </div>
+          {#if b.item.kind === 'block' && b.file.patch !== null}
+            <DiffView
+              path={b.file.path}
+              oldPath={b.file.old_path}
+              before={sideOf(b.file.before)}
+              after={sideOf(b.file.after)}
+              patch={b.file.patch}
+              chains={chainsOf?.(b.file) ?? []}
+              {mode}
+              view="rendered"
+              {zoom}
+              header={false}
+              keyboard={false}
+              {docStyle}
+              {onthread}
+              onstart={onstart ? (picked) => onstart(b.file.path, picked) : undefined}
+              {you}
+            />
           {:else if imageAt}
             <div class="canvas-images">
               {#if b.file.before}<ReviewImage url={imageAt(b.file.before, b.file.old_path)} label="Before" />{/if}

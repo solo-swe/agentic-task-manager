@@ -60,6 +60,7 @@ describe('what a jump lands on', () => {
       from,
       to: from,
       changed: isChanged,
+      text: `Block ${from}`,
     });
     expect(
       jumpTargets([head('m'), block(1, true), block(2, false), block(3, true)], 'change', new Set(), new Set()),

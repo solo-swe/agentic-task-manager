@@ -35,8 +35,16 @@ function patchLines(patch: string): { text: string; line: number }[] {
   });
 }
 
+function linesOf(file: PaneFile | undefined, from: number, to: number): { text: string; line: number }[] {
+  const lines = (file?.text ?? '').split('\n');
+  return Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => ({
+    text: lines[from + i - 1] ?? '',
+    line: from + i,
+  }));
+}
+
 /** Every match of `query` in the review, in reading order: the rows shown, the lines folded (from the file's text),
- * and, for a file not come yet, the lines of its patch */
+ * the rendered blocks' text as a reader sees it, and, for a file not come yet, the lines of its patch */
 export function findMatches(items: readonly PaneItem[], files: readonly PaneFile[], query: string): FindMatch[] {
   const pattern = findPattern(query);
   if (!pattern) return [];
@@ -50,12 +58,12 @@ export function findMatches(items: readonly PaneItem[], files: readonly PaneFile
           path: item.path,
           line: item.row.new ?? item.row.old ?? 0,
         });
-      case 'fold': {
-        const lines = (file?.text ?? '').split('\n');
-        return Array.from({ length: item.fold.count }, (_, i) => item.fold.newFrom + i).flatMap((n) =>
-          inLine(lines[n - 1] ?? '', pattern, { id: item.id, path: item.path, line: n }),
+      case 'fold':
+        return linesOf(file, item.fold.newFrom, item.fold.newFrom + item.fold.count - 1).flatMap(({ text, line }) =>
+          inLine(text, pattern, { id: item.id, path: item.path, line }),
         );
-      }
+      case 'block':
+        return inLine(item.text, pattern, { id: item.id, path: item.path, line: item.from });
       case 'pending':
         return patchLines(file?.patch ?? '').flatMap(({ text, line }) =>
           inLine(text, pattern, { id: item.id, path: item.path, line }),

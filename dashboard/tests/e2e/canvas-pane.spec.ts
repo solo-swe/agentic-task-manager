@@ -803,59 +803,149 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
         ...Array.from({ length: 40 }, (_, i) => [`Paragraph ${i + 1} of the guide, long enough to read.`, '']).flat(),
       ]);
 
-    const scrollUp = (page: Page, frames: number, until: string | null) =>
-      page.evaluate(
-        async ([count, stop]) => {
-          const pane = document.querySelector<HTMLElement>('.canvas-pane')!;
-          const jumps: string[] = [];
-          let was = pane.dataset.middle ?? '';
-          for (let i = 0; i < count; i++) {
-            pane.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, bubbles: true, cancelable: true }));
-            await new Promise(requestAnimationFrame);
-            const now = pane.dataset.middle ?? '';
-            const [a, b] = [was.split(' '), now.split(' ')];
-            const atTop = pane.dataset.above === '0';
-            if (!atTop && a[0] === b[0] && Math.abs(Number(b[1]) - Number(a[1]) - 10) > 1)
-              jumps.push(`${was} -> ${now}`);
-            was = now;
-            if (stop && pane.dataset.place?.startsWith(stop)) break;
-          }
-          return { jumps, place: pane.dataset.place ?? '' };
-        },
-        [frames, until] as const,
-      );
+    const lineAt = (page: Page, line: string) =>
+      page
+        .locator(`.canvas-document .diff-new .doc-gutter [data-line="${line}"]`)
+        .evaluate((el) => Math.round(el.getBoundingClientRect().top));
 
-    test('a picture finishing above the line read, scrolling up, moves it not', async ({ page, tasksServer }) => {
+    test('the document is today’s page, whole, and a picture finishing above the line read moves it not', async ({
+      page,
+      tasksServer,
+    }) => {
       tasksServer.setImage('docs/tall.svg', 'image/svg+xml', Buffer.from(TALL), 'head1');
-      await page.route('**/tall.svg*', async (route) => {
-        await new Promise((done) => setTimeout(done, 800));
-        await route.continue();
+      let asked = 0;
+      await page.route(/tall\.svg/, async (route) => {
+        asked += 1;
+        await new Promise((done) => setTimeout(done, 1500));
+        await route.fallback();
       });
       await openCanvas(page, tasksServer, [guide()], false, '', 'rendered');
       await loaded(page);
-      await expect(page.locator('.canvas-block').first()).toBeVisible();
-      await page.locator('.canvas-pane').focus();
-      await page.keyboard.press('End');
-      const up = await scrollUp(page, 600, 'docs/guide.md#b3 -');
-      expect(up.jumps).toEqual([]);
-      expect(up.place).toMatch(/^docs\/guide\.md#b3 -/);
+      const shown = page.locator('.canvas-document');
+      await expect(shown).toHaveCount(1);
+      await expect(shown.locator('.doc-page')).toHaveCount(1);
+      await expect(shown.locator('.diff-new .doc-gutter [data-line="45"]')).toHaveCount(1);
       const pane = page.locator('.canvas-pane');
-      const middle = await pane.getAttribute('data-middle');
+      const box = (await pane.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 300);
+      const read = await page.evaluate(
+        ([top, bottom]) => {
+          const picture = document.querySelector('.canvas-document img')!.getBoundingClientRect().bottom;
+          const lines = [...document.querySelectorAll('.canvas-document .diff-new .doc-gutter [data-line]')];
+          const line = lines.find((el) => {
+            const at = el.getBoundingClientRect().top;
+            return at > Math.max(top + 60, picture) && at < bottom - 60;
+          });
+          return line?.getAttribute('data-line') ?? null;
+        },
+        [box.y, box.y + box.height] as const,
+      );
+      expect(read).not.toBeNull();
+      const before = await lineAt(page, read!);
+      expect(
+        await shown.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalHeight > 0),
+        'the picture still coming',
+      ).toBe(false);
+      expect(asked).toBeGreaterThan(0);
       await expect
-        .poll(() =>
-          page
-            .locator('[data-block="docs/guide.md#b3"] img')
-            .evaluate((img: HTMLImageElement) => img.complete && img.naturalHeight > 0),
-        )
+        .poll(() => shown.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalHeight > 0))
         .toBe(true);
-      await expect
-        .poll(() => page.locator('[data-block="docs/guide.md#b3"]').evaluate((el: HTMLElement) => el.offsetHeight))
-        .toBeGreaterThan(300);
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-      expect(await pane.getAttribute('data-middle')).toBe(middle);
-      const rest = await scrollUp(page, 200, 'docs/guide.md#head 0');
-      expect(rest.jumps).toEqual([]);
+      await expect.poll(() => lineAt(page, read!)).toBe(before);
       await page.screenshot({ path: test.info().outputPath('rendered.png') });
+    });
+
+    test.describe('find', () => {
+      const doc = (path: string, extra: string[] = []) =>
+        added(path, [
+          '# Notes',
+          '',
+          'Some **bold** word, [a link](https://hidden.example) here.',
+          '',
+          ...Array.from({ length: 20 }, (_, i) => [`Paragraph ${i + 1} of the notes.`, '']).flat(),
+          ...extra,
+        ]);
+      const findFor = async (page: Page, query: string) => {
+        await page.keyboard.press(`${await commandKey(page)}+f`);
+        await page.locator('#find-input').fill(query);
+      };
+      const marked = (page: Page) =>
+        page.evaluate(() => {
+          const current = CSS.highlights.get('atm-find-current');
+          const others = CSS.highlights.get('atm-find');
+          const range = current ? ([...current][0] as Range) : null;
+          const pane = document.querySelector('.canvas-pane canvas')!.getBoundingClientRect();
+          const box = range?.getBoundingClientRect();
+          return {
+            current: range?.toString() ?? null,
+            others: others?.size ?? 0,
+            inSight: !!box && box.top >= pane.top && box.bottom <= pane.bottom,
+          };
+        });
+
+      test('counts the words a reader sees, not the Markdown, and marks them in the blocks', async ({
+        page,
+        tasksServer,
+      }) => {
+        await openCanvas(page, tasksServer, [doc('docs/a.md'), doc('docs/b.md')], false, '', 'rendered');
+        await loaded(page);
+        await expect(page.locator('.canvas-block').first()).toBeVisible();
+        await findFor(page, 'bold word');
+        await expect(page.locator('#find-count')).toHaveText('1 of 2');
+        await expect.poll(async () => (await marked(page)).current).toBe('bold word');
+        await findFor(page, 'paragraph');
+        await expect(page.locator('#find-count')).toHaveText('1 of 40');
+        await expect.poll(async () => (await marked(page)).others).toBeGreaterThan(0);
+        await findFor(page, 'hidden');
+        await expect(page.locator('#find-count')).toHaveText('No matches');
+        await page.locator('#find-input').press('Escape');
+        await expect.poll(async () => (await marked(page)).current).toBeNull();
+      });
+
+      test('a match far down a long list is brought into sight and marked', async ({ page, tasksServer }) => {
+        const list = Array.from({ length: 150 }, (_, i) => `- item ${i + 1}${i === 139 ? ' with the needle' : ''}`);
+        await openCanvas(page, tasksServer, [doc('docs/a.md', list)], false, '', 'rendered');
+        await loaded(page);
+        await expect(page.locator('.canvas-block').first()).toBeVisible();
+        await findFor(page, 'needle');
+        await expect(page.locator('#find-count')).toHaveText('1 of 1');
+        await expect.poll(() => marked(page)).toEqual({ current: 'needle', others: 0, inSight: true });
+      });
+
+      test('a document not come yet is counted from its patch, and the step to it lands on its block once it comes', async ({
+        page,
+        tasksServer,
+      }) => {
+        await page.route(/b\.md/, async (route) => {
+          await new Promise((done) => setTimeout(done, 1500));
+          await route.fallback();
+        });
+        await openCanvas(page, tasksServer, [doc('docs/a.md'), doc('docs/b.md')], false, '', 'rendered');
+        await expect(page.locator('.canvas-block').first()).toBeVisible();
+        await findFor(page, 'paragraph 17 of');
+        await expect(page.locator('#find-count')).toHaveText('1 of 2');
+        await page.locator('#find-input').press('Enter');
+        await expect(page.locator('#find-count')).toHaveText('2 of 2');
+        await expect.poll(() => place(page), { timeout: 10_000 }).toMatch(/^docs\/b\.md#b/);
+        await expect.poll(() => marked(page)).toEqual({ current: 'Paragraph 17 of', others: 0, inSight: true });
+      });
+
+      test('a switch between Source and Rendered with the find bar open finds again in what is shown', async ({
+        page,
+        tasksServer,
+      }) => {
+        await openCanvas(page, tasksServer, [doc('docs/a.md'), doc('docs/b.md')], false, '', 'rendered');
+        await loaded(page);
+        await findFor(page, 'bold word');
+        await expect(page.locator('#find-count')).toHaveText('1 of 2');
+        await page.getByRole('button', { name: 'Source', exact: true }).click();
+        await expect(page.locator('#find-count')).toHaveText('No matches');
+        await findFor(page, '**bold** word');
+        await expect(page.locator('#find-count')).toHaveText('1 of 2');
+        await page.getByRole('button', { name: 'Rendered', exact: true }).click();
+        await expect(page.locator('#find-count')).toHaveText('No matches');
+      });
     });
   });
 

@@ -1177,6 +1177,7 @@
             {annotators}
             {zoom}
             {imageAt}
+            {docStyle}
           />
         </div>
       {:else}

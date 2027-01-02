@@ -13,6 +13,7 @@ import {
   FRONTMATTER_LINES,
   projectTree,
   taskOfHref,
+  textBlocks,
   topBlocks,
   withDocumentFiles,
   withRemoteData,
@@ -110,6 +111,18 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
     ]);
     expect(topBlocks(blocksIn(tree, [20, 30]))).toEqual([]);
     expect(topBlocks(run('# Title\n\nText.').expanded)).toEqual([]);
+  });
+
+  it('each top-level block’s text is what a reader sees: no marks, link addresses or image sources', () => {
+    const text =
+      '# A *fine* title\n\nSome **bold** word, [a link](https://x.example) and ![a picture](p.png) `code`.\n\n- one\n- two\n\n| a | b |\n|---|---|\n| c | d |\n';
+    const tree = new OpenDocument(documentRequest(base, 'docs/x.md', text, NOW, 'UTC')).expanded;
+    expect(textBlocks(tree)).toEqual([
+      { from: 1, to: 1, text: 'A fine title' },
+      { from: 3, to: 3, text: 'Some bold word, a link and  code.' },
+      { from: 5, to: 6, text: 'one two' },
+      { from: 8, to: 10, text: 'a b c d' },
+    ]);
   });
 });
 

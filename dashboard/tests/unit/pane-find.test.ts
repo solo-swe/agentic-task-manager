@@ -72,6 +72,24 @@ describe('the matches of a find', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
+  test('in a rendered document should be in each block’s text as a reader sees it, at the block’s first line', () => {
+    const doc: PaneFile = {
+      path: 'a.md',
+      patch:
+        '--- a/a.md\n+++ b/a.md\n@@ -1,1 +1,3 @@\n # Title\n+\n+Some **bold** word, [a link](https://bold.example)\n',
+      text: '# Title\n\nSome **bold** word, [a link](https://bold.example)\n',
+      loaded: true,
+      changed: 2,
+      blocks: [
+        { from: 1, to: 1, text: 'Title' },
+        { from: 3, to: 3, text: 'Some bold word, a link' },
+      ],
+    };
+    const found = findMatches(paneItems([doc], 'unified'), [doc], 'bold word');
+    expect(found).toEqual([{ id: 'a.md#b3', path: 'a.md', line: 3, from: 5, to: 14 }]);
+    expect(findMatches(paneItems([doc], 'unified'), [doc], 'example')).toEqual([]);
+  });
+
   test('of an empty query should be none', () => {
     expect(findMatches(items, [shown, coming], ' ')).toEqual([]);
   });

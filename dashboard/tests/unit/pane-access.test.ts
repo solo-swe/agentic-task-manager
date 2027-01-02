@@ -20,7 +20,7 @@ const fold = (count: number): PaneItem => ({
   fold: { oldFrom: 4, newFrom: 4, count },
 });
 const gap: PaneItem = { kind: 'gap', id: 'a#gap', path: 'a' };
-const block: PaneItem = { kind: 'block', id: 'a#block0', path: 'a', from: 0, to: 2, changed: false };
+const block: PaneItem = { kind: 'block', id: 'a#block0', path: 'a', from: 0, to: 2, changed: false, text: 'Title' };
 
 describe('what a screen reader is told of an item', () => {
   test.each<[string, PaneItem, string | null]>([

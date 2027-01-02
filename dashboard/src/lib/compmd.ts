@@ -655,11 +655,47 @@ const spanOf = (node: TreeNode): Block | null => {
 /** A document's top-level blocks, in order, from its expanded tree (ATM-591: the rendered diff folds whole blocks).
  * Definitions render nothing, so they aren't blocks */
 export function topBlocks<T>(tree: T): Block[] {
-  const root = tree as TreeNode;
-  return (root.children ?? [])
-    .filter((n) => n.type !== 'definition' && n.type !== 'footnoteDefinition' && n.type !== 'yaml')
+  return shownNodes(tree)
     .map(spanOf)
     .filter((b): b is Block => b !== null);
+}
+
+const shownNodes = <T>(tree: T): TreeNode[] =>
+  ((tree as TreeNode).children ?? []).filter(
+    (n) => n.type !== 'definition' && n.type !== 'footnoteDefinition' && n.type !== 'yaml',
+  );
+
+/** A top-level block with the text a reader sees of it: its words, with no Markdown marks, link addresses or image
+ * sources */
+export interface TextBlock extends Block {
+  text: string;
+}
+
+const INLINE_PARENTS = new Set([
+  'paragraph',
+  'heading',
+  'emphasis',
+  'strong',
+  'delete',
+  'link',
+  'linkReference',
+  'tableCell',
+]);
+const SHOWN_VALUES = new Set(['text', 'inlineCode', 'code', 'inlineMath', 'math']);
+
+function shownText(node: TreeNode): string {
+  if (SHOWN_VALUES.has(node.type) && typeof node.value === 'string') return node.value;
+  if (node.type === 'break') return ' ';
+  const parts = (node.children ?? []).map(shownText);
+  return INLINE_PARENTS.has(node.type) ? parts.join('') : parts.filter(Boolean).join(' ');
+}
+
+/** A document's top-level blocks as `topBlocks` gives them, each with its text as a reader sees it */
+export function textBlocks<T>(tree: T): TextBlock[] {
+  return shownNodes(tree).flatMap((n) => {
+    const span = spanOf(n);
+    return span ? [{ ...span, text: shownText(n) }] : [];
+  });
 }
 
 /** The tree with only the top-level blocks that reach into `from`–`to` (ATM-591: a rendered diff's segment), and every
