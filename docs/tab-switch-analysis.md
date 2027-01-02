@@ -90,8 +90,9 @@ could be kept. How many waits for the decision on the canvas.
 
 1. **Keep the last review page for each tab** (`ReviewsTab`'s answer, parked like its place), so a switch back shows it
    without reading the review again; a read afterwards brings what changed, as the page does now on focus. This alone
-   takes away the read, the largest part of a real switch, for every review and however many tabs are open. Built
-   first, then measured again.
+   takes away the read, the largest part of a real switch, for every review and however many tabs are open. It also
+   keeps the texts of the files in sight, so their lines are there at once: the canvas shows a file's placeholder for
+   one or two frames (15 to 40 ms) while they are asked for again. Built first, then measured again.
 2. **Keep the review pages of the last few tabs mounted** (four, to begin with, more with the canvas), once the Mac's
    numbers show `display: none` is fast there: each hidden with `display: none` and `inert` when its tab isn't shown,
    shown again by taking that away. A page past the limit is destroyed and restored from what it parked, as now,
