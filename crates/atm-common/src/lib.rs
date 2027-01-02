@@ -154,6 +154,22 @@ pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};
 /// atm's version: the workspace's, its one source (the dashboard is stamped with it).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// atm's version as a build shows it: [`VERSION`], with `build` (a checkout's branch and commit, which the cargo make
+/// targets that install or run atm pass) after a `+`, as semver build metadata, each character it can't hold a `-`.
+#[must_use]
+pub fn shown_version(build: Option<&str>) -> String {
+    match build.filter(|label| !label.is_empty()) {
+        None => VERSION.to_string(),
+        Some(label) => {
+            let metadata: String = label
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' })
+                .collect();
+            format!("{VERSION}+{metadata}")
+        }
+    }
+}
+
 /// The project's task folder, at its root.
 pub const TASK_DIR: &str = ".agentic-task-manager";
 /// The task file, in the task folder.
@@ -180,6 +196,24 @@ mod tests {
         let parts: Vec<&str> = VERSION.split('.').collect();
         assert_eq!(parts.len(), 3, "{VERSION}");
         assert!(parts.iter().all(|p| p.parse::<u32>().is_ok()), "{VERSION}");
+    }
+
+    #[test]
+    fn a_build_without_a_label_shows_the_plain_version() {
+        assert_eq!(shown_version(None), VERSION);
+        assert_eq!(shown_version(Some("")), VERSION);
+    }
+
+    #[test]
+    fn a_builds_label_follows_the_version_as_build_metadata() {
+        for (label, metadata) in [
+            ("main.4499dac", "main.4499dac"),
+            ("simpler-ui-round2.4499dac.dirty", "simpler-ui-round2.4499dac.dirty"),
+            ("dev/v4.abc1234", "dev-v4.abc1234"),
+            ("fix_it ü.abc1234", "fix-it--.abc1234"),
+        ] {
+            assert_eq!(shown_version(Some(label)), format!("{VERSION}+{metadata}"));
+        }
     }
 
     #[test]

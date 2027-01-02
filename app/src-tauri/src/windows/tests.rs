@@ -34,6 +34,18 @@ fn a_title_has_no_control_characters_and_a_limit() {
     assert_eq!(title_of(&format!("{at_limit}x")), at_limit);
 }
 
+#[test]
+fn a_build_of_a_branch_names_its_branch_and_commit_after_the_title() {
+    assert_eq!(window_title("atm (2)", None), "atm (2)");
+    assert_eq!(window_title("atm (2)", Some("")), "atm (2)");
+    assert_eq!(
+        window_title("atm\n(2)", Some("main.4499dac")),
+        "atm(2) · main.4499dac"
+    );
+    let long = "x".repeat(500);
+    assert!(window_title(&long, Some("main.4499dac")).ends_with(" · main.4499dac"));
+}
+
 fn app_with(windows: &[&str]) -> tauri::App<tauri::test::MockRuntime> {
     let app = tauri::test::mock_builder()
         .manage(AppState::new(

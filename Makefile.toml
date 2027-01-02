@@ -286,16 +286,26 @@ command = "${PNPM}"
 args = ["--dir", "dashboard", "exec", "playwright", "test", "${@}"]
 
 [tasks.run-cli]
-description = "This checkout's atm, on a fresh build: the dashboard it embeds built first when its sources changed, then `atm` with the arguments given (`cargo make run-cli project status`)"
+description = "This checkout's atm, on a fresh build: the dashboard it embeds built first when its sources changed, then `atm` with the arguments given (`cargo make run-cli project status`); its version names the branch and commit (ATM-1497)"
 clear = true
 dependencies = ["dashboard"]
+env = { ATM_BUILD = { script = ["node packaging/build-label.mjs"] } }
 command = "cargo"
 args = ["run", "--locked", "--quiet", "-p", "atm-cli", "--bin", "atm", "--", "${@}"]
 
-[tasks.run-app]
-description = "This checkout's atm app, on a fresh build: the dashboard it embeds built first when its sources changed (docs/guides/tauri.md; `cargo tauri dev` follows the dashboard's sources as they change)"
+[tasks.install-cli]
+description = "This checkout's atm, installed as `atm` (`cargo install`), the dashboard it embeds built first when its sources changed; its version names the branch and commit (`atm version`: `0.53.0+<branch>.<commit>`, ATM-1497). Restart the dashboard server after it: `atm service stop`, then `atm service start`"
 clear = true
 dependencies = ["dashboard"]
+env = { ATM_BUILD = { script = ["node packaging/build-label.mjs"] } }
+command = "cargo"
+args = ["install", "--locked", "--path", "crates/atm-cli"]
+
+[tasks.run-app]
+description = "This checkout's atm app, on a fresh build: the dashboard it embeds built first when its sources changed (docs/guides/tauri.md; `cargo tauri dev` follows the dashboard's sources as they change); its window title names the branch and commit (ATM-1497)"
+clear = true
+dependencies = ["dashboard"]
+env = { ATM_BUILD = { script = ["node packaging/build-label.mjs"] } }
 command = "cargo"
 args = ["run", "--locked", "-p", "atm-app", "--", "${@}"]
 

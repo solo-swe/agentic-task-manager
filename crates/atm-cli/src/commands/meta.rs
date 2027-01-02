@@ -5,14 +5,13 @@ use super::{Context, print_json};
 
 include!(concat!(env!("OUT_DIR"), "/agent_docs.rs"));
 
-/// `atm version`: atm's version, as text or `{"version": …}`.
+/// `atm version`: atm's version, as text or `{"version": …}`, with the branch and commit of a build from a checkout.
 pub fn version(ctx: Context) {
+    let shown = atm_common::shown_version(option_env!("ATM_BUILD"));
     if ctx.json {
-        print_json(&VersionAnswer {
-            version: atm_common::VERSION,
-        });
+        print_json(&VersionAnswer { version: &shown });
     } else {
-        println!("{}", atm_common::VERSION);
+        println!("{shown}");
     }
 }
 
@@ -71,8 +70,8 @@ pub fn docs(topic: Option<&str>, ctx: Context) -> Result<()> {
 }
 
 #[derive(Serialize)]
-struct VersionAnswer {
-    version: &'static str,
+struct VersionAnswer<'a> {
+    version: &'a str,
 }
 
 #[derive(Serialize)]

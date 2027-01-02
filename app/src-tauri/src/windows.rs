@@ -45,6 +45,16 @@ pub fn title_of(text: &str) -> String {
         .collect()
 }
 
+/// The window's title: `text` as [`title_of`] makes it, then `build` (a checkout's branch and commit, which the cargo
+/// make targets that run the app pass) after a `·`, so a build of a branch doesn't pass for the published app.
+#[must_use]
+pub fn window_title(text: &str, build: Option<&str>) -> String {
+    match build.filter(|label| !label.is_empty()) {
+        None => title_of(text),
+        Some(label) => format!("{} · {}", title_of(text), title_of(label)),
+    }
+}
+
 /// `address` when it is one of the dashboard's pages (`/projects/abc/list?task=T-1`), checked as a deep link is
 /// (`link_address`, T-459): else none.
 #[must_use]
@@ -186,7 +196,7 @@ pub async fn set_title<R: Runtime>(
     window: WebviewWindow<R>,
     title: String,
 ) -> Result<(), AppError> {
-    Ok(window.set_title(&title_of(&title))?)
+    Ok(window.set_title(&window_title(&title, option_env!("ATM_BUILD")))?)
 }
 
 /// Open a new window at `address`, one of the dashboard's pages, checked as a deep link is; its page gets the address
