@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DropdownMenu } from 'bits-ui';
   import Icon from '../ui/Icon.svelte';
+  import type { AnnotationReach } from './annotations';
   import { isDiffMode, type DiffMode } from './diff';
   import './review-buttons.css';
 
@@ -12,7 +13,7 @@
     canvas = $bindable(false),
     colorable,
     annotatable,
-    annotationsWork = true,
+    annotationReach = 'lines',
   }: {
     mode: DiffMode;
     wrap: boolean;
@@ -21,9 +22,15 @@
     canvas?: boolean;
     colorable: boolean;
     annotatable: boolean;
-    /** Whether the view shown can show them (Source view): else the item says so, grayed out */
-    annotationsWork?: boolean;
+    /** Whether the view shown can show them: else the item says why, grayed out */
+    annotationReach?: AnnotationReach;
   } = $props();
+
+  const ANNOTATION_NOTES: Record<AnnotationReach, string> = {
+    lines: 'The tasks, reviews and comments behind the line under the pointer',
+    'rendered-only': 'Not in rendered documents: pick Source to see them',
+    'no-commit': 'Not on this round: its files are in no commit',
+  };
 
   const COLORINGS = [
     { value: 'review', name: 'Color this review’s lines', note: 'Other tasks’ changes in the range in gray' },
@@ -97,14 +104,12 @@
               {@render option(
                 'review-annotate',
                 'Annotations',
-                annotationsWork
-                  ? 'The tasks, reviews and comments behind the line under the pointer'
-                  : 'In Source view only: turn Rendered off to see them',
+                ANNOTATION_NOTES[annotationReach],
                 annotating,
                 () => {
                   annotating = !annotating;
                 },
-                !annotationsWork,
+                annotationReach !== 'lines',
               )}
             {/if}
             {@render option(

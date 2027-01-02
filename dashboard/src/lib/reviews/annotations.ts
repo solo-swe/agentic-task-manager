@@ -81,17 +81,35 @@ export function annotatedAt(file: ViewFile, now: boolean): string | null | undef
   return file.annotated_at ?? undefined;
 }
 
+const MARKDOWN_PATH = /\.(md|markdown|mdx)$/i;
+
+/** Whether a file is a document the page renders in Rendered view */
+export const isMarkdownPath = (path: string): boolean => MARKDOWN_PATH.test(path);
+
+/** Whether the view's lines can be annotated: some can (`lines`), only in Source view as every file that could is a
+ * rendered document (`rendered-only`), or none, as no file's side is a commit (`no-commit`) */
+export type AnnotationReach = 'lines' | 'rendered-only' | 'no-commit';
+
+/** How far annotations reach in the view shown, with Rendered view on or off */
+export function annotationReach(files: readonly ViewFile[], now: boolean, rendered: boolean): AnnotationReach {
+  const sides = files.filter((file) => annotatedAt(file, now) !== undefined);
+  if (sides.length === 0) return 'no-commit';
+  if (rendered && sides.every((file) => isMarkdownPath(file.path))) return 'rendered-only';
+  return 'lines';
+}
+
 /** Each file's annotator in the view shown, by its path: its new side read at `annotatedAt`'s commit; none for a file
- * whose side is no commit */
+ * whose side is no commit, nor for a document shown rendered */
 export function fileAnnotators(
   files: readonly ViewFile[],
   now: boolean,
   links: LineLinks,
+  rendered = false,
 ): ReadonlyMap<string, FileAnnotator> {
   return new Map(
     files.flatMap((file) => {
       const at = annotatedAt(file, now);
-      if (at === undefined) return [];
+      if (at === undefined || (rendered && isMarkdownPath(file.path))) return [];
       const annotator: FileAnnotator = { load: (line) => links.load(file.path, at, line), open: links.open };
       return [[file.path, annotator] as const];
     }),

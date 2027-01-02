@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { annotatedAt, fileAnnotators, hasItems, lineItems } from '../../src/lib/reviews/annotations';
+import { annotatedAt, annotationReach, fileAnnotators, hasItems, lineItems } from '../../src/lib/reviews/annotations';
 import type { LineAnnotations, ViewFile } from '$generated/api';
 
 const answer: LineAnnotations = {
@@ -76,6 +76,37 @@ describe('fileAnnotators', () => {
     expect(links.load).toHaveBeenCalledWith('a.md', 'c1', 4);
     made.get('a.md')!.open({ kind: 'task', key: 'ATM-7' });
     expect(links.open).toHaveBeenCalledWith({ kind: 'task', key: 'ATM-7' });
+  });
+
+  it('in Rendered view annotates the files still shown as source, not the rendered documents', () => {
+    const links = { load: vi.fn(async () => answer), open: vi.fn() };
+    const files = [
+      { path: 'docs/a.md', after: 't1', annotated_at: 'c1' },
+      { path: 'src/b.rs', after: 't1', annotated_at: 'c1' },
+    ] as ViewFile[];
+    expect([...fileAnnotators(files, false, links, true).keys()]).toEqual(['src/b.rs']);
+    expect([...fileAnnotators(files, false, links, false).keys()]).toEqual(['docs/a.md', 'src/b.rs']);
+  });
+});
+
+describe('annotationReach', () => {
+  const at = (path: string, commit: string | null) => ({ path, after: 't1', annotated_at: commit }) as ViewFile;
+  it.each([
+    ['code only, in Rendered view', [at('src/b.rs', 'c1')], false, true, 'lines'],
+    ['code and a document, in Rendered view', [at('docs/a.md', 'c1'), at('src/b.rs', 'c1')], false, true, 'lines'],
+    ['documents only, in Source view', [at('docs/a.md', 'c1')], false, false, 'lines'],
+    [
+      'documents only, in Rendered view',
+      [at('docs/a.md', 'c1'), at('README.markdown', 'c1')],
+      false,
+      true,
+      'rendered-only',
+    ],
+    ['a round of files, no commit', [at('src/b.rs', null)], false, false, 'no-commit'],
+    ['no files', [], false, false, 'no-commit'],
+    ['a live review’s now, in the working copy', [at('src/b.rs', null)], true, false, 'lines'],
+  ] as const)('%s reaches %s', (_, files, now, rendered, expected) => {
+    expect(annotationReach(files, now, rendered)).toBe(expected);
   });
 });
 

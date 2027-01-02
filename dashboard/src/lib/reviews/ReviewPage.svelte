@@ -9,7 +9,7 @@
   import FindBar from '../ui/FindBar.svelte';
   import { findAll, markMatches, normalized, stepped } from '../find';
   import { clampZoom, storedZoom, storeZoom, zoomIn, zoomKey, zoomOut, ZOOM_MAX, ZOOM_MIN } from '../zoom';
-  import { fileAnnotators, type LineLinks } from './annotations';
+  import { annotationReach, fileAnnotators, isMarkdownPath, type LineLinks } from './annotations';
   import { setDraftActions, withDrafts, type DraftActions } from './drafts';
   import { diffKey, isFindKey, sidebarKey, type DiffKey, type Sidebar } from './keys';
   import { keymap } from '../keymap.svelte';
@@ -201,6 +201,7 @@
     }),
   );
   const files = $derived(treeOrder(scopedFiles(view.files, scope)));
+  const hasMarkdown = $derived(files.some((f) => isMarkdownPath(f.path)));
   const others = $derived(hasOthers(view.files));
   const owned = $derived(view.files.some((f) => f.review_lines));
   const rounds = $derived(page.rounds.map((r) => r.number));
@@ -233,8 +234,11 @@
   const trees = $derived(filesRoundTrees(page));
   const sideOf = (revision: string | null) => (revision ? side(revision, trees.get(revision)) : null);
   const annotators = $derived(
-    annotations && annotating && rendered === 'source' ? fileAnnotators(view.files, !!view.now, annotations) : null,
+    annotations && annotating
+      ? fileAnnotators(view.files, !!view.now, annotations, hasMarkdown && rendered === 'rendered')
+      : null,
   );
+  const reach = $derived(annotationReach(view.files, !!view.now, hasMarkdown && rendered === 'rendered'));
   const totals = $derived(fileTotals(files));
 
   let closed = $state.raw<ReadonlySet<Sidebar>>(closedSidebars(untrack(() => review.id)));
@@ -418,8 +422,6 @@
       await new Promise((r) => requestAnimationFrame(r));
     }
   }
-
-  const hasMarkdown = $derived(files.some((f) => /\.(md|markdown|mdx)$/i.test(f.path)));
 
   let zooms = $state({ source: storedZoom('diff-source'), rendered: storedZoom('diff-rendered') });
   const zoom = $derived(zooms[rendered]);
@@ -1091,7 +1093,7 @@
           bind:canvas={canvasPane}
           colorable={owned}
           annotatable={!!annotations}
-          annotationsWork={rendered === 'source'}
+          annotationReach={reach}
         />
         {#if hasMarkdown}
           <div class="review-segmented" role="group" aria-label="View">

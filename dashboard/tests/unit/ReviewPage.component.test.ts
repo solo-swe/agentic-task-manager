@@ -446,6 +446,19 @@ describe('ReviewPage: Diffs', () => {
     const trees = show(unannotated, { annotations });
     expect(await annotate()).toHaveAttribute('aria-checked', 'true');
     expect(trees.container.querySelector('.diff-code.annotating')).toBeNull();
+    expect(await annotate()).toHaveAttribute('data-disabled');
+    expect(document.getElementById('review-annotate')?.textContent).toContain('Not on this round');
+  });
+
+  it('Annotations with Rendered remembered: a review of code alone is annotated, there is nothing to turn off', async () => {
+    localStorage.setItem('atm-review-layout', JSON.stringify({ view: 'rendered', annotate: true }));
+    const commits = data();
+    commits.view.files = commits.view.files.map((f) => ({ ...f, after: 'tree2', annotated_at: 'head2' }));
+    const annotations = { load: vi.fn(async () => null), open: vi.fn() };
+    const { container } = show(commits, { annotations });
+    expect(await annotate()).not.toHaveAttribute('data-disabled');
+    await vi.waitFor(() => expect(card(container, 'src/a.rs').querySelector('.diff-code.annotating')).not.toBeNull());
+    localStorage.removeItem('atm-review-layout');
   });
 
   it('the range: the round shown against the baseline; each end lists the rounds, an end that can’t be disabled', async () => {
