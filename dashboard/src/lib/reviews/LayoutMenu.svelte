@@ -104,7 +104,7 @@
             {@render option(
               'review-canvas',
               'Canvas (prototype)',
-              'The diffs drawn on one canvas that keeps its place (ATM-1492)',
+              'An early try at diffs that keep their place as you scroll',
               canvas,
               () => {
                 canvas = !canvas;

@@ -505,6 +505,7 @@
   }
   let canvasView = $state<ReturnType<typeof CanvasPane>>();
   async function showFile(path: string, address = true, comment: string | null = null, at = 0) {
+    opened = true;
     if (canvasPane) {
       canvasView?.showFile(path, at);
       atFile = chosen = path;
@@ -512,7 +513,6 @@
       if (address) writing = whenIdle(() => (comment ? onfile(path, comment) : onfile(path)));
       return;
     }
-    opened = true;
     holdNearCards();
     wanted = path;
     await tick();
