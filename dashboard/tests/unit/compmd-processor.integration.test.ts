@@ -124,6 +124,20 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
       { from: 8, to: 10, text: 'a b c d' },
     ]);
   });
+
+  it('a footnote’s words and a folded section’s summary are what a reader sees, a diagram’s source is not', () => {
+    const text =
+      'Text with a note[^1].\n\n<details>\n<summary>More of it</summary>\n\nHidden words.\n\n</details>\n\n' +
+      '```mermaid\ngraph TD; Alpha-->Beta\n```\n\n[^1]: The note’s own words.\n';
+    const tree = new OpenDocument(documentRequest(base, 'docs/x.md', text, NOW, 'UTC')).expanded;
+    const said = textBlocks(tree)
+      .map((b) => b.text)
+      .join(' | ');
+    expect(said).toContain('The note’s own words.');
+    expect(said).toContain('More of it');
+    expect(said).toContain('Hidden words.');
+    expect(said).not.toContain('Alpha');
+  });
 });
 
 describe('a document’s data files through the real processor', () => {

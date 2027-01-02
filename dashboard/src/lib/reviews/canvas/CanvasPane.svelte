@@ -208,10 +208,12 @@
   const rendersAsBlocks = (f: ViewFile) => view === 'rendered' && MARKDOWN.test(f.path) && !f.binary;
   const layout = $derived<PaneLayout>(mode === 'final' ? 'final' : mode === 'split' ? 'split' : 'unified');
 
+  const partsKey = (f: ViewFile) => `${mode} ${textKey(f)}`;
+
   function partsOf(f: ViewFile, read: DocumentText, blocks: readonly TextBlock[]): readonly RenderedPart[] {
     if (mode === 'final') return [{ type: 'shown', from: 1, to: read.lines }];
     const changed = changedLines(parseHunks(f.patch ?? '')).new;
-    return shownParts.get(f.path) ?? renderedParts(blocks, changed, read.lines, new Set(), CONTEXT);
+    return shownParts.get(partsKey(f)) ?? renderedParts(blocks, changed, read.lines, new Set(), CONTEXT);
   }
 
   function textShown(f: ViewFile, read: DocumentText): string {
@@ -234,9 +236,10 @@
     ),
   );
 
-  function noteParts(path: string, side: Side, parts: readonly RenderedPart[]) {
-    if (side !== 'new' || JSON.stringify(shownParts.get(path)) === JSON.stringify(parts)) return;
-    shownParts = new Map([...shownParts, [path, parts]]);
+  function noteParts(f: ViewFile, side: Side, parts: readonly RenderedPart[]) {
+    const key = partsKey(f);
+    if (side !== 'new' || JSON.stringify(shownParts.get(key)) === JSON.stringify(parts)) return;
+    shownParts = new Map([...shownParts, [key, parts]]);
   }
 
   const paneFiles = $derived<PaneFile[]>(
@@ -1598,7 +1601,7 @@
               {docStyle}
               {onthread}
               onstart={onstart ? (picked) => onstart(b.file.path, picked) : undefined}
-              onparts={(side, parts) => noteParts(b.file.path, side, parts)}
+              onparts={(side, parts) => noteParts(b.file, side, parts)}
               {you}
             />
           {:else if imageAt}

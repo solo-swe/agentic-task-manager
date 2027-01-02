@@ -633,6 +633,7 @@ interface TreeNode {
   alt?: string | null;
   identifier?: string;
   value?: unknown;
+  lang?: string | null;
   children?: TreeNode[];
   origin?: { start?: { line?: number }; end?: { line?: number; column?: number } };
 }
@@ -682,17 +683,27 @@ const INLINE_PARENTS = new Set([
   'tableCell',
 ]);
 const SHOWN_VALUES = new Set(['text', 'inlineCode', 'code', 'inlineMath', 'math']);
+const DRAWN_CODE = new Set(['mermaid', 'wireframe']);
+const tagsOut = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 function shownText(node: TreeNode): string {
+  if (node.type === 'code' && typeof node.lang === 'string' && DRAWN_CODE.has(node.lang)) return '';
+  if (node.type === 'html' && typeof node.value === 'string') return tagsOut(node.value);
   if (SHOWN_VALUES.has(node.type) && typeof node.value === 'string') return node.value;
   if (node.type === 'break') return ' ';
   const parts = (node.children ?? []).map(shownText);
   return INLINE_PARENTS.has(node.type) ? parts.join('') : parts.filter(Boolean).join(' ');
 }
 
-/** A document's top-level blocks as `topBlocks` gives them, each with its text as a reader sees it */
+/** A document's top-level blocks as `topBlocks` gives them and its footnotes, each with its text as a reader sees it
+ * (a folded section's summary too, a diagram's source not) */
 export function textBlocks<T>(tree: T): TextBlock[] {
-  return shownNodes(tree).flatMap((n) => {
+  const read = ((tree as TreeNode).children ?? []).filter((n) => n.type !== 'definition' && n.type !== 'yaml');
+  return read.flatMap((n) => {
     const span = spanOf(n);
     return span ? [{ ...span, text: shownText(n) }] : [];
   });
