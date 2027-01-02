@@ -118,6 +118,22 @@ describe('a pane viewport', () => {
     });
   });
 
+  describe('the item at a height', () => {
+    test.each([
+      ['inside an item', 60, 'i1', 50],
+      ['on an item’s top edge', 100, 'i2', 100],
+      ['above every item', -40, 'i0', 0],
+      ['below every item', 900, 'i3', 150],
+    ])('%s should be that item, placed', (_, y, id, top) => {
+      const v = viewport([50, 50, 50, 50], 300);
+      expect(v.at(y)).toMatchObject({ item: { id }, top, height: 50 });
+    });
+
+    test('with no items should be none', () => {
+      expect(viewport([]).at(10)).toBeNull();
+    });
+  });
+
   test('its scroll bar should say how far down it is of all', () => {
     const v = viewport([50, 50, 50, 50]);
     v.scrollBy(60);

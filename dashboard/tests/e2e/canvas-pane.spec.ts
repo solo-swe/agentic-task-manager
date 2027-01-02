@@ -98,4 +98,41 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
     await page.screenshot({ path: test.info().outputPath('wrapped.png') });
   });
+
+  const HEAD = 36;
+  const ROW = 20;
+  const rowY = (line: number) => HEAD + (line - 1) * ROW + ROW / 2;
+
+  for (const wrap of [false, true]) {
+    test(`${wrap ? 'wrapped, ' : ''}a press and a drag pick lines, and the + opens a comment on them with no line moving`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, longReview(3, 40), wrap);
+      const pane = page.locator('.canvas-pane');
+      const box = (await pane.boundingBox())!;
+      await page.mouse.move(box.x + 200, box.y + rowY(1));
+      await page.mouse.down();
+      await page.mouse.move(box.x + 200, box.y + rowY(4), { steps: 4 });
+      await page.mouse.up();
+      await expect(pane).toHaveAttribute('data-picked', 'new 1-4');
+      await expect.poll(() => place(page)).toBe(`src/f000.rs#n1 ${HEAD}`);
+      await page.locator('.canvas-plus').click();
+      await expect(page.locator('#review-threads .new-thread')).toBeVisible();
+      await expect.poll(() => place(page)).toBe(`src/f000.rs#n1 ${HEAD}`);
+      await page.screenshot({ path: test.info().outputPath('picked.png') });
+    });
+  }
+
+  test('a drag past the bottom edge scrolls and picks on to its file’s last line', async ({ page, tasksServer }) => {
+    await openCanvas(page, tasksServer, longReview(3, 40));
+    const pane = page.locator('.canvas-pane');
+    const box = (await pane.boundingBox())!;
+    await page.mouse.move(box.x + 200, box.y + rowY(1));
+    await page.mouse.down();
+    await page.mouse.move(box.x + 200, box.y + box.height + 60, { steps: 4 });
+    await expect(pane).toHaveAttribute('data-picked', 'new 1-43');
+    await page.mouse.up();
+    await expect.poll(() => place(page)).not.toBe(`src/f000.rs#n1 ${HEAD}`);
+  });
 });

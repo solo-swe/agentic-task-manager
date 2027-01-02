@@ -93,6 +93,13 @@ export class PaneViewport {
     return i === undefined ? null : this.topAt(i);
   }
 
+  /** The item at `y` from the pane's top: the first item above the items, the last below them */
+  at(y: number): PlacedItem | null {
+    if (!this.items.length) return null;
+    const i = this.firstFrom(y);
+    return { item: this.items[i], top: this.topAt(i), height: this.heights[i] };
+  }
+
   /** The items any part of which is in the pane, top to bottom */
   visible(): PlacedItem[] {
     const out: PlacedItem[] = [];

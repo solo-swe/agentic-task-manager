@@ -1106,7 +1106,7 @@
         {#if !threadsOpen}{@render threadsToggle()}{/if}
       </div>
       {#if canvasPane}
-        <CanvasPane {files} {sideOf} {mode} {wrap} {onwant} />
+        <CanvasPane {files} {sideOf} {mode} {wrap} {onwant} onstart={(path, at) => void startThread(path, at)} />
       {:else}
         <div class="review-diffs" bind:this={list} {onscroll} style:--diff-zoom={zoom === 100 ? null : zoom / 100}>
           {#if finding}

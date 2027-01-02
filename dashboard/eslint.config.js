@@ -10,19 +10,19 @@ const svelteConfig = { preprocess: vitePreprocess() };
 // The task manager's own modules: its state, its task model, its areas and its document source. The document viewer
 // and the review tool are components of their own (docs/code-review-design.md §3.1, ATM-571), which never import them
 const TASK_AREAS = ['shell', 'kanban', 'tasks', 'graph', 'details', 'dialogs', 'progress', 'agents', 'overview'];
-// (lib/state.svelte, lib/types and lib/project-documents, reached from lib/<component>/ as ../<module>; a component's
-// own modules, ./types, are its own)
-const TASK_MANAGER = [
-  ...['state.svelte', 'types', 'project-documents'].flatMap((module) => [`**/lib/${module}`, `../${module}`]),
-  ...TASK_AREAS.flatMap((area) => [`**/lib/${area}/**`, `../${area}/**`]),
+// (lib/state.svelte, lib/types and lib/project-documents, reached from lib/<component>/ as ../<module>, from a folder
+// in it as ../../<module>; a component's own modules, ./types or ../types from its folders, are its own)
+const taskManager = (up) => [
+  ...['state.svelte', 'types', 'project-documents'].flatMap((module) => [`**/lib/${module}`, `${up}${module}`]),
+  ...TASK_AREAS.flatMap((area) => [`**/lib/${area}/**`, `${up}${area}/**`]),
 ];
-const boundary = (who) => ({
+const boundary = (who, up = '../') => ({
   'no-restricted-imports': [
     'error',
     {
       patterns: [
         {
-          group: TASK_MANAGER,
+          group: taskManager(up),
           message: `${who} is a component of its own (docs/code-review-design.md §3.1): it takes what it needs as props, never the task manager's state, task model or areas.`,
         },
       ],
@@ -70,6 +70,10 @@ export default ts.config(
     files: ['src/lib/reviews/**'],
     ignores: ['src/lib/reviews/links/**'],
     rules: boundary('The review tool'),
+  },
+  {
+    files: ['src/lib/reviews/canvas/**'],
+    rules: boundary('The review tool', '../../'),
   },
   {
     // The dashboard's links are external (a repository, a PR) or hash links (its views live in the hash until T-429

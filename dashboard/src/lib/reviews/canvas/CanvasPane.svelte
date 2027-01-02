@@ -6,7 +6,9 @@
   import { drawPane, type PaneColors, type PaneFonts } from './pane-draw';
   import { paneItems, type PaneFile, type PaneLayout } from './pane-items';
   import { heightOf, type PaneMetrics } from './pane-metrics';
+  import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
   import { PaneViewport } from './pane-viewport';
+  import type { LineSelection } from '../types';
 
   let {
     files,
@@ -14,12 +16,14 @@
     mode,
     wrap,
     onwant,
+    onstart,
   }: {
     files: readonly ViewFile[];
     sideOf: (revision: string | null) => DocumentSource | null;
     mode: DiffMode;
     wrap: boolean;
     onwant?: (files: ViewFile[]) => void;
+    onstart?: (path: string, at: LineSelection | null) => void;
   } = $props();
 
   const LOAD_AT_ONCE = 6;
@@ -33,6 +37,9 @@
   let charWidth = $state(0);
   let texts = $state.raw(new Map<string, string | null>());
   let thumb = $state({ top: 0, height: 0, shown: false });
+  let pick = $state.raw<PanePick | null>(null);
+  let hovered = $state.raw<string | null>(null);
+  let plus = $state.raw<{ id: string; top: number; height: number } | null>(null);
 
   const layout = $derived<PaneLayout>(mode === 'final' ? 'final' : 'unified');
   const paneFiles = $derived<PaneFile[]>(
@@ -57,6 +64,8 @@
   });
   const items = $derived(paneItems(paneFiles, layout));
   const heights = $derived(items.map((item) => heightOf(item, metrics)));
+  const picked = $derived(pickedRows(items, pick));
+  const selection = $derived(selectionOf(picked));
 
   const viewport = new PaneViewport([], [], 0);
 
@@ -105,15 +114,31 @@
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const width = size.width - SCROLLBAR;
     drawPane(ctx, viewport.visible(), { width, height: size.height }, metrics, colors(), fonts(), {
-      picked: new Set(),
+      picked: new Set(picked.map((row) => row.id)),
     });
     const { above, total } = viewport.scrolled();
     const shown = total > size.height;
     const height = shown ? Math.max(24, (size.height * size.height) / total) : 0;
     const top = shown ? (above / (total - size.height)) * (size.height - height) : 0;
     thumb = { top, height, shown };
+    placePlus();
     host?.setAttribute('data-place', `${viewport.place.id} ${Math.round(viewport.place.top)}`);
   }
+
+  function placePlus() {
+    plus = null;
+    const id = pressing ? null : (picked.at(-1)?.id ?? hovered);
+    if (!id) return;
+    const top = viewport.topOf(id);
+    const height = heights[items.findIndex((item) => item.id === id)];
+    if (top !== null && top + height > 0 && top < size.height) plus = { id, top, height };
+  }
+
+  $effect(() => {
+    void picked;
+    void hovered;
+    schedule();
+  });
 
   $effect(() => {
     const el = host;
@@ -229,12 +254,113 @@
     const y = e.clientY - (e.currentTarget as HTMLElement).getBoundingClientRect().top;
     scroll(y < thumb.top ? -size.height * 0.9 : size.height * 0.9);
   }
+
+  let pressing = false;
+  let pointerY = 0;
+  let edgeFrame = 0;
+
+  function paneY(e: PointerEvent): number {
+    return e.clientY - (canvas?.getBoundingClientRect().top ?? 0);
+  }
+
+  function reachTo(y: number) {
+    const p = pick;
+    const at = viewport.at(Math.min(Math.max(y, 0), size.height - 1));
+    if (p && at) pick = reach(items, p, at.item.id);
+  }
+
+  function edgeScroll() {
+    edgeFrame = 0;
+    if (!pressing) return;
+    const over = pointerY < 0 ? pointerY : pointerY > size.height ? pointerY - size.height : 0;
+    if (!over) return;
+    scroll(over / 2);
+    reachTo(pointerY);
+    edgeFrame = requestAnimationFrame(edgeScroll);
+  }
+
+  function pressDown(e: PointerEvent) {
+    if (e.button !== 0) return;
+    const at = viewport.at(paneY(e));
+    const started = at ? pickAt(at.item) : null;
+    if (!at || !started) return;
+    e.preventDefault();
+    host?.focus({ preventScroll: true });
+    canvas?.setPointerCapture(e.pointerId);
+    viewport.hold(at.item.id);
+    pick = e.shiftKey && pick?.path === started.path ? reach(items, pick, started.focus) : started;
+    pressing = true;
+    pointerY = paneY(e);
+    schedule();
+  }
+
+  function pressMove(e: PointerEvent) {
+    pointerY = paneY(e);
+    if (!pressing) {
+      const at = viewport.at(pointerY);
+      hovered = at?.item.kind === 'row' ? at.item.id : null;
+      return;
+    }
+    reachTo(pointerY);
+    if ((pointerY < 0 || pointerY > size.height) && !edgeFrame) edgeFrame = requestAnimationFrame(edgeScroll);
+  }
+
+  function pressUp() {
+    if (!pressing) return;
+    pressing = false;
+    if (edgeFrame) cancelAnimationFrame(edgeFrame);
+    edgeFrame = 0;
+    schedule();
+  }
+
+  function pressLeave(e: PointerEvent) {
+    if (!pressing && !(e.relatedTarget as HTMLElement | null)?.closest('.canvas-plus')) hovered = null;
+  }
+
+  function startHere() {
+    const p = plus;
+    if (!p) return;
+    const rows = picked.some((row) => row.id === p.id) ? picked : pickedRows(items, pickOf(p.id));
+    const path = rows[0]?.path;
+    if (path) onstart?.(path, selectionOf(rows));
+  }
+
+  function pickOf(id: string): PanePick | null {
+    const item = items.find((i) => i.id === id);
+    return item ? pickAt(item) : null;
+  }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (the pane scrolls with the
      keys, as a scrolled pane does) -->
-<div class="canvas-pane" bind:this={host} tabindex="0" role="region" aria-label="Diffs" {onkeydown}>
-  <canvas bind:this={canvas} style:width="{size.width}px" style:height="{size.height}px"></canvas>
+<div
+  class="canvas-pane"
+  bind:this={host}
+  tabindex="0"
+  role="region"
+  aria-label="Diffs"
+  data-picked={selection ? `${selection.side} ${selection.lines[0]}-${selection.lines[1]}` : undefined}
+  {onkeydown}
+>
+  <canvas
+    bind:this={canvas}
+    style:width="{size.width}px"
+    style:height="{size.height}px"
+    onpointerdown={pressDown}
+    onpointermove={pressMove}
+    onpointerup={pressUp}
+    onpointercancel={pressUp}
+    onpointerleave={pressLeave}
+  ></canvas>
+  {#if plus && onstart}
+    <button
+      class="canvas-plus"
+      type="button"
+      aria-label="Comment on these lines"
+      style:top="{plus.top + Math.min(plus.height, LINE_HEIGHT) / 2}px"
+      onclick={startHere}>+</button
+    >
+  {/if}
   {#if thumb.shown}
     <div class="canvas-track" role="presentation" onpointerdown={trackDown}>
       <div
@@ -264,6 +390,22 @@
     position: absolute;
     inset: 0;
     display: block;
+  }
+  .canvas-plus {
+    position: absolute;
+    left: var(--space-1);
+    width: 18px;
+    height: 18px;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--bg);
+    font: 600 var(--text-sm) / 1 var(--font-sans);
+    cursor: pointer;
   }
   .canvas-track {
     position: absolute;
