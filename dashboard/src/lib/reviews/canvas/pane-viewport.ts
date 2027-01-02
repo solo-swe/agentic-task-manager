@@ -8,15 +8,15 @@ export interface PanePlace {
 
 /** What the reader reads at the place: its file, a line on one side (0 for the file's head, Infinity past its end) and
  * where it is from the pane's top; it outlives the place's item, so the line is found again when its rows change */
-interface Reading {
+export interface PaneReading {
   path: string;
   side: 'old' | 'new';
   line: number;
   top: number;
 }
 
-function readingOf(item: PaneItem, top: number): Reading {
-  const at = (side: Reading['side'], line: number) => ({ path: item.path, side, line, top });
+function readingOf(item: PaneItem, top: number): PaneReading {
+  const at = (side: PaneReading['side'], line: number) => ({ path: item.path, side, line, top });
   switch (item.kind) {
     case 'row':
       return item.row.new === null ? at('old', item.row.old ?? 0) : at('new', item.row.new);
@@ -37,7 +37,7 @@ function readingOf(item: PaneItem, top: number): Reading {
 }
 
 /** How far `item` is from what `reading` reads, in lines of its side; Infinity when it can't stand for it */
-function distance(item: PaneItem, reading: Reading): number {
+function distance(item: PaneItem, reading: PaneReading): number {
   const { side, line } = reading;
   const span = (from: number, count: number) =>
     line < from ? from - line : line >= from + count ? line - (from + count - 1) : 0;
@@ -79,7 +79,7 @@ export class PaneViewport {
   private starts: number[] = [0];
   private indexOf = new Map<string, number>();
   private current: PanePlace = { id: '', top: 0 };
-  private reading: Reading | null = null;
+  private reading: PaneReading | null = null;
 
   constructor(
     items: readonly PaneItem[],
@@ -95,6 +95,21 @@ export class PaneViewport {
 
   get total(): number {
     return this.starts[this.items.length];
+  }
+
+  /** What the reader reads now, to be given back to a pane made later ([`PaneViewport.readFrom`]) */
+  get readingNow(): PaneReading | null {
+    return this.reading ? { ...this.reading } : null;
+  }
+
+  /** Read on from `reading`, as another pane left it: the place goes to its line as soon as its file's items are
+   * there, and to the nearest of them until then */
+  readFrom(reading: PaneReading) {
+    this.reading = { ...reading };
+    const found = this.nearest(reading);
+    if (!found) return;
+    this.current = { id: found, top: reading.top };
+    this.clamp();
   }
 
   /** The items, and their heights, in place of those before. The place goes to the item of what the reader reads:
@@ -123,10 +138,10 @@ export class PaneViewport {
       if (this.reading) this.reading = { ...this.reading, top: this.reading.top - grown };
     }
     this.clamp();
-    if (!this.reading || !found) this.read();
+    if (!this.reading || (!found && this.items.length > 0)) this.read();
   }
 
-  private nearest(reading: Reading): string | null {
+  private nearest(reading: PaneReading): string | null {
     const own = this.indexOf.get(this.current.id);
     const kept = own === undefined || this.items[own].path !== reading.path ? null : this.items[own];
     let [best, far] = kept ? [kept.id, distance(kept, reading)] : [null, Infinity];

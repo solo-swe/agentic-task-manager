@@ -1022,6 +1022,40 @@ test.describe('the dashboard in the atm app', () => {
     await expect.poll(review.whereLeft(left)).toEqual(left);
   });
 
+  test('on the canvas, a review scrolled, left for another tab and shown again, reads on at the line it was left at (ATM-1492) @webkit', async ({
+    page,
+    tasksServer,
+  }) => {
+    await tasksServer.asApp();
+    await page.addInitScript(() => localStorage.setItem('atm-review-layout', JSON.stringify({ canvas: true })));
+    const review = await scrolledReview(page, tasksServer);
+    tasksServer.link(review.reviewAddress);
+    await page.goto('/');
+    const tabs = page.locator('[role="tab"][id^="app-tab-"]:not(#app-sidebar-projects *)');
+    const pane = page.locator('.canvas-pane');
+    await expect(pane.locator('canvas').first()).toBeVisible();
+    const box = (await pane.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 300);
+    let left = '';
+    await expect
+      .poll(async () => {
+        const now = (await pane.getAttribute('data-place')) ?? '';
+        const still = now === left;
+        left = now;
+        return still;
+      })
+      .toBe(true);
+    expect(left).not.toMatch(/^src\/d0\/f00\.rs#/);
+
+    await tasksServer.pushLink(`/projects/${tasksServer.projectId}/list`);
+    await expect(tabs).toHaveCount(2);
+    await expect(page.locator('#review-page')).toHaveCount(0);
+    await tabs.nth(0).click();
+    await expect(page.locator('#review-page')).toHaveAttribute('data-review', 'CR-2');
+    await expect(pane).toHaveAttribute('data-place', left);
+  });
+
   test('two tabs on two tasks: an edit typed on one is open with its text when its tab is shown again, and not on the other (ATM-1491)', async ({
     page,
     tasksServer,

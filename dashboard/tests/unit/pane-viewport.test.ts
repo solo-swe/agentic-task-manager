@@ -228,6 +228,58 @@ describe('a pane viewport', () => {
     });
   });
 
+  describe('a pane made later, reading on from another (a tab shown again)', () => {
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `l${i + 1}`).join('\n') + '\n';
+    const file = (path: string, loaded = true): PaneFile => ({
+      path,
+      patch: `--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,4 @@\n l1\n+added\n l2\n l3\n`,
+      text: loaded ? lines(40) : null,
+      loaded,
+      changed: 1,
+    });
+    const shown = (list: PaneFile[]) => {
+      const items = paneItems(list, 'final');
+      return [items, items.map(() => 20)] as const;
+    };
+    const full = [file('a.rs'), file('b.rs'), file('c.rs')];
+    const left = () => {
+      const v = new PaneViewport(...shown(full), 100);
+      v.show('b.rs#n20', 30);
+      return v.readingNow!;
+    };
+
+    test('with its items there should be at the line it was left at, where it was', () => {
+      const v = new PaneViewport([], [], 100);
+      v.readFrom(left());
+      v.setItems(...shown(full));
+      expect(v.place).toEqual({ id: 'b.rs#n20', top: 30 });
+    });
+
+    test('before any item is there should keep the line until they come', () => {
+      const v = new PaneViewport([], [], 100);
+      v.readFrom(left());
+      v.setItems([], []);
+      v.setItems(...shown(full));
+      expect(v.place).toEqual({ id: 'b.rs#n20', top: 30 });
+    });
+
+    test('with its file not come yet should be at the file until it comes, then at the line', () => {
+      const v = new PaneViewport(...shown([full[0], file('b.rs', false), full[2]]), 100);
+      v.readFrom(left());
+      expect(v.place).toEqual({ id: 'b.rs#pending', top: 30 });
+      v.setItems(...shown(full));
+      expect(v.place).toEqual({ id: 'b.rs#n20', top: 30 });
+    });
+
+    test('with its file gone from the review should be at an item of the review, and read from there', () => {
+      const v = new PaneViewport([], [], 100);
+      v.readFrom(left());
+      v.setItems(...shown([full[0], full[2]]));
+      expect(v.place.id).not.toBe('');
+      expect(v.readingNow?.path).not.toBe('b.rs');
+    });
+  });
+
   describe('an item held from the one before it', () => {
     test('with the next item in the pane should keep the next item where it is as the one before grows', () => {
       const v = viewport([50, 50, 50, 50, 50, 50], 120);

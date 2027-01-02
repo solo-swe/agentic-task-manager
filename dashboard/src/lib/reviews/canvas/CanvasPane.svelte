@@ -44,7 +44,7 @@
     type TextPoint,
     type TextSelection,
   } from './pane-select';
-  import { PaneViewport, type PlacedItem } from './pane-viewport';
+  import { PaneViewport, type PaneReading, type PlacedItem } from './pane-viewport';
   import type { Chain, LineSelection } from '../types';
   import { hasItems, lineItems, type FileAnnotator, type LineItems } from '../annotations';
   import LineMarks from '../LineMarks.svelte';
@@ -71,7 +71,9 @@
     zoom = 100,
     imageAt,
     docStyle = null,
+    startAt = null,
   }: {
+    startAt?: PaneReading | null;
     docStyle?: string | null;
     zoom?: number;
     imageAt?: (revision: string, path: string) => string;
@@ -158,6 +160,11 @@
     findQuery = '';
     foundAt = -1;
     chasing = null;
+  }
+
+  /** What the reader reads, for a pane made later to start from (`startAt`: a tab shown again) */
+  export function reading(): PaneReading | null {
+    return viewport.readingNow;
   }
 
   /** The file's head shown `at` below the pane's top */
@@ -757,6 +764,8 @@
   const tabStop = $derived(cursor !== null && rowAt.has(cursor) ? cursor : (mirrored[0]?.id ?? null));
 
   const viewport = new PaneViewport([], [], 0);
+  const startedAt = untrack(() => startAt);
+  if (startedAt) viewport.readFrom(startedAt);
 
   function cssVar(name: string): string {
     return host ? getComputedStyle(host).getPropertyValue(name).trim() : '';

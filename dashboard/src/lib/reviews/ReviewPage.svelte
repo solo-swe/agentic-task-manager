@@ -21,6 +21,7 @@
   import ReviewHeader from './ReviewHeader.svelte';
   import NewThread from './NewThread.svelte';
   import CanvasPane from './canvas/CanvasPane.svelte';
+  import type { PaneReading } from './canvas/pane-viewport';
   import ThreadLink from './ThreadLink.svelte';
   import ReviewAbout from './ReviewAbout.svelte';
   import { aboutSeen, opensAbout } from './about-seen';
@@ -277,6 +278,7 @@
     file: string | null;
     comment: string | null;
     diffs: Place | null;
+    canvas: PaneReading | null;
     tree: number;
     threads: number;
     filter: ChainFilter;
@@ -303,6 +305,7 @@
       file,
       comment,
       diffs: readAt,
+      canvas: canvasView?.reading() ?? leftAt?.canvas ?? null,
       tree: treeTop,
       threads: threadsTop,
       filter,
@@ -546,6 +549,10 @@
   let opened = false;
   $effect(() => {
     if (opened || !(canvasPane ? canvasView : list)) return;
+    if (canvasPane && leftAt?.canvas) {
+      opened = true;
+      return;
+    }
     const diffs = leftAt?.diffs;
     if (diffs && files.some((f) => f.path === diffs.path)) {
       opened = true;
@@ -1162,6 +1169,7 @@
           {@render findBar()}
           <CanvasPane
             bind:this={canvasView}
+            startAt={leftAt?.canvas ?? null}
             {files}
             {sideOf}
             {mode}
