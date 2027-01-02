@@ -1,5 +1,14 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 
+/** The checkout the app was built from, a build of a branch (ATM-1497); null for a release, or when the app can't say */
+export async function appCheckout(): Promise<string | null> {
+  try {
+    return (await invoke<string | null>('checkout')) || null;
+  } catch {
+    return null;
+  }
+}
+
 /** An update the app can install */
 export interface AppUpdate {
   version: string;

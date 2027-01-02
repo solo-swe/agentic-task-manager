@@ -5,6 +5,7 @@
   "windows": ["main", "window-*"],
   "permissions": [
     "allow-version",
+    "allow-checkout",
     "allow-list-workspaces",
     "allow-list-projects",
     "allow-workspace-members",

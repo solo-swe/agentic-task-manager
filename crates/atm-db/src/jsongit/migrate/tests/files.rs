@@ -376,6 +376,7 @@ fn an_old_server_is_stopped_only_when_it_answers_for_this_folder() {
         port: 8123,
         version: None,
         build: None,
+        checkout: None,
         home: None,
         folder: Some(folder.to_string()),
     };

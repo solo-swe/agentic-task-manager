@@ -68,15 +68,17 @@ describe('parseTasksFile', () => {
 });
 
 describe('a new dashboard build on the server', () => {
-  it("reads the server's build, version and change API from __atm/whoami; anything else is unknown", async () => {
+  it("reads the server's build, version, change API and checkout from __atm/whoami; anything else is unknown", async () => {
     const fetchFn = vi.fn().mockResolvedValue(jsonResponse({ atm: true, build: 'b2', version: '0.48.0', api: '1.0' }));
-    expect(await serverBuild(fetchFn)).toEqual({ build: 'b2', version: '0.48.0', api: '1.0' });
+    expect(await serverBuild(fetchFn)).toEqual({ build: 'b2', version: '0.48.0', api: '1.0', checkout: null });
     expect(fetchFn).toHaveBeenCalledWith('/__atm/whoami', { cache: 'no-store' });
-    expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse({ build: 'b2', version: 7, api: 1 })))).toEqual({
-      build: 'b2',
-      version: null,
-      api: null,
-    });
+    const branch = vi.fn().mockResolvedValue(jsonResponse({ build: 'b2', checkout: 'main.4499dac' }));
+    expect((await serverBuild(branch))?.checkout).toBe('main.4499dac');
+    const odd = vi.fn().mockResolvedValue(jsonResponse({ build: 'b2', version: 7, api: 1, checkout: 3 }));
+    expect(await serverBuild(odd)).toEqual({ build: 'b2', version: null, api: null, checkout: null });
+    expect((await serverBuild(vi.fn().mockResolvedValue(jsonResponse({ build: 'b2', checkout: '' }))))?.checkout).toBe(
+      null,
+    );
     expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse('nope', 404)))).toBeNull();
     expect(await serverBuild(vi.fn().mockResolvedValue(jsonResponse({ atm: true })))).toBeNull();
     expect(await serverBuild(vi.fn().mockRejectedValue(new TypeError('offline')))).toBeNull();

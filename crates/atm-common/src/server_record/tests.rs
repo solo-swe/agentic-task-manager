@@ -13,6 +13,7 @@ fn server(pid: u32, port: u16) -> ServerIdentity {
         port,
         version: None,
         build: None,
+        checkout: None,
         home: None,
         folder: None,
     }
@@ -99,13 +100,14 @@ fn a_records_other_fields_are_read_leniently() {
 #[test]
 fn a_whoami_answer_is_an_atm_servers_identity() {
     let identity =
-        ServerIdentity::parse(r#"{"atm": true, "pid": 42, "port": 8765, "version": "0.60.0", "build": "b1", "home": "abcd"}"#, 1)
+        ServerIdentity::parse(r#"{"atm": true, "pid": 42, "port": 8765, "version": "0.60.0", "build": "b1", "checkout": "main.4499dac", "home": "abcd"}"#, 1)
             .expect("an identity");
     assert_eq!(
         identity,
         ServerIdentity {
             version: Some("0.60.0".into()),
             build: Some("b1".into()),
+            checkout: Some("main.4499dac".into()),
             home: Some("abcd".into()),
             ..server(42, 8765)
         }

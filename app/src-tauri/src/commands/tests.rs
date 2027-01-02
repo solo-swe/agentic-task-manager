@@ -495,3 +495,8 @@ fn a_reload_answers_its_body_unless_the_page_has_it() {
 fn version_is_atms() {
     assert_eq!(version(), atm_common::VERSION);
 }
+
+#[test]
+fn checkout_is_the_one_the_build_was_given() {
+    assert_eq!(checkout().as_deref(), crate::CHECKOUT);
+}

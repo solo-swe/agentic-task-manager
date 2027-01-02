@@ -724,8 +724,14 @@ impl DashboardService<'_> {
                     .started_at
                     .and_then(|started| now.duration_since(started))
                     .unwrap_or_default();
+                let checkout = record
+                    .server
+                    .checkout
+                    .as_deref()
+                    .map(|label| format!(", built from {label}"))
+                    .unwrap_or_default();
                 println!(
-                    "Dashboard server running: {} (pid {}, dashboard {}, up {})",
+                    "Dashboard server running: {} (pid {}, dashboard {}{checkout}, up {})",
                     server_url(record.server.port, None),
                     record.server.pid,
                     shown(record.server.version.as_deref()),
@@ -879,7 +885,7 @@ pub fn serve(home: &Path, port: u16, folder: &WorkingFolder) -> u8 {
     });
     let served = loaded
         .map_err(|e| e.to_string())
-        .and_then(|runtime| atm_api::serve(&runtime, port));
+        .and_then(|runtime| atm_api::serve(&runtime, port, crate::CHECKOUT));
     if let Err(message) = &served {
         eprintln!("atm: {message}");
     }

@@ -478,6 +478,15 @@ pub fn version() -> String {
     atm_common::VERSION.to_string()
 }
 
+/// The checkout the app was built from, a build of a branch ([`crate::CHECKOUT`]): the page shows it beside the
+/// version; none for a release.
+#[tauri::command]
+#[specta::specta]
+#[must_use]
+pub fn checkout() -> Option<String> {
+    crate::CHECKOUT.map(str::to_owned)
+}
+
 /// The workspaces, how many projects each lists, and the one opened last.
 ///
 /// # Errors

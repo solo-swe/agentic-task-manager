@@ -154,11 +154,21 @@ pub use workspace_record::{WorkspaceListing, WorkspaceLook, WorkspaceRecord};
 /// atm's version: the workspace's, its one source (the dashboard is stamped with it).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// atm's version as a build shows it: [`VERSION`], with `build` (a checkout's branch and commit, which the cargo make
-/// targets that install or run atm pass) after a `+`, as semver build metadata, each character it can't hold a `-`.
+/// The checkout a build was made from, as `raw` gives it (`option_env!("ATM_BUILD")`, the branch and commit the cargo
+/// make targets that install or run atm pass): none for a build without one, an empty one too.
 #[must_use]
-pub fn shown_version(build: Option<&str>) -> String {
-    match build.filter(|label| !label.is_empty()) {
+pub const fn checkout_label(raw: Option<&str>) -> Option<&str> {
+    match raw {
+        Some(label) if !label.is_empty() => Some(label),
+        _ => None,
+    }
+}
+
+/// atm's version as a build shows it: [`VERSION`], with `checkout` ([`checkout_label`]) after a `+`, as semver build
+/// metadata, each character it can't hold a `-`.
+#[must_use]
+pub fn shown_version(checkout: Option<&str>) -> String {
+    match checkout {
         None => VERSION.to_string(),
         Some(label) => {
             let metadata: String = label
@@ -201,7 +211,13 @@ mod tests {
     #[test]
     fn a_build_without_a_label_shows_the_plain_version() {
         assert_eq!(shown_version(None), VERSION);
-        assert_eq!(shown_version(Some("")), VERSION);
+    }
+
+    #[test]
+    fn an_empty_label_is_no_label() {
+        assert_eq!(checkout_label(None), None);
+        assert_eq!(checkout_label(Some("")), None);
+        assert_eq!(checkout_label(Some("main.4499dac")), Some("main.4499dac"));
     }
 
     #[test]

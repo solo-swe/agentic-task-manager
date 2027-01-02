@@ -7,7 +7,7 @@ include!(concat!(env!("OUT_DIR"), "/agent_docs.rs"));
 
 /// `atm version`: atm's version, as text or `{"version": …}`, with the branch and commit of a build from a checkout.
 pub fn version(ctx: Context) {
-    let shown = atm_common::shown_version(option_env!("ATM_BUILD"));
+    let shown = atm_common::shown_version(crate::CHECKOUT);
     if ctx.json {
         print_json(&VersionAnswer { version: &shown });
     } else {

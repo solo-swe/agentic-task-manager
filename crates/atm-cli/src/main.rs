@@ -20,6 +20,7 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 
 const STACK: usize = 8 * 1024 * 1024;
+const CHECKOUT: Option<&str> = atm_common::checkout_label(option_env!("ATM_BUILD"));
 
 fn real_runtime() -> atm_common::Result<atm_lib::AtmRuntime> {
     let environment = std::sync::Arc::new(atm_common::SystemEnvironment);

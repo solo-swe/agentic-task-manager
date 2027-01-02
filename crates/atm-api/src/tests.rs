@@ -88,6 +88,7 @@ fn a_servers_facts_are_its_page_its_state_folder_and_a_session_of_its_own() {
             port: PORT,
             version: Some(version),
             build: Some(build),
+            checkout: None,
             home: Some(home_id(runtime.config().state_dir())),
             folder: None,
         }
@@ -97,6 +98,17 @@ fn a_servers_facts_are_its_page_its_state_folder_and_a_session_of_its_own() {
     assert_eq!(facts.session.len(), 64);
     assert!(facts.session.chars().all(|c| c.is_ascii_hexdigit()));
     assert_ne!(ServerFacts::of(&runtime, PORT).session, facts.session);
+}
+
+#[test]
+fn a_build_of_a_branch_names_its_checkout_in_whoami_and_the_record() {
+    let runtime = MemoryRuntime::default().runtime();
+    let facts = Arc::new(ServerFacts::of(&runtime, PORT).built_from(Some("main.4499dac")));
+    assert_eq!(take(&facts, get(WHOAMI, &[])).json()["checkout"], json!("main.4499dac"));
+    let record = facts.record("/opt/atm/bin/atm", atm_common::Instant::EPOCH);
+    assert_eq!(record.server.checkout.as_deref(), Some("main.4499dac"));
+    let bare = Arc::new(ServerFacts::of(&runtime, PORT).built_from(None));
+    assert!(take(&bare, get(WHOAMI, &[])).json().get("checkout").is_none());
 }
 
 #[test]

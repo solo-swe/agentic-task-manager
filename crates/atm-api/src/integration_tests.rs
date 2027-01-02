@@ -358,7 +358,7 @@ fn the_server_records_itself_answers_and_stops_on_sigterm() {
     let runtime = MemoryRuntime::default();
     let atm = runtime.runtime();
     let first = a_free_port();
-    let serving = std::thread::spawn(move || serve(&atm, first));
+    let serving = std::thread::spawn(move || serve(&atm, first, Some("main.4499dac")));
     let record = (0..200)
         .find_map(|_| {
             std::thread::sleep(Duration::from_millis(50));
@@ -366,9 +366,11 @@ fn the_server_records_itself_answers_and_stops_on_sigterm() {
         })
         .expect("the server records itself");
     assert_eq!(record.server.pid, std::process::id());
+    assert_eq!(record.server.checkout.as_deref(), Some("main.4499dac"));
     let answer = whoami_answer(record.server.port);
     assert!(answer.starts_with("HTTP/1.0 200 OK\r\n"), "{answer}");
     assert!(answer.contains(r#""atm": true"#), "{answer}");
+    assert!(answer.contains(r#""checkout": "main.4499dac""#), "{answer}");
     signal_hook::low_level::raise(signal_hook::consts::SIGTERM).unwrap();
     assert_eq!(serving.join().unwrap(), Ok(()));
     assert_eq!(runtime.server_record().record(), None, "its record removed");

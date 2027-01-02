@@ -8,7 +8,22 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }));
 
-const { checkAppUpdate, installAppUpdate, restartApp } = await import('../../src/lib/api/updates');
+const { appCheckout, checkAppUpdate, installAppUpdate, restartApp } = await import('../../src/lib/api/updates');
+
+describe('the app’s checkout (ATM-1497)', () => {
+  beforeEach(() => invoke.mockReset());
+
+  it.each([
+    ['a build of a branch', async () => 'main.4499dac', 'main.4499dac'],
+    ['a release', async () => null, null],
+    ['an empty one', async () => '', null],
+    ['an app that can’t say', () => Promise.reject(new Error('no command')), null],
+  ])('%s is answered as %s', async (_, answer, expected) => {
+    invoke.mockImplementationOnce(answer);
+    expect(await appCheckout()).toBe(expected);
+    expect(invoke).toHaveBeenLastCalledWith('checkout');
+  });
+});
 
 describe('the app’s update check (T-483)', () => {
   beforeEach(() => invoke.mockReset());

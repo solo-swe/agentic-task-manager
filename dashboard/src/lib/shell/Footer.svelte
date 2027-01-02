@@ -56,7 +56,9 @@
 {#snippet links()}
   <nav class="footer-links" aria-label="About this dashboard">
     <button class="footer-link" id="footer-version" title="What's new" onclick={() => dashboard.openWhatsNew()}
-      >v{pluginInfo.version}</button
+      >v{pluginInfo.version}{#if dashboard.updates.checkout}<span id="footer-checkout"
+          >{` · ${dashboard.updates.checkout}`}</span
+        >{/if}</button
     >
     <a class="footer-link" id="footer-github" href={pluginInfo.repository} target="_blank" rel="noopener noreferrer"
       >GitHub</a

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
 import Footer from '../../src/lib/shell/Footer.svelte';
 import { pluginInfo } from '../../src/lib/plugin-info';
@@ -51,5 +52,16 @@ describe('Footer', () => {
     render(Footer);
     await fireEvent.click(screen.getByRole('button', { name: `v${pluginInfo.version}` }));
     expect(dashboard.whatsNewOpen).toBe(true);
+  });
+
+  it('names the checkout of a build of a branch after the version, and none for a release (ATM-1497)', async () => {
+    render(Footer);
+    expect(document.getElementById('footer-version')).toHaveTextContent(new RegExp(`^v${pluginInfo.version}$`));
+    dashboard.updates.checkout = 'simpler-ui-round2.381bd1b';
+    await tick();
+    expect(document.getElementById('footer-version')).toHaveTextContent(
+      `v${pluginInfo.version} · simpler-ui-round2.381bd1b`,
+    );
+    dashboard.updates.checkout = null;
   });
 });

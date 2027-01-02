@@ -26,6 +26,7 @@ fn server(home: &Path, pid: u32, port: u16) -> ServerIdentity {
         port,
         version: Some(version),
         build: Some(build),
+        checkout: None,
         home: Some(home_id(home)),
         folder: None,
     }
@@ -156,6 +157,22 @@ fn status_says_whether_the_server_runs_and_which_others_answer() {
     assert_eq!(
         said["unrecorded"],
         json!([{"pid": 43, "port": 7778, "version": version}])
+    );
+
+    let dir = TestDir::new();
+    let home = home_in(&dir);
+    let branch_build = ServerIdentity {
+        checkout: Some("main.4499dac".into()),
+        ..server(&home, PID, PORT)
+    };
+    let (folder, _) = among(&dir, running(&home), Some(&branch_build));
+    service(&args("status"), TEXT, &folder).unwrap();
+    assert!(
+        printed().starts_with(&format!(
+            "Dashboard server running: http://localhost:7777/ (pid 42, dashboard {version}, built from \
+             main.4499dac, up 1h 0m)\n"
+        )),
+        "a build of a branch names its checkout"
     );
 }
 

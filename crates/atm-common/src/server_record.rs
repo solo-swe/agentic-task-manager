@@ -59,6 +59,14 @@ pub struct ServerIdentity {
         skip_serializing_if = "Option::is_none"
     )]
     pub build: Option<String>,
+    /// The checkout atm was built from, a build of a branch ([`crate::checkout_label`]): the page shows it beside the
+    /// version, so a build of a branch doesn't pass for the published one.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub checkout: Option<String>,
     /// The ID of the state folder it serves ([`crate::dashboard::home_id`]).
     #[serde(
         default,
@@ -86,6 +94,7 @@ impl ServerIdentity {
             port: answer.port.unwrap_or(answered_on),
             version: answer.version,
             build: answer.build,
+            checkout: answer.checkout,
             home: answer.home,
             folder: answer.folder,
         })
@@ -104,6 +113,8 @@ struct WhoamiAnswer {
     version: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     build: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    checkout: Option<String>,
     #[serde(default, deserialize_with = "lenient")]
     home: Option<String>,
     #[serde(default, deserialize_with = "lenient")]

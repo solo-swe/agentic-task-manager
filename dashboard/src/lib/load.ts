@@ -349,24 +349,26 @@ export async function serverBuild(fetchFn: Fetch = browserFetch): Promise<Server
   try {
     const resp = await fetchFn(WHOAMI_URL, { cache: 'no-store' });
     if (!resp.ok) return null;
-    const info = (await resp.json()) as { build?: unknown; version?: unknown; api?: unknown };
+    const info = (await resp.json()) as { build?: unknown; version?: unknown; api?: unknown; checkout?: unknown };
     if (typeof info.build !== 'string' || !info.build) return null;
     return {
       build: info.build,
       version: typeof info.version === 'string' && info.version ? info.version : null,
       api: typeof info.api === 'string' ? info.api : null,
+      checkout: typeof info.checkout === 'string' && info.checkout ? info.checkout : null,
     };
   } catch {
     return null;
   }
 }
 
-/** The dashboard the server holds: its build, the atm version it is (ATM-891: the update bar names it), and the change
- * API it speaks (ATM-1196), when it says */
+/** The dashboard the server holds: its build, the atm version it is (ATM-891: the update bar names it), the change
+ * API it speaks (ATM-1196), and the checkout of a build of a branch (ATM-1497), when it says */
 export interface ServerBuild {
   build: string;
   version: string | null;
   api: string | null;
+  checkout: string | null;
 }
 
 /**

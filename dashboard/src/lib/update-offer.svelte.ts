@@ -1,4 +1,5 @@
 import {
+  appCheckout,
   checkAppUpdate,
   installAppUpdate,
   RESTART_WAIT_MS,
@@ -20,6 +21,9 @@ export class UpdateOffer {
   newVersionReady = $state(false);
   /** The atm version of that dashboard, when the server says it (ATM-891: "atm 0.48.0 is ready") */
   newVersion = $state<string | null>(null);
+  /** The checkout what serves the page was built from (ATM-1497): the server's, or the app's; null for a release.
+   * The footer and About show it beside the version */
+  checkout = $state<string | null>(null);
   /** The server speaks another change API than this page (ATM-1196): its changes are held back until a reload, and a
    * bar that can't be put off says so */
   changesHeld = $state(false);
@@ -51,8 +55,10 @@ export class UpdateOffer {
   /** Whether the server now holds a newer dashboard than this page (the plugin was updated): offer a reload, unless
    * the user dismissed this build already (in this tab, another, or before a reload). A failed check changes nothing. */
   async checkServerBuild() {
+    if (this.#inApp()) this.checkout = await appCheckout();
     const server = await serverBuild();
     if (server === null) return;
+    if (!this.#inApp()) this.checkout = server.checkout;
     this.changesHeld = !this.#inApp() && holdsChanges(apiFit(server.api));
     holdChanges(this.changesHeld ? PAGE_CHANGES_HELD : null);
     this.#serverBuild = server.build;

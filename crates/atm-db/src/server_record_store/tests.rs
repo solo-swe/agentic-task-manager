@@ -13,6 +13,7 @@ fn record(pid: u32) -> ServerRecord {
             port: 7777,
             version: Some("0.49.0".into()),
             build: None,
+            checkout: None,
             home: None,
             folder: None,
         },

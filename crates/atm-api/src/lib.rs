@@ -63,6 +63,7 @@ impl ServerFacts {
                 port,
                 version: Some(version),
                 build: Some(build),
+                checkout: None,
                 home: Some(home_id(runtime.config().state_dir())),
                 folder: None,
             },
@@ -71,6 +72,11 @@ impl ServerFacts {
             page: with_session(PAGE, &session),
             session,
         }
+    }
+
+    fn built_from(mut self, checkout: Option<&str>) -> Self {
+        self.identity.checkout = checkout.map(str::to_owned);
+        self
     }
 
     fn record(&self, plugin_root: &str, started_at: Instant) -> ServerRecord {

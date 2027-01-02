@@ -9,6 +9,7 @@ const f = vi.hoisted(() => ({
   installAppUpdate: vi.fn(),
   restartApp: vi.fn(),
   holdChanges: vi.fn(),
+  appCheckout: vi.fn(),
 }));
 vi.mock('../../src/lib/prefs', () => ({
   getPref: (key: string, fallback: unknown) => (key in f.prefs ? f.prefs[key] : fallback),
@@ -25,6 +26,7 @@ vi.mock('../../src/lib/api/http', () => ({ holdChanges: f.holdChanges }));
 vi.mock('../../src/lib/api/updates', () => ({
   UPDATE_CHECK_MS: 1000,
   RESTART_WAIT_MS: 50,
+  appCheckout: f.appCheckout,
   checkAppUpdate: f.checkAppUpdate,
   installAppUpdate: f.installAppUpdate,
   restartApp: f.restartApp,
@@ -44,6 +46,7 @@ beforeEach(() => {
   f.installAppUpdate.mockReset();
   f.restartApp.mockReset().mockResolvedValue(undefined);
   f.holdChanges.mockReset();
+  f.appCheckout.mockReset().mockResolvedValue(null);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -86,6 +89,19 @@ describe('a newer dashboard on the server', () => {
     f.serverBuild.mockResolvedValue({ build: 'b2', version: '2.0.0', api: '9.0' });
     await offer.checkServerBuild();
     expect([offer.changesHeld, f.holdChanges.mock.lastCall]).toEqual([false, [null]]);
+  });
+
+  it('the checkout of a build of a branch: the server’s in a browser, the app’s in the app (ATM-1497)', async () => {
+    const browser = inBrowser();
+    await browser.checkServerBuild();
+    expect(browser.checkout).toBeNull();
+    f.serverBuild.mockResolvedValue({ build: 'b2', checkout: 'main.4499dac' });
+    await browser.checkServerBuild();
+    expect(browser.checkout).toBe('main.4499dac');
+    f.appCheckout.mockResolvedValue('dev-v4.abc1234');
+    const app = inApp();
+    await app.checkServerBuild();
+    expect(app.checkout).toBe('dev-v4.abc1234');
   });
 
   it('dismissed before the server named one: nothing kept', () => {

@@ -18,6 +18,7 @@ fn server(pid: u32, port: u16) -> ServerIdentity {
         port,
         version: None,
         build: None,
+        checkout: None,
         home: None,
         folder: None,
     }

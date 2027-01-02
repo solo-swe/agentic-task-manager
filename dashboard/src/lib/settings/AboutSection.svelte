@@ -7,6 +7,7 @@
   } from 'virtual:atm-corridor';
   import { COMPMD_URL as compmdHomepage } from '../menu-actions';
   import { licenseName, pluginInfo } from '../plugin-info';
+  import { dashboard } from '../state.svelte';
   import Logo from '../ui/Logo.svelte';
 </script>
 
@@ -17,6 +18,10 @@
   <dl class="about-facts" id="about-facts">
     <dt>Version</dt>
     <dd id="about-version">{pluginInfo.version}</dd>
+    {#if dashboard.updates.checkout}
+      <dt>Built from</dt>
+      <dd id="about-checkout">{dashboard.updates.checkout}</dd>
+    {/if}
     <dt>Author</dt>
     <dd>{pluginInfo.author}</dd>
     <dt>License</dt>

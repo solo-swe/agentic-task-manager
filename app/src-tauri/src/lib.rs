@@ -23,6 +23,10 @@ pub mod windows;
 
 use tauri::Manager;
 
+/// The checkout this app was built from, when the cargo make target that runs it named one (`ATM_BUILD`,
+/// [`atm_common::checkout_label`]).
+pub const CHECKOUT: Option<&str> = atm_common::checkout_label(option_env!("ATM_BUILD"));
+
 use badge::needs_you;
 use session::{
     pinned_tabs, reload_window, restored_tabs, save_tabs, set_pinned_tabs, subscribe_pinned_tabs,
@@ -30,7 +34,7 @@ use session::{
 
 use commands::workspaces::folder_dialog::choose_folder;
 use commands::{
-    AppState, agents_status, claims, connect_agents, document, file, list_projects,
+    AppState, agents_status, checkout, claims, connect_agents, document, file, list_projects,
     list_workspaces, logo, project_clashes, project_documents, project_graph, project_history,
     project_list, project_releases, project_sprints, project_stats, project_sync, project_tally,
     project_task, project_tasks, project_work, search, subscribe_links, subscribe_project,
@@ -99,6 +103,7 @@ macro_rules! app_commands {
         tauri_specta::Builder::<$runtime>::new()
             .commands(tauri_specta::collect_commands![
                 version,
+                checkout,
                 list_workspaces,
                 list_projects,
                 workspace_members,

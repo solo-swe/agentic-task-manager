@@ -4,6 +4,8 @@ import { version as compmdVersion } from 'virtual:atm-compmd';
 import { version as corridorVersion } from 'virtual:atm-corridor';
 import AboutSection from '../../src/lib/settings/AboutSection.svelte';
 import { pluginInfo } from '../../src/lib/plugin-info';
+import { dashboard } from '../../src/lib/state.svelte';
+import { tick } from 'svelte';
 import standard from '../fixtures/standard.json';
 import { loadIntoDashboard } from './components.helpers';
 
@@ -21,6 +23,16 @@ describe('AboutSection', () => {
     expect(section).toHaveTextContent('Author Hakan Serce');
     expect(section).toHaveTextContent('License Apache License 2.0');
     expect(screen.getByRole('link', { name: pluginInfo.repository })).toHaveAttribute('target', '_blank');
+  });
+
+  it('names the checkout of a build of a branch beside the version, and none for a release (ATM-1497)', async () => {
+    render(AboutSection);
+    expect(document.querySelector('#about-checkout')).toBeNull();
+    dashboard.updates.checkout = 'simpler-ui-round2.381bd1b';
+    await tick();
+    expect(document.querySelector('#about-checkout')).toHaveTextContent(/^simpler-ui-round2\.381bd1b$/);
+    expect(screen.getByRole('region', { name: 'About' })).toHaveTextContent('Built from simpler-ui-round2.381bd1b');
+    dashboard.updates.checkout = null;
   });
 
   it('names what renders Markdown: CompMD, with its version, license and site', () => {

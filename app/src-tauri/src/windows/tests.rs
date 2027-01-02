@@ -37,7 +37,6 @@ fn a_title_has_no_control_characters_and_a_limit() {
 #[test]
 fn a_build_of_a_branch_names_its_branch_and_commit_after_the_title() {
     assert_eq!(window_title("atm (2)", None), "atm (2)");
-    assert_eq!(window_title("atm (2)", Some("")), "atm (2)");
     assert_eq!(
         window_title("atm\n(2)", Some("main.4499dac")),
         "atm(2) · main.4499dac"

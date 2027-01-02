@@ -27,6 +27,7 @@ fn main() {
 
 const COMMANDS: &[&str] = &[
     "version",
+    "checkout",
     "list_workspaces",
     "list_projects",
     "workspace_members",
