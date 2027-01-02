@@ -19,7 +19,9 @@ filter) was parked for the tab (`tab-parked.ts`) and is put back.
 | The place | right at once | right at once (once it moved) |
 
 - **Every switch reads the whole review again** (`project_review`): its answer is kept by `ReviewsTab`, which is
-  destroyed with the tab. In the app that is a read of atm's review store, likely slower than the fixture's.
+  destroyed with the tab. The fixture answers at once, which hides the largest part: a real service takes 75 to 101
+  ms (CR-690), 199 to 219 ms (CR-689) and 240 to 272 ms (CR-691), over HTTP. So a real switch back to a long review is
+  about 300 ms, two thirds of it with the review's place empty.
 - **Then the page is built in one synchronous block**: about 45 ms in Chromium and 70 ms in WebKit after the frame is
   there.
 - What the eye sees: the old tab gone, one to three empty frames, then the page at once. In Chromium rows keep coming
@@ -71,21 +73,38 @@ The long review hidden and shown six times, the time from the change to the next
   by count, and by time if wanted.
 - **`inert`** keeps a hidden page out of focus and the accessibility tree.
 
-### The proposal
+### The canvas
+
+The same long review on the canvas prototype (CR-689), one run each:
+
+| | Today's pane | The canvas |
+|---|---|---|
+| Elements in the page | 5,300 to 6,800 | 1,850 |
+| Page built, Chromium / WebKit | 50 to 63 / 83 ms | 47 to 50 / 58 ms |
+| Drawn, Chromium | 56 to 78 ms | 59 to 79 ms |
+
+It isn't faster to come back, so keeping pages mounted is worth it there too; at a third of the elements, more pages
+could be kept. How many waits for the decision on the canvas.
+
+### The proposal, in two steps
 
 1. **Keep the last review page for each tab** (`ReviewsTab`'s answer, parked like its place), so a switch back shows it
-   without reading the review again; a read afterwards brings what changed, as the page does now on focus. Useful
-   alone, and for a page past the limit.
-2. **Keep the review pages of the last few tabs mounted** (four, to begin with): each hidden with `display: none` and
-   `inert` when its tab isn't shown, shown again by taking that away. A page past the limit is destroyed and restored
-   from what it parked, as now. `ReviewPage` reads nothing from the page's shared state, only its props, so it can stay
-   as it is; `ReviewsTab` (12 reads of it) and the window-wide listeners are made to act only while their tab is
-   active.
+   without reading the review again; a read afterwards brings what changed, as the page does now on focus. This alone
+   takes away the read, the largest part of a real switch, for every review and however many tabs are open. Built
+   first, then measured again.
+2. **Keep the review pages of the last few tabs mounted** (four, to begin with, more with the canvas), once the Mac's
+   numbers show `display: none` is fast there: each hidden with `display: none` and `inert` when its tab isn't shown,
+   shown again by taking that away. A page past the limit is destroyed and restored from what it parked, as now,
+   a comment being typed included (with a test). `ReviewPage` reads nothing from the page's shared state, only its
+   props, so it can stay as it is. **Whether a page is the one shown is told in one place**, and `ReviewsTab`'s reads
+   of the shared state (12), its listeners, subscriptions and timers hang on it, so a listener added later can't
+   forget to ask.
 3. **Other pages stay as they are** until measured: a board or a list is a few hundred elements. They read the page's
    shared state for one project at a time, so keeping them mounted for other projects would need per-tab state, a far
    larger change not proposed here.
 4. **A timed test** of the switch (`@timed`): in Chromium the page back on the next frame, the same place and rows in
-   every frame from it; WebKit's numbers taken on a Mac.
+   every frame from it; WebKit's numbers taken on a Mac. It replaces the measurement, which prints its numbers and
+   runs only when asked (`ATM_MEASURE=1`).
 
 Cost: four long reviews kept are about 70,000 nodes and 40 MB. The change is in the layout's pages and `ReviewsTab`,
 estimated at 200 to 300 lines with its tests.

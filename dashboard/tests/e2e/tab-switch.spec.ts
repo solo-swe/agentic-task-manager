@@ -113,7 +113,8 @@ async function switchBack(page: Page, tab: number): Promise<SwitchFrames> {
     const asked = performance.getEntriesByType('resource').length;
     let still = 0;
     while (still < 20 && seen.length < 600) {
-      const t = (await frame()) - start;
+      await frame();
+      const t = performance.now() - start;
       const now = shot();
       still = seen.length && seen[seen.length - 1].shot === now ? still + 1 : 0;
       seen.push({ t, shot: now });
@@ -137,6 +138,8 @@ async function switchBack(page: Page, tab: number): Promise<SwitchFrames> {
 }
 
 test.describe('switching tabs back and forth', () => {
+  test.skip(!process.env.ATM_MEASURE, 'a measurement that prints its numbers: ATM_MEASURE=1 runs it');
+
   test('a long review, scrolled deep, shown again after another tab: measured (ATM-1499) @webkit', async ({
     page,
     tasksServer,
