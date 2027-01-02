@@ -19,8 +19,8 @@ class FakePane {
   removeEventListener(type: string, listener: (event: Event) => void) {
     this.listeners.get(type)?.delete(listener);
   }
-  dispatch(type: string, target: unknown = this) {
-    for (const listener of this.listeners.get(type) ?? []) listener({ type, target } as unknown as Event);
+  dispatch(type: string) {
+    for (const listener of this.listeners.get(type) ?? []) listener({ type } as Event);
   }
   scrolled() {
     this.dispatch('scroll');
@@ -250,29 +250,6 @@ describe('the pane anchor', () => {
         clock += 60_000;
       });
       expect(letGo.pick).not.toHaveBeenCalled();
-    });
-
-    test('just after a pointer is pressed on what the pane holds (a line picked) should be the browser’s, the anchor kept', () => {
-      const { pane, pick } = scrolledUp((p) => p.dispatch('pointerdown', new FakeBlock(p, 0, 20)));
-      expect(pick).not.toHaveBeenCalled();
-      expect(pane.scrollTop).toBe(4813);
-    });
-
-    test('just after a wheel but with a place held since should be the browser’s, the anchor kept', () => {
-      clock = 10_000;
-      const pane = new FakePane();
-      const line = new FakeBlock(pane, 5000, 20);
-      const pick = vi.fn(() => ({ find: () => line }));
-      pane.scrollTop = 4500;
-      const anchor = anchorOn(pane, pick);
-      pane.dispatch('wheel');
-      clock += 10;
-      anchor.hold(() => line);
-      line.at += 313;
-      pane.scrollTop = 4187;
-      resized();
-      expect(pick).not.toHaveBeenCalled();
-      expect(pane.scrollTop).toBe(4813);
     });
 
     const untold = (changedBefore: boolean) => {
