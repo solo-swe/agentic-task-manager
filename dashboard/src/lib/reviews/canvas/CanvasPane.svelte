@@ -1131,6 +1131,22 @@
     schedule();
   }
 
+  const SCROLL_ROOM = 2000;
+
+  $effect(() => {
+    const box = blocksBox;
+    if (box) box.scrollTop = SCROLL_ROOM;
+  });
+
+  function tookScroll() {
+    const box = blocksBox;
+    if (!box) return;
+    const moved = box.scrollTop - SCROLL_ROOM;
+    if (!moved) return;
+    box.scrollTop = SCROLL_ROOM;
+    scroll(moved);
+  }
+
   $effect(() => {
     const el = host;
     if (!el) return;
@@ -1573,14 +1589,16 @@
       bind:this={blocksBox}
       style:clip-path="inset({blockClip}px 0 0 0)"
       style:right="{SCROLLBAR}px"
+      onscroll={tookScroll}
     >
+      <div class="canvas-scroll-room" style:height="{size.height + 2 * SCROLL_ROOM}px"></div>
       {#each shownBlocks as b (b.item.id)}
         <div
           class="canvas-block"
           class:doc-sheet={b.item.kind !== 'block'}
           class:canvas-document={b.item.kind === 'block'}
           data-block={b.item.id}
-          style:top="{b.top}px"
+          style:top="{b.top + SCROLL_ROOM}px"
           style:left="{b.item.kind === 'block' ? 0 : metrics.gutterWidth}px"
           style:width="{b.item.kind === 'block' ? size.width - SCROLLBAR : metrics.textWidth}px"
           bind:offsetHeight={() => measured.get(b.item.id) ?? 0, (h) => measureBlock(b.item.id, h)}
@@ -1725,6 +1743,16 @@
     bottom: 0;
     left: 0;
     pointer-events: none;
+    overflow-y: scroll;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .canvas-blocks::-webkit-scrollbar {
+    display: none;
+  }
+  .canvas-scroll-room {
+    width: 1px;
   }
   .canvas-block {
     position: absolute;

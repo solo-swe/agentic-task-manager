@@ -898,6 +898,37 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
         await page.screenshot({ path: test.info().outputPath('rendered.png') });
       });
 
+    test('the wheel over a frame in a document, a chart or a player, scrolls the pane as it does elsewhere', async ({
+      page,
+      tasksServer,
+    }) => {
+      const notes = added(
+        'docs/notes.md',
+        Array.from({ length: 80 }, (_, i) => [`Paragraph ${i + 1} of the notes.`, '']).flat(),
+      );
+      await openCanvas(page, tasksServer, [notes], false, '', 'rendered');
+      await loaded(page);
+      await expect(page.locator('.canvas-document .doc-part p').first()).toBeVisible();
+      await page.evaluate(() => {
+        const frame = document.createElement('iframe');
+        frame.className = 'test-frame';
+        frame.srcdoc = '<p style="margin:0">A chart</p>';
+        frame.style.cssText = 'display:block;width:400px;height:200px;border:0';
+        document.querySelector('.canvas-document .doc-part')!.prepend(frame);
+      });
+      const frame = page.locator('.canvas-document iframe.test-frame');
+      await expect(frame).toBeVisible();
+      const pane = page.locator('.canvas-pane');
+      const above = async () => Number(await pane.getAttribute('data-above'));
+      const before = await above();
+      const box = (await frame.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 100);
+      await expect.poll(above).toBeGreaterThanOrEqual(before + 90);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect(await above(), 'scrolled once, not twice').toBeLessThanOrEqual(before + 130);
+    });
+
     test('the next and previous change go to each change in a changed document, each brought into sight', async ({
       page,
       tasksServer,
