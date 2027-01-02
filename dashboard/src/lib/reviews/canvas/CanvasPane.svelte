@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { flushSync, tick, untrack } from 'svelte';
   import type { ProjectDocument, Side, ViewFile } from '$generated/api';
   import type { DocumentSource } from '../../documents/source';
   import { fenced, foldKey, type DiffMode } from '../diff';
@@ -851,7 +851,8 @@
     held.offset += moved;
     void tick().then(() => {
       viewport.show(id, top - moved);
-      schedule();
+      draw();
+      flushSync();
     });
   }
 
@@ -1223,14 +1224,20 @@
     if (focus && selection) selection = { ...selection, focus };
   }
 
-  function edgeScroll() {
+  const FRAME_MS = 1000 / 60;
+  const MOST_FRAMES_A_STEP = 4;
+  let edgeAt: number | null = null;
+
+  function edgeScroll(now: number) {
     edgeFrame = 0;
-    if (!pressing) return;
+    const frames = edgeAt === null ? 1 : Math.min((now - edgeAt) / FRAME_MS, MOST_FRAMES_A_STEP);
+    edgeAt = now;
+    if (!pressing) return void (edgeAt = null);
     const over = pointerY < 0 ? pointerY : pointerY > size.height ? pointerY - size.height : 0;
     const overX = pressing === 'text' ? sideOver() : 0;
-    if (!over && !overX) return;
-    if (over) scroll(over / 2);
-    if (overX) scrollSide(overX / 2);
+    if (!over && !overX) return void (edgeAt = null);
+    if (over) scroll((over / 2) * frames);
+    if (overX) scrollSide((overX / 2) * frames);
     reachTo(pointerY);
     edgeFrame = requestAnimationFrame(edgeScroll);
   }
@@ -1380,6 +1387,7 @@
     pressing = null;
     if (edgeFrame) cancelAnimationFrame(edgeFrame);
     edgeFrame = 0;
+    edgeAt = null;
     schedule();
   }
 
