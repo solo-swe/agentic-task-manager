@@ -77,6 +77,7 @@
   });
   const items = $derived(paneItems(paneFiles, layout, open));
   const heights = $derived(items.map((item) => heightOf(item, metrics)));
+  const pending = $derived(items.filter((item) => item.kind === 'pending').length);
   const picked = $derived(pickedRows(items, pick));
   const selection = $derived(selectionOf(picked));
 
@@ -143,6 +144,7 @@
     }
     host?.setAttribute('data-place', `${viewport.place.id} ${Math.round(viewport.place.top)}`);
     host?.setAttribute('data-above', String(Math.round(above)));
+    host?.setAttribute('data-pending', String(pending));
   }
   let reported: string | null = null;
   let drawn: PlacedItem[] = [];

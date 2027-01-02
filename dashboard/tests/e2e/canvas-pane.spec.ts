@@ -88,6 +88,7 @@ async function openCanvas(
 }
 
 const place = (page: Page) => page.locator('.canvas-pane').getAttribute('data-place');
+const loaded = (page: Page) => expect(page.locator('.canvas-pane')).toHaveAttribute('data-pending', '0');
 
 test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
   test('opens at the first file, scrolls with the wheel and the keys, and stops at the start and the end', async ({
@@ -119,6 +120,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       tasksServer,
     }) => {
       await openCanvas(page, tasksServer, longReview(3, 40), wrap);
+      await loaded(page);
       await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
       const box = (await page.locator('.canvas-pane').boundingBox())!;
       await page.mouse.click(box.x + 200, box.y + rowY(5));
@@ -133,6 +135,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       tasksServer,
     }) => {
       await openCanvas(page, tasksServer, longReview(3, 40), wrap);
+      await loaded(page);
       const pane = page.locator('.canvas-pane');
       const box = (await pane.boundingBox())!;
       await page.mouse.move(box.x + 200, box.y + rowY(1));
@@ -150,6 +153,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
 
   test('a second pick below and then above a scrolled one moves nothing', async ({ page, tasksServer }) => {
     await openCanvas(page, tasksServer, longReview(3, 40));
+    await loaded(page);
     const pane = page.locator('.canvas-pane');
     const box = (await pane.boundingBox())!;
     await page.mouse.move(box.x + 200, box.y + rowY(1));
@@ -174,6 +178,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     tasksServer,
   }) => {
     await openCanvas(page, tasksServer, longReview(3, 40));
+    await loaded(page);
     const pane = page.locator('.canvas-pane');
     await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
     await page.evaluate(async (y) => {
@@ -192,6 +197,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
   test('a fold above the line read opens upward, the line read staying where it is', async ({ page, tasksServer }) => {
     await openCanvas(page, tasksServer, [...changeAfterUnchanged(60), ...longReview(3, 40).slice(1)]);
     const FOLD = 24;
+    await loaded(page);
     await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
     const box = (await page.locator('.canvas-pane').boundingBox())!;
     await page.mouse.click(box.x + 200, box.y + HEAD + FOLD / 2);
