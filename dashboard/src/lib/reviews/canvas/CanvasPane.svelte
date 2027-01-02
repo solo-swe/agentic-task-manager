@@ -2,7 +2,16 @@
   import { flushSync, tick, untrack } from 'svelte';
   import type { ProjectDocument, Side, ViewFile } from '$generated/api';
   import type { DocumentSource } from '../../documents/source';
-  import { fenced, foldKey, type DiffMode } from '../diff';
+  import {
+    changedLines,
+    CONTEXT,
+    fenced,
+    foldKey,
+    parseHunks,
+    renderedParts,
+    type DiffMode,
+    type RenderedPart,
+  } from '../diff';
   import { isStop, itemLabel, rowsText, scrollToSee, stepStop } from './pane-access';
   import { runsOfLines, type ColorRun } from './pane-colors';
   import { drawPane, stickyHead, type PaneColors, type PaneFonts } from './pane-draw';
@@ -17,7 +26,7 @@
     type PaneLayout,
     type RowItem,
   } from './pane-items';
-  import { completeRequest, loadCompmd, processText, textBlocks } from '../../compmd';
+  import { completeRequest, loadCompmd, processText, textBlocks, type TextBlock } from '../../compmd';
   import CompMd from '../../documents/CompMd.svelte';
   import { heightOf, measuredWidths, sideMetrics, sideways, sideX, type PaneMetrics } from './pane-metrics';
   import { flingStep, releaseSpeed } from './pane-fling';
@@ -42,7 +51,7 @@
   import ThreadMark from '../ThreadMark.svelte';
   import ReviewImage, { isImage } from '../ReviewImage.svelte';
   import DiffView from '../DiffView.svelte';
-  import { jumpTargets, nextTarget, type JumpKind } from './pane-jump';
+  import { jumpTargets, nextTarget, runStarts, type JumpKind, type JumpTarget } from './pane-jump';
   import { chainRows, foldsOverThreads, threadPlaces } from './pane-threads';
 
   let {
@@ -102,25 +111,41 @@
   export function jump(back: boolean, kind: JumpKind) {
     const threaded = new Set([...threads.starts.keys()].map(place));
     const withThreads = new Set([...chainsByPath].flatMap(([path, list]) => (list.length ? [path] : [])));
-    const targets = jumpTargets(items, kind, threaded, withThreads);
-    const reached = jumped === null ? undefined : indexOf.get(jumped);
+    const targets = jumpTargets(items, kind, threaded, withThreads, changesIn);
+    const at = jumped ? indexOf.get(jumped.id) : undefined;
+    const reached = jumped && at !== undefined ? { at, line: jumped.line } : undefined;
     const top = viewport.at(metrics.headHeight);
-    const from = reached ?? (top ? (indexOf.get(top.item.id) ?? 0) : 0);
+    const from = reached ?? {
+      at: top ? (indexOf.get(top.item.id) ?? 0) : 0,
+      line: top?.item.kind === 'block' ? lineShownAt(top.item.id, metrics.headHeight) : 0,
+    };
     const to = nextTarget(indexOf, targets, from, back, reached === undefined);
     if (to) landOn(to, back, kind);
   }
 
-  function landOn(id: string, back: boolean, kind: JumpKind) {
-    const at = indexOf.get(id);
+  function changesIn(block: Extract<PaneItem, { kind: 'block' }>): number[] {
+    const patch = fileOf.get(block.path)?.patch;
+    if (!patch) return [];
+    return runStarts(changedLines(parseHunks(patch)).new).filter((line) => line >= block.from && line <= block.to);
+  }
+
+  function landOn(target: JumpTarget, back: boolean, kind: JumpKind) {
+    const at = indexOf.get(target.id);
     if (at === undefined) return;
     const item = items[at];
-    jumped = id;
+    jumped = target;
     if (item.kind === 'pending') {
       jumpInto = { path: item.path, back, kind };
       return showFile(item.path);
     }
     viewport.setItems(items, heights);
-    viewport.show(id, Math.max(metrics.headHeight, (size.height - heights[at]) / 2));
+    if (item.kind === 'block' && target.line > 0) {
+      lineToShow = { id: target.id, line: target.line, tries: 0 };
+      const guess = (heights[at] * (target.line - item.from)) / Math.max(1, item.to - item.from + 1);
+      viewport.show(target.id, size.height / 3 - guess);
+      return schedule();
+    }
+    viewport.show(target.id, Math.max(metrics.headHeight, (size.height - heights[at]) / 2));
     schedule();
     const chain = kind === 'comment' ? flatRows([item]).flatMap((line) => threads.starts.get(line.id) ?? [])[0] : null;
     if (chain) {
@@ -166,7 +191,13 @@
   let open = $state.raw<ReadonlyMap<string, ReadonlySet<number>>>(new Map());
   let hovered = $state.raw<string | null>(null);
   let plus = $state.raw<{ id: string; top: number; height: number; left: number } | null>(null);
-  let blockLists = $state.raw(new Map<string, readonly PaneBlock[]>());
+  interface DocumentText {
+    lines: number;
+    text: string;
+    blocks: readonly TextBlock[] | null;
+  }
+  let documentTexts = $state.raw(new Map<string, DocumentText>());
+  let shownParts = $state.raw(new Map<string, readonly RenderedPart[]>());
   let measured = $state.raw(new Map<string, number>());
   let shownBlocks = $state.raw<
     { item: Extract<PaneItem, { kind: 'block' | 'binary' }>; top: number; file: ViewFile }[]
@@ -176,6 +207,38 @@
   const MARKDOWN = /\.(md|markdown)$/i;
   const rendersAsBlocks = (f: ViewFile) => view === 'rendered' && MARKDOWN.test(f.path) && !f.binary;
   const layout = $derived<PaneLayout>(mode === 'final' ? 'final' : mode === 'split' ? 'split' : 'unified');
+
+  function partsOf(f: ViewFile, read: DocumentText, blocks: readonly TextBlock[]): readonly RenderedPart[] {
+    if (mode === 'final') return [{ type: 'shown', from: 1, to: read.lines }];
+    const changed = changedLines(parseHunks(f.patch ?? '')).new;
+    return shownParts.get(f.path) ?? renderedParts(blocks, changed, read.lines, new Set(), CONTEXT);
+  }
+
+  function textShown(f: ViewFile, read: DocumentText): string {
+    if (!read.blocks) return read.text;
+    const shown = partsOf(f, read, read.blocks).filter((p) => p.type === 'shown');
+    const inSight = (b: TextBlock) => shown.some((p) => b.from >= p.from && b.to <= p.to);
+    return read.blocks
+      .filter(inSight)
+      .map((b) => b.text)
+      .join(' ');
+  }
+
+  const blockLists = $derived(
+    new Map(
+      files.flatMap((f) => {
+        const read = rendersAsBlocks(f) ? documentTexts.get(textKey(f)) : undefined;
+        const whole: PaneBlock | null = read ? { from: 1, to: read.lines, text: textShown(f, read) } : null;
+        return whole ? [[textKey(f), [whole] as readonly PaneBlock[]] as const] : [];
+      }),
+    ),
+  );
+
+  function noteParts(path: string, side: Side, parts: readonly RenderedPart[]) {
+    if (side !== 'new' || JSON.stringify(shownParts.get(path)) === JSON.stringify(parts)) return;
+    shownParts = new Map([...shownParts, [path, parts]]);
+  }
+
   const paneFiles = $derived<PaneFile[]>(
     files.map((f) => {
       const key = textKey(f);
@@ -266,7 +329,8 @@
 
   const chainsByPath = $derived(new Map(files.map((f) => [f.path, chainsOf?.(f) ?? []])));
   const threads = $derived(threadPlaces(rows, chainsByPath));
-  let jumped = $state<string | null>(null);
+  let jumped = $state.raw<JumpTarget | null>(null);
+  let lineToShow: { id: string; line: number; tries: number } | null = null;
   let jumpInto = $state.raw<{ path: string; back: boolean; kind: JumpKind } | null>(null);
   $effect(() => {
     const into = jumpInto;
@@ -274,8 +338,8 @@
     jumpInto = null;
     untrack(() => {
       const threaded = new Set([...threads.starts.keys()].map(place));
-      const inFile = jumpTargets(items, into.kind, threaded, new Set()).filter(
-        (id) => items[indexOf.get(id) ?? -1]?.path === into.path,
+      const inFile = jumpTargets(items, into.kind, threaded, new Set(), changesIn).filter(
+        (target) => items[indexOf.get(target.id) ?? -1]?.path === into.path,
       );
       const to = into.back ? inFile.at(-1) : inFile[0];
       if (to) landOn(to, into.back, into.kind);
@@ -475,7 +539,7 @@
   }
 
   $effect(() => {
-    const wanted = files.filter((f) => rendersAsBlocks(f) && texts.has(textKey(f)) && !blockLists.has(textKey(f)));
+    const wanted = files.filter((f) => rendersAsBlocks(f) && texts.has(textKey(f)) && !documentTexts.has(textKey(f)));
     if (!wanted.length) return;
     let gone = false;
     void loadCompmd().then(async (compmd) => {
@@ -485,18 +549,15 @@
           const request = await completeRequest(compmd, text, { path: f.path, readText: readerOf(f) }).catch(
             () => null,
           );
-          const parts = request
-            ? textBlocks(processText(compmd, text, undefined, f.path, {}, false, request).tree)
-            : [];
-          const whole: PaneBlock = {
-            from: 1,
-            to: Math.max(1, text.split('\n').length),
-            text: request ? parts.map((p) => p.text).join(' ') : text,
+          const read: DocumentText = {
+            lines: Math.max(1, text.split('\n').length),
+            text,
+            blocks: request ? textBlocks(processText(compmd, text, undefined, f.path, {}, false, request).tree) : null,
           };
-          return [textKey(f), [whole]] as const;
+          return [textKey(f), read] as const;
         }),
       );
-      if (!gone) blockLists = new Map([...untrack(() => blockLists), ...found]);
+      if (!gone) documentTexts = new Map([...untrack(() => documentTexts), ...found]);
     });
     return () => {
       gone = true;
@@ -607,6 +668,7 @@
   const REVEAL_TRIES = 4;
 
   function markBlocks() {
+    placeLineToShow();
     const box = blocksBox;
     if (!box || !findQuery) {
       if (blocksMarked) markMatches([], -1);
@@ -744,7 +806,7 @@
     drawPane(ctx, drawn, { width, height: size.height }, drawMetrics, colors(), fonts(), {
       picked: pickedIds,
       cursor: cursorShown ? cursor : null,
-      current: jumped,
+      current: jumped?.id ?? null,
       anchored: threads.anchored,
       marked: markedRows,
       selected: (row) => selectedSpans(listFor(selection?.anchor.id), selection, row, metricsOf(row)),
@@ -776,7 +838,8 @@
     host?.setAttribute('data-colored', String(colored.size));
     host?.setAttribute('data-scroll-x', `${Math.round(drawMetrics.scrollX ?? 0)} ${maxX}`);
     placeSideThumb();
-    host?.setAttribute('data-current', jumped ?? '');
+    host?.setAttribute('data-current', jumped?.id ?? '');
+    host?.setAttribute('data-current-line', String(jumped?.line ?? 0));
     const middle = viewport.at(size.height / 2);
     if (middle) host?.setAttribute('data-middle', `${middle.item.id} ${Math.round(middle.top)}`);
   }
@@ -818,6 +881,40 @@
 
   function offsetOf(block: HTMLElement, line: Element): number {
     return line.getBoundingClientRect().top - block.getBoundingClientRect().top;
+  }
+
+  function numberRows(block: HTMLElement): HTMLElement[] {
+    return [...block.querySelectorAll<HTMLElement>('.diff-new .doc-gutter [data-line]')];
+  }
+
+  function lineShownAt(id: string, y: number): number {
+    const block = documentOf(id);
+    if (!block || !canvas) return 0;
+    const at = canvas.getBoundingClientRect().top + y;
+    const above = numberRows(block).filter((row) => row.getBoundingClientRect().top <= at);
+    return Number(above.at(-1)?.dataset.line ?? 0);
+  }
+
+  const MOST_TRIES_TO_SHOW = 6;
+
+  function placeLineToShow() {
+    const wanted = lineToShow;
+    const block = wanted ? documentOf(wanted.id) : null;
+    if (!wanted || !block) return;
+    const row = numberRows(block)
+      .filter((r) => Number(r.dataset.line) <= wanted.line)
+      .at(-1);
+    if (!row) return;
+    const where = size.height / 3;
+    const offset = offsetOf(block, row);
+    const top = viewport.topOf(wanted.id);
+    wanted.tries += 1;
+    if ((top !== null && Math.abs(top + offset - where) < 2) || wanted.tries > MOST_TRIES_TO_SHOW) {
+      lineToShow = null;
+      return;
+    }
+    viewport.show(wanted.id, where - offset);
+    schedule();
   }
 
   function textAt(block: HTMLElement, y: number): Element | null {
@@ -1501,6 +1598,7 @@
               {docStyle}
               {onthread}
               onstart={onstart ? (picked) => onstart(b.file.path, picked) : undefined}
+              onparts={(side, parts) => noteParts(b.file.path, side, parts)}
               {you}
             />
           {:else if imageAt}

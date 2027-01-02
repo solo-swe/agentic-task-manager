@@ -34,6 +34,7 @@
     imageUrl,
     readText,
     onpick,
+    onparts,
   }: {
     whole?: boolean;
     chains?: readonly Chain[];
@@ -52,6 +53,8 @@
     imageUrl?: (path: string) => string | null;
     readText?: (path: string) => Promise<string | null>;
     onpick?: (picked: LineSelection, below: number) => void;
+    /** The parts of the document shown and folded, each time they change */
+    onparts?: (parts: readonly RenderedPart[]) => void;
   } = $props();
 
   let pageEl = $state<HTMLElement>();
@@ -90,6 +93,9 @@
         ? [{ type: 'shown' as const, from: 1, to: Math.max(doc.lines, 1) }]
         : renderedParts(blocks, near, doc.lines, opened, CONTEXT),
   );
+  $effect(() => {
+    if (parts) onparts?.(parts);
+  });
 
   let drawn = $state.raw<DrawnLine[]>([]);
   function placedOn({ drawn: lines }: { drawn: DrawnLine[]; rows: GutterRow[] }) {

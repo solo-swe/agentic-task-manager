@@ -24,6 +24,7 @@
     unifiedBlocks,
     type Block,
     type DiffMode,
+    type RenderedPart,
     type SplitRow,
     type UnifiedRow,
   } from './diff';
@@ -64,6 +65,7 @@
     annotate,
     onthread,
     onstart,
+    onparts,
     starting = null,
     you = '',
     expanded = $bindable(new Set<number>()),
@@ -71,6 +73,8 @@
     expanded?: ReadonlySet<number>;
     onthread?: (chain: Chain) => void;
     onstart?: (picked: LineSelection) => void;
+    /** A rendered side's parts shown and folded, each time they change */
+    onparts?: (side: Side, parts: readonly RenderedPart[]) => void;
     starting?: LineSelection | null;
     you?: string;
     annotate?: FileAnnotator;
@@ -719,6 +723,7 @@
             {docStyle}
             {zoom}
             whole={mode === 'final'}
+            onparts={onparts ? (parts) => onparts(s, parts) : undefined}
             chains={chains.filter((c) => c.anchor.side === s && c.anchor.lines)}
             chainBox={onthread ? undefined : chainBox}
             threadMark={onthread ? renderedMark : undefined}

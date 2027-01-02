@@ -46,6 +46,24 @@ function added(path: string, lines: string[]) {
   return { path, patch, text: lines.join('\n') + '\n' };
 }
 
+function changedParagraphs(path: string, count: number, changed: number[], word: string, worded: number[]) {
+  const paragraph = (k: number) => `Paragraph ${k} of the notes${worded.includes(k) ? `, with the ${word}` : ''}.`;
+  const lines = Array.from({ length: count }, (_, i) => [paragraph(i + 1), '']).flat();
+  const hunk = (k: number) => {
+    const at = 2 * k - 1;
+    const context = (from: number, to: number) => lines.slice(from - 1, to).map((l) => ` ${l}`);
+    return [
+      `@@ -${at - 3},7 +${at - 3},7 @@`,
+      ...context(at - 3, at - 1),
+      `-Paragraph ${k} as it was.`,
+      `+${lines[at - 1]}`,
+      ...context(at + 1, at + 3),
+    ].join('\n');
+  };
+  const patch = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n${changed.map(hunk).join('\n')}\n`;
+  return { path, patch, text: lines.join('\n') + '\n' };
+}
+
 const TEXT_A = ['fn main() {', '\tlet x = 1;', `let long = "${'y'.repeat(150)}";`, '}'];
 const TEXT_B = ['alpha', 'beta'];
 const twoFiles = () => [added('src/a.rs', TEXT_A), added('src/b.rs', TEXT_B)];
@@ -879,6 +897,37 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
         await page.screenshot({ path: test.info().outputPath('rendered.png') });
       });
 
+    test('the next and previous change go to each change in a changed document, each brought into sight', async ({
+      page,
+      tasksServer,
+    }) => {
+      const notes = changedParagraphs('docs/notes.md', 120, [20, 60, 100], 'needle', []);
+      await openCanvas(page, tasksServer, [notes], false, '', 'rendered');
+      await loaded(page);
+      await expect(page.locator('.canvas-document .doc-fold').first()).toBeVisible();
+      const pane = page.locator('.canvas-pane');
+      const paragraphSeen = (k: number) =>
+        page
+          .locator('.canvas-document .diff-new .doc-part p', { hasText: `Paragraph ${k} of the notes.` })
+          .evaluate((el) => {
+            const box = el.getBoundingClientRect();
+            const shown = document.querySelector('.canvas-pane canvas')!.getBoundingClientRect();
+            return box.top >= shown.top && box.bottom <= shown.bottom;
+          });
+      for (const [k, line] of [
+        [20, 39],
+        [60, 119],
+        [100, 199],
+      ]) {
+        await page.locator('#review-next-change').click();
+        await expect(pane).toHaveAttribute('data-current-line', String(line));
+        await expect.poll(() => paragraphSeen(k)).toBe(true);
+      }
+      await page.locator('#review-prev-change').click();
+      await expect(pane).toHaveAttribute('data-current-line', '119');
+      await expect.poll(() => paragraphSeen(60)).toBe(true);
+    });
+
     test.describe('find', () => {
       const doc = (path: string, extra: string[] = []) =>
         added(path, [
@@ -924,6 +973,24 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
         await expect(page.locator('#find-count')).toHaveText('No matches');
         await page.locator('#find-input').press('Escape');
         await expect.poll(async () => (await marked(page)).current).toBeNull();
+      });
+
+      test('in a changed document, only what the folds leave shown is counted, each step marking one', async ({
+        page,
+        tasksServer,
+      }) => {
+        const notes = changedParagraphs('docs/notes.md', 120, [20, 60, 100], 'needle', [10, 20, 60, 90, 110]);
+        await openCanvas(page, tasksServer, [notes], false, '', 'rendered');
+        await loaded(page);
+        await expect(page.locator('.canvas-document .doc-fold').first()).toBeVisible();
+        await findFor(page, 'needle');
+        await expect(page.locator('#find-count')).toHaveText('1 of 2');
+        await expect.poll(async () => (await marked(page)).current).toBe('needle');
+        await page.locator('#find-input').press('Enter');
+        await expect(page.locator('#find-count')).toHaveText('2 of 2');
+        await expect.poll(() => marked(page)).toEqual({ current: 'needle', others: 1, inSight: true });
+        await page.locator('.canvas-document .doc-fold').first().click();
+        await expect(page.locator('#find-count')).toHaveText(/of 3$/);
       });
 
       test('a match far down a long list is brought into sight and marked', async ({ page, tasksServer }) => {
