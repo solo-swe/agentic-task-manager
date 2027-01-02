@@ -22,6 +22,30 @@ export interface SelectedSpan {
 
 type RowItem = Extract<PaneItem, { kind: 'row' }>;
 
+const WORD = /[\p{L}\p{N}_]/u;
+
+/** The word around `offset` in `text`, as a double click picks it: a run of letters, digits and underscores, else a
+ * run of spaces, else the one character */
+export function wordAt(text: string, offset: number): [number, number] {
+  const at = Math.min(offset, Math.max(0, text.length - 1));
+  const kind = (ch: string) => (WORD.test(ch) ? 'word' : /\s/.test(ch) ? 'space' : 'other');
+  const here = text[at] === undefined ? null : kind(text[at]);
+  if (here === null) return [offset, offset];
+  if (here === 'other') return [at, at + 1];
+  let [from, to] = [at, at + 1];
+  while (from > 0 && kind(text[from - 1]) === here) from--;
+  while (to < text.length && kind(text[to]) === here) to++;
+  return [from, to];
+}
+
+/** Every line of `items` selected, the first's start to the last's end; none with no line */
+export function allText(items: readonly PaneItem[]): TextSelection | null {
+  const first = items.find((item): item is RowItem => item.kind === 'row');
+  const last = [...items].reverse().find((item): item is RowItem => item.kind === 'row');
+  if (!first || !last) return null;
+  return { anchor: { id: first.id, offset: 0 }, focus: { id: last.id, offset: last.row.text.length } };
+}
+
 /** The offset in `text` nearest a press at (x, y), both from the top left of its text */
 export function offsetAt(text: string, x: number, y: number, metrics: PaneMetrics): number {
   const rows = lineLayout(text, metrics);

@@ -104,12 +104,6 @@ function drawRow(
     ctx.fillStyle = c.accent;
     ctx.fillRect(0, top, 3, height);
   }
-  for (const { span, current } of marks.found(item)) {
-    const alpha = current ? FOUND_CURRENT : FOUND;
-    tint(ctx, c.found, alpha, m.gutterWidth + span.x, top + span.row * m.lineHeight, span.width, m.lineHeight);
-  }
-  for (const span of marks.selected(item))
-    tint(ctx, c.accent, SELECTED, m.gutterWidth + span.x, top + span.row * m.lineHeight, span.width, m.lineHeight);
   const middle = top + m.lineHeight / 2;
   ctx.font = fonts.code;
   ctx.textBaseline = 'middle';
@@ -122,6 +116,31 @@ function drawRow(
     if (row.new !== null) ctx.fillText(String(row.new), column * 2, middle);
   }
   ctx.textAlign = 'left';
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(m.gutterWidth, top, Math.max(0, width - m.gutterWidth), height);
+  ctx.clip();
+  ctx.translate(-(m.scrollX ?? 0), 0);
+  drawText(ctx, item, top, m, c, marks);
+  ctx.restore();
+}
+
+function drawText(
+  ctx: Painter,
+  item: Extract<PaneItem, { kind: 'row' }>,
+  top: number,
+  m: PaneMetrics,
+  c: PaneColors,
+  marks: PaneMarks,
+) {
+  const { row } = item;
+  const middle = top + m.lineHeight / 2;
+  for (const { span, current } of marks.found(item)) {
+    const alpha = current ? FOUND_CURRENT : FOUND;
+    tint(ctx, c.found, alpha, m.gutterWidth + span.x, top + span.row * m.lineHeight, span.width, m.lineHeight);
+  }
+  for (const span of marks.selected(item))
+    tint(ctx, c.accent, SELECTED, m.gutterWidth + span.x, top + span.row * m.lineHeight, span.width, m.lineHeight);
   const runs = marks.colors(item);
   lineLayout(row.text, m).forEach((r, k) => {
     const y = middle + k * m.lineHeight;

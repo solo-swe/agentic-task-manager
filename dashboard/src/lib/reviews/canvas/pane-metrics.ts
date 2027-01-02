@@ -12,6 +12,8 @@ export interface PaneMetrics {
   /** The room at the gutter's right for what is behind a line (Annotations' buttons), in the gutter's width */
   marksWidth?: number;
   textWidth: number;
+  /** How far the lines are scrolled sideways, unwrapped: the text drawn that much to the left, the gutter staying */
+  scrollX?: number;
   wrap: boolean;
   tabSize: number;
   /** How wide one character as seen (a grapheme: an emoji, a letter with its accents) is drawn, in CSS pixels */
@@ -80,6 +82,21 @@ export function lineLayout(text: string, metrics: PaneMetrics): PaneRow[] {
     rows[row].cells.push(c);
   });
   return rows;
+}
+
+/** How wide a line is drawn unwrapped, its tabs and graphemes at their widths */
+export function lineWidth(text: string, metrics: PaneMetrics): number {
+  let right = 0;
+  cut(text, { ...metrics, wrap: false }, (_, c) => (right = c.x + c.width));
+  return right;
+}
+
+/** How far the lines can be scrolled sideways: the widest line past the text's width, none wrapped */
+export function sideways(texts: Iterable<string>, metrics: PaneMetrics): number {
+  if (metrics.wrap) return 0;
+  let widest = 0;
+  for (const text of texts) widest = Math.max(widest, lineWidth(text, metrics));
+  return Math.max(0, Math.ceil(widest - metrics.textWidth));
 }
 
 /** A line as drawn, row by row (`lineLayout`'s rows' text) */

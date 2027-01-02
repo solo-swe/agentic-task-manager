@@ -78,25 +78,43 @@ Everything the DOM gave for free was built on the model, with our own code and n
 - **Split view, folds, picks, the marks of find and threads**: drawn and hit-tested by the one function that cuts a
   line.
 
+Found by the review of round 5 and built in round 6, each with its case:
+
+| What today's pane did that the canvas didn't | Now |
+|---|---|
+| A long line, wrapping off, scrolled sideways | the wheel sideways (or with Shift), the arrow keys, a scroll bar under the text, a selection dragged past the text's edge, a find match far right brought into sight; the numbers stay; Split's two sides scroll together |
+| The pane drawn again on a change of theme or mode, the code in the new colors | a change of the page's theme, mode or colors, or of the system's light and dark, draws the pane again and colors the code again |
+| A long file colored without stopping the page | the code is colored in parts of 60 lines, those on screen first, each begun 20 lines earlier so a part rarely starts inside a comment; a new file of 6,000 lines, alone: worst gap 25 to 36 ms in Chromium (4,200 ms before) |
+| Only the files near what is shown asked for (ATM-1403) | a file's patch and text are asked for within a screen of what is shown, every patch while find has a query; 300 files open with a handful of requests |
+| A word picked by a double click, a line by a triple click, everything by Ctrl+A | as in the browser, the word of letters, digits and underscores |
+| A tap in Split on the side tapped | the tap's own place |
+
 What is left, none of it a case that failed:
 - a screen reader reading on by itself stops at the last line shown: the cursor scrolls the pane, its own reading
   doesn't;
 - the browser's own find (Ctrl+F in the browser, not the page's find bar) sees nothing on the canvas;
 - rendered Markdown blocks are rendered one by one (spacing a little off), the old side not rendered;
 - Split keeps no room for Annotations' buttons;
-- the text's right-click menu is the canvas's, not a text menu (Copy works by the keys).
+- the text's right-click menu is the canvas's, not a text menu (Copy works by the keys);
+- a coloring part that begins inside a comment longer than 20 lines is colored as code until scrolled to again.
+
+These were things nobody had to think of before the canvas, and there will be more: the switch waits for a list of
+everything today's pane does, gone through one by one, not only for this list.
 
 ## Size
 
 | | Lines |
 |---|---|
-| The model | 1,010 (`pane-items`, `pane-metrics`, `pane-viewport`, `pane-pick`, `pane-fling`, `pane-select`, `pane-find`, `pane-colors`, `pane-access`, `pane-threads`, `pane-jump`) |
-| Drawing and input | 1,610 (`pane-draw` 290, `CanvasPane` 1,320) |
-| Its tests | 2,350 (unit 1,350, e2e 1,000: 36 cases in each engine) |
+| The model | 1,090 (`pane-items`, `pane-metrics`, `pane-viewport`, `pane-pick`, `pane-fling`, `pane-select`, `pane-find`, `pane-colors`, `pane-access`, `pane-threads`, `pane-jump`) |
+| Drawing and input | 1,840 (`pane-draw` 310, `CanvasPane` 1,530) |
+| Its tests | 2,600 (unit 1,420, e2e 1,180: 44 cases) |
 | The DOM pane it would replace | 3,030 (`DiffView`, `DiffCode`, `ReviewFile`, `RenderedSide`, `LineMarks`, `pane-anchor`) |
 
-The long review's frames, measured alone on one worker with everything built: median 16.0 ms and worst 22 ms in
-WebKit, median 16.7 ms and worst 20 ms in Chromium.
+The long review's frames, measured alone on one worker. With the files asked for as they come near (round 6), the
+scroll down at 1,000 px a frame asks for them as it goes: median 16.0 ms and worst 46 to 64 ms in WebKit, median 16.7
+ms and worst 32.5 ms in Chromium; the scroll back up, every file come: worst 18 to 22 ms in WebKit and 18 ms in
+Chromium. Before round 6, every file asked for at once before the scroll: worst 22 ms and 20 ms. The worst frames
+going down are the page taking a file's patch as it comes, the same work today's pane does for each file (ATM-1403).
 
 ## Recommendation
 
@@ -106,7 +124,7 @@ can move on its own.
 
 With every part built, there are two ways on, each on the same model:
 
-- **The canvas, as it stands.** Complete, every case held in both engines, 2,620 lines against today's 3,030. What is
+- **The canvas, as it stands.** Complete, every case held in both engines, 2,930 lines against today's 3,030. What is
   left is the short list above. It draws its own text, so everything text does is ours to keep: a new text feature
   (a right-click menu, a spell check, a new kind of mark) is built here, not given by the browser.
 - **The model drawn in the DOM.** The browser's text back (native selection, the browser's find, a screen reader
@@ -117,8 +135,12 @@ With every part built, there are two ways on, each on the same model:
 the short list above, of which only the screen reader's own reading matters much, and the list box mirror can grow to
 hold more than the lines shown. The way to the switch:
 1. Use it for a while as the layout's `canvas` flag, on real reviews, in the app on macOS too.
-2. The left items above, each a task.
-3. The switch: the canvas the default; the DOM pane (`DiffView`, `DiffCode`, the diff part of `ReviewFile`,
+2. A list of everything today's pane does, gone through one by one, each missing one a task with its case; the left
+   items above among them.
+3. `CanvasPane.svelte` split: it holds the input, coloring, find, the cursor, jumps, Annotations and drawing, testable
+   only in a browser; coloring, the pointer's presses and drags, and the keyboard's cursor each a module of its own,
+   unit-tested as the model is.
+4. The switch: the canvas the default; the DOM pane (`DiffView`, `DiffCode`, the diff part of `ReviewFile`,
    `RenderedSide`'s diff use, `pane-anchor.ts`) removed with the flag.
 
 If the DOM way is chosen instead, the gate below comes first.
@@ -152,4 +174,4 @@ What counts as holding, set before it is built:
   scrolled, so a selection dragged past the edge is checked frame by frame for a frame drawn with both.
 
 After the gate, the parts built on the canvas would be built again for the DOM: the model's modules carry over as they
-are (1,010 lines), the drawing and input (1,610) don't.
+are (1,090 lines), the drawing and input (1,840) don't.

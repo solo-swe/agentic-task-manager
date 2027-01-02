@@ -367,7 +367,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
         await route.continue();
       });
       await openCanvas(page, tasksServer, longReview(3, 40));
-      await expect(page.locator('.canvas-pane')).toHaveAttribute('data-pending', /^[1-9]/);
+      await loaded(page);
       await findFor(page, 'value_33 ');
       await expect(page.locator('#find-count')).toHaveText('1 of 3');
       await page.locator('#find-input').press('Enter');
@@ -871,9 +871,8 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await openCanvas(page, tasksServer, longReview(30, 40));
     await page.locator('.review-files li', { hasText: 'f020.rs' }).click();
     await expect.poll(() => place(page)).toBe('src/f020.rs#head 0');
-    await expect
-      .poll(() => tasksServer.documentRequests.filter((r) => r.endsWith('@head1')).length)
-      .toBeGreaterThanOrEqual(30);
+    await loaded(page);
+    expect(tasksServer.documentRequests.filter((r) => /f019\.rs@head1/.test(r)).length).toBeGreaterThan(0);
     await expect.poll(() => place(page)).toBe('src/f020.rs#head 0');
     await page.locator('.review-files li', { hasText: 'f005.rs' }).click();
     await expect.poll(() => place(page)).toBe('src/f005.rs#head 0');
@@ -884,9 +883,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     tasksServer,
   }) => {
     await openCanvas(page, tasksServer, longReview(94, 40));
-    await expect
-      .poll(() => tasksServer.documentRequests.filter((r) => r.endsWith('@head1')).length)
-      .toBeGreaterThanOrEqual(94);
+    await loaded(page);
     const run = (dy: number) =>
       page.evaluate(async (by) => {
         const pane = document.querySelector<HTMLElement>('.canvas-pane')!;
@@ -934,6 +931,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
 
   test('a drag past the bottom edge scrolls and picks on to its file’s last line', async ({ page, tasksServer }) => {
     await openCanvas(page, tasksServer, longReview(3, 40));
+    await loaded(page);
     const pane = page.locator('.canvas-pane');
     const box = (await pane.boundingBox())!;
     await page.mouse.move(box.x + 40, box.y + rowY(1));
@@ -993,5 +991,187 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       await touches(page, [{ x: box.x + 300, y: box.y + rowY(2) }]);
       await expect(page.locator('.canvas-pane')).toHaveAttribute('data-picked', 'new 2-2');
     });
+
+    test('in Split, a tap in the new column picks the new side', async ({ page, tasksServer }) => {
+      await openCanvas(page, tasksServer, changeAfterUnchanged(60), false, '', 'source', true, { mode: 'split' });
+      await loaded(page);
+      const box = (await page.locator('.canvas-pane').boundingBox())!;
+      await page.mouse.click(box.x + 40, box.y + HEAD + 24 + ROW + ROW / 2);
+      await expect(page.locator('.canvas-pane')).toHaveAttribute('data-picked', 'old 62-62');
+      await touches(page, [{ x: box.x + box.width - 100, y: box.y + HEAD + 24 + ROW + ROW / 2 }]);
+      await expect(page.locator('.canvas-pane')).toHaveAttribute('data-picked', 'new 62-62');
+    });
+  });
+
+  test.describe('round 6', () => {
+    const LONG = (n: number) => `let far_${n} = "${'z'.repeat(360)}END${n}";`;
+    const scrollX = async (page: Page) =>
+      Number(((await page.locator('.canvas-pane').getAttribute('data-scroll-x')) ?? '0').split(' ')[0]);
+    const pixels = (page: Page, x: number, y: number, w: number, h: number) =>
+      page.evaluate(
+        ([px, py, pw, ph]) => {
+          const canvas = document.querySelector<HTMLCanvasElement>('.canvas-pane canvas')!;
+          const ratio = canvas.width / canvas.getBoundingClientRect().width;
+          const data = canvas.getContext('2d')!.getImageData(px * ratio, py * ratio, pw * ratio, ph * ratio).data;
+          let sum = 0;
+          for (let i = 0; i < data.length; i += 4) sum += data[i] * 3 + data[i + 1] * 5 + data[i + 2] * 7;
+          return sum;
+        },
+        [x, y, w, h] as const,
+      );
+
+    test('unwrapped, a long line scrolls sideways by the wheel and the keys, the numbers staying', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, [
+        added(
+          'src/long.rs',
+          Array.from({ length: 30 }, (_, i) => LONG(i)),
+        ),
+      ]);
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      const box = (await pane.boundingBox())!;
+      const gutter = Number(await pane.getAttribute('data-gutter'));
+      const [numbers, text] = [
+        await pixels(page, 0, HEAD, gutter - 4, 200),
+        await pixels(page, gutter + 200, HEAD, 300, 200),
+      ];
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(1500, 0);
+      await expect.poll(() => scrollX(page)).toBeGreaterThan(0);
+      await expect.poll(() => pixels(page, gutter + 200, HEAD, 300, 200)).not.toBe(text);
+      expect(await pixels(page, 0, HEAD, gutter - 4, 200)).toBe(numbers);
+      await pane.focus();
+      const before = await scrollX(page);
+      await page.keyboard.press('ArrowLeft');
+      await expect.poll(() => scrollX(page)).toBeLessThan(before);
+      await page.screenshot({ path: test.info().outputPath('sideways.png') });
+    });
+
+    test('text dragged past the right edge scrolls sideways and copies to the line’s end', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, [
+        added(
+          'src/long.rs',
+          Array.from({ length: 30 }, (_, i) => LONG(i)),
+        ),
+      ]);
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      const box = (await pane.boundingBox())!;
+      const gutter = Number(await pane.getAttribute('data-gutter'));
+      await page.mouse.move(box.x + gutter + 1, box.y + rowY(1));
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width + 60, box.y + rowY(1), { steps: 3 });
+      await expect.poll(() => scrollX(page)).toBeGreaterThan(0);
+      await expect
+        .poll(async () => (await pane.getAttribute('data-scroll-x'))?.split(' ').reduce((a, b) => String(+a - +b)))
+        .toBe('0');
+      await page.mouse.up();
+      expect(await copied(page)).toBe(LONG(0));
+    });
+
+    test('a match far to the right is brought into sight, in Split too', async ({ page, tasksServer }) => {
+      for (const mode of ['unified', 'split'] as const) {
+        await openCanvas(
+          page,
+          tasksServer,
+          [
+            added(
+              'src/long.rs',
+              Array.from({ length: 30 }, (_, i) => LONG(i)),
+            ),
+          ],
+          false,
+          '',
+          'source',
+          true,
+          { mode },
+        );
+        await loaded(page);
+        await page.locator('.canvas-pane').focus();
+        await page.keyboard.press(`${await commandKey(page)}+f`);
+        await page.locator('#find-input').fill('END7');
+        await expect.poll(() => scrollX(page)).toBeGreaterThan(0);
+      }
+    });
+
+    test('a change of theme draws the pane again, with the new theme’s colors, nothing scrolled', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, longReview(3, 40));
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      await expect(pane).toHaveAttribute('data-colored', /^[1-9]/);
+      const box = (await pane.boundingBox())!;
+      const background = () => pixels(page, box.width - 40, box.height - 30, 10, 10);
+      const dark = await background();
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.dataset.mode = root.dataset.mode === 'light' ? 'dark' : 'light';
+      });
+      await expect.poll(background).not.toBe(dark);
+      await expect(pane).toHaveAttribute('data-colored', /^[1-9]/);
+    });
+
+    test('a word is picked by a double click, a line by a triple click, everything by Ctrl+A', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, twoFiles());
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      const box = (await pane.boundingBox())!;
+      const gutter = Number(await pane.getAttribute('data-gutter'));
+      const char = (gutter - 16) / 12;
+      const at = { x: box.x + gutter + char * 5.5, y: box.y + rowY(2) };
+      await page.mouse.dblclick(at.x, at.y);
+      expect(await copied(page)).toBe('let');
+      await page.mouse.click(at.x, at.y, { clickCount: 3 });
+      expect(await copied(page)).toBe(TEXT_A[1]);
+      await pane.focus();
+      await page.keyboard.press('ControlOrMeta+A');
+      expect(await copied(page)).toBe([...TEXT_A, ...TEXT_B].join('\n'));
+    });
+
+    test(
+      'a review of 300 files asks only for the files near what is shown',
+      { tag: '@timed' },
+      async ({ page, tasksServer }) => {
+        await openCanvas(page, tasksServer, longReview(300, 20));
+        await loaded(page);
+        await page.waitForTimeout(300);
+        expect(tasksServer.documentRequests.filter((r) => r.endsWith('@head1')).length).toBeLessThan(20);
+      },
+    );
+
+    test(
+      'a new file of 6,000 lines is colored without stopping the page',
+      { tag: '@timed' },
+      async ({ page, tasksServer }) => {
+        const lines = Array.from({ length: 6000 }, (_, i) => `let value_${i} = "${'x'.repeat(24)}"; // ${i}`);
+        await openCanvas(page, tasksServer, [added('src/big.rs', lines)]);
+        await loaded(page);
+        const worst = await page.evaluate(async () => {
+          let [last, worst] = [performance.now(), 0];
+          const until = last + 3000;
+          while (performance.now() < until) {
+            await new Promise(requestAnimationFrame);
+            const now = performance.now();
+            worst = Math.max(worst, now - last);
+            last = now;
+          }
+          return worst;
+        });
+        console.log(`6,000 lines, worst gap (${test.info().project.name}): ${worst.toFixed(0)} ms`);
+        await expect(page.locator('.canvas-pane')).toHaveAttribute('data-colored', /^[1-9]/);
+        expect(worst).toBeLessThan(500);
+      },
+    );
   });
 });

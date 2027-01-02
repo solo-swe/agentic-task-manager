@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { columnRows, flatRows, paneItems, placesOf, type PaneFile } from '../../src/lib/reviews/canvas/pane-items';
+import {
+  columnRows,
+  flatRows,
+  keptPaneItems,
+  paneItems,
+  placesOf,
+  type PaneFile,
+} from '../../src/lib/reviews/canvas/pane-items';
 
 const patch = '--- a/a.rs\n+++ b/a.rs\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n';
 const text = 'one\nTWO\nthree\n';
@@ -115,6 +122,30 @@ describe('the pane items', () => {
       expect(items.map((i) => i.kind)).toEqual(['head', 'binary', 'gap']);
       expect(items[1]).toMatchObject({ id: 'a.rs#binary', image });
     }
+  });
+
+  describe('kept', () => {
+    const other: PaneFile = { ...loaded, path: 'b.rs' };
+
+    test('should be the same objects for a file that didn’t change, new ones for one that did', () => {
+      const itemsOf = keptPaneItems();
+      const first = itemsOf([loaded, { ...other, loaded: false, text: null }], 'unified', new Map());
+      const then = itemsOf([{ ...loaded }, other], 'unified', new Map());
+      expect(then[0]).toBe(first[0]);
+      expect(then.find((i) => i.path === 'b.rs' && i.kind === 'row')).toBeDefined();
+      expect(first.find((i) => i.path === 'b.rs' && i.kind === 'row')).toBeUndefined();
+    });
+
+    test('should be made again for a fold opened or another layout', () => {
+      const itemsOf = keptPaneItems();
+      const first = itemsOf([loaded], 'unified', new Map());
+      expect(itemsOf([loaded], 'split', new Map())[1]).not.toBe(first[1]);
+      expect(itemsOf([loaded], 'unified', new Map([['a.rs', new Set([1])]]))[0]).not.toBe(first[0]);
+    });
+
+    test('should hold what paneItems holds', () => {
+      expect(keptPaneItems()([loaded, other], 'unified', new Map())).toEqual(paneItems([loaded, other], 'unified'));
+    });
   });
 
   test('final should hold the file as it is after the change', () => {

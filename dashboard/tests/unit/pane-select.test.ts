@@ -2,8 +2,10 @@ import { describe, expect, test } from 'vitest';
 import type { PaneItem } from '../../src/lib/reviews/canvas/pane-items';
 import type { PaneMetrics } from '../../src/lib/reviews/canvas/pane-metrics';
 import {
+  allText,
   offsetAt,
   pointNear,
+  wordAt,
   selectedSpans,
   selectedText,
   type TextSelection,
@@ -144,5 +146,29 @@ describe('what a selection draws on a line', () => {
 
   test('outside it should be nothing', () => {
     expect(spans(sel(['a#n1', 0], ['a#n1', 3]), 6)).toEqual([]);
+  });
+});
+
+describe('a double click', () => {
+  test.each<[string, string, number, [number, number]]>([
+    ['in a word should pick the word', 'let value_1 = 2;', 6, [4, 11]],
+    ['on its first letter should pick it too', 'let value_1 = 2;', 4, [4, 11]],
+    ['in spaces should pick the run of spaces', 'a   b', 2, [1, 4]],
+    ['on a sign should pick the sign alone', 'a == b', 2, [2, 3]],
+    ['in letters of another script should pick them', 'x = 名前;', 5, [4, 6]],
+    ['past the line’s end should pick its last word', 'alpha', 9, [0, 5]],
+    ['on an empty line should pick nothing', '', 0, [0, 0]],
+  ])('%s', (_, text, offset, word) => {
+    expect(wordAt(text, offset)).toEqual(word);
+  });
+});
+
+describe('everything selected', () => {
+  test('should run from the first line’s start to the last line’s end', () => {
+    expect(allText(items)).toEqual({ anchor: { id: 'a#n1', offset: 0 }, focus: { id: 'b#n1', offset: 5 } });
+  });
+
+  test('with no line should be nothing', () => {
+    expect(allText([head('a'), gap('a')])).toBeNull();
   });
 });

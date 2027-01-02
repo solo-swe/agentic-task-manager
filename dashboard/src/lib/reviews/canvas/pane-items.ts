@@ -123,6 +123,33 @@ function patchLines(patch: string | null, changed: number): number {
   return patch === null ? changed : parseHunks(patch).reduce((n, h) => n + h.lines.length, 0);
 }
 
+const sameFile = (a: PaneFile, b: PaneFile) =>
+  a.patch === b.patch &&
+  a.text === b.text &&
+  a.loaded === b.loaded &&
+  a.changed === b.changed &&
+  a.blocks === b.blocks &&
+  a.binary === b.binary;
+
+/** `paneItems`, a file's items made again only when the file, its folds open or the layout change: a file coming
+ * costs its own items, and the others stay the same objects */
+export function keptPaneItems(): (
+  files: readonly PaneFile[],
+  layout: PaneLayout,
+  open: ReadonlyMap<string, ReadonlySet<number>>,
+) => PaneItem[] {
+  const kept = new Map<string, { file: PaneFile; layout: PaneLayout; open: unknown; items: PaneItem[] }>();
+  return (files, layout, open) =>
+    files.flatMap((file) => {
+      const opened = open.get(file.path);
+      const had = kept.get(file.path);
+      if (had && had.layout === layout && had.open === opened && sameFile(had.file, file)) return had.items;
+      const made = paneItems([file], layout, open);
+      kept.set(file.path, { file, layout, open: opened, items: made });
+      return made;
+    });
+}
+
 /** Every item of the pane: each file's head, its rows and folds once it has come (until then one item standing for
  * its lines), and a gap after it; a fold `open` holds, by its file and its key, is its lines */
 export function paneItems(

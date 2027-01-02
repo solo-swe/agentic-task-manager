@@ -33,7 +33,7 @@ export function itemLabel(item: PaneItem): string | null {
 }
 
 /** Whether the keyboard's line cursor stops on the item */
-export const isStop = (item: PaneItem) => itemLabel(item) !== null;
+export const isStop = (item: PaneItem) => item.kind !== 'gap' && item.kind !== 'block' && item.kind !== 'pair';
 
 /** The item the line cursor moves to from `id`, `by` stops down (positive) or up, held at the ends; the first stop
  * when `id` is none or gone */

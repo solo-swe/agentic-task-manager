@@ -1,9 +1,11 @@
 import { describe, expect, test, vi } from 'vitest';
 import {
   heightOf,
+  lineWidth,
   measuredWidths,
   rowsOfText,
   sideMetrics,
+  sideways,
   sideX,
   visualRows,
   type PaneMetrics,
@@ -106,6 +108,23 @@ describe('pane metrics', () => {
     expect(
       heightOf({ kind: 'row', id: 'r', path: 'a', row: { kind: 'added', old: null, new: 1, text: 'x'.repeat(25) } }, m),
     ).toBe(60);
+  });
+
+  describe('sideways', () => {
+    test('a line should be as wide as its cells, tabs and wide characters at their widths', () => {
+      expect(lineWidth('\tab', metrics(true))).toBe(60);
+      expect(lineWidth('名x', metrics(false))).toBe(30);
+      expect(lineWidth('', metrics(false))).toBe(0);
+    });
+
+    test.each<[string, string[], boolean, number]>([
+      ['should be the widest line past the text’s width', ['x'.repeat(5), 'x'.repeat(14)], false, 40],
+      ['with every line fitting should be none', ['x'.repeat(10)], false, 0],
+      ['wrapped should be none', ['x'.repeat(40)], true, 0],
+      ['with no lines should be none', [], false, 0],
+    ])('how far the lines scroll %s', (_, texts, wrap, far) => {
+      expect(sideways(texts, metrics(wrap))).toBe(far);
+    });
   });
 
   describe('split view', () => {

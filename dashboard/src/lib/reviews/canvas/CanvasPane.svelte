@@ -9,7 +9,7 @@
   import {
     columnRows,
     flatRows,
-    paneItems,
+    keptPaneItems,
     placesOf,
     type PaneBlock,
     type PaneFile,
@@ -19,12 +19,14 @@
   } from './pane-items';
   import { completeRequest, loadCompmd, processText, topBlocks } from '../../compmd';
   import CompMd from '../../documents/CompMd.svelte';
-  import { heightOf, measuredWidths, sideMetrics, sideX, type PaneMetrics } from './pane-metrics';
+  import { heightOf, measuredWidths, sideMetrics, sideways, sideX, type PaneMetrics } from './pane-metrics';
   import { flingStep, releaseSpeed } from './pane-fling';
   import { findMatches } from './pane-find';
   import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
   import {
+    allText,
     offsetAt,
+    wordAt,
     pointNear,
     rangeSpans,
     selectedSpans,
@@ -151,7 +153,9 @@
   let widthOf = $state.raw((cluster: string) => [...cluster].length * (charWidth || FONT_SIZE * 0.6));
   let texts = $state.raw(new Map<string, string | null>());
   let docs = $state.raw(new Map<string, ProjectDocument>());
-  let colored = $state.raw(new Map<string, { now: ColorRun[][]; was: ColorRun[][] }>());
+  let colored = $state.raw(
+    new Map<string, { now: (ColorRun[] | undefined)[]; was: (ColorRun[] | undefined)[]; done: ReadonlySet<string> }>(),
+  );
   let thumb = $state({ top: 0, height: 0, shown: false });
   let pick = $state.raw<PanePick | null>(null);
   let selection = $state.raw<TextSelection | null>(null);
@@ -199,14 +203,51 @@
     tabSize: 4,
     widthOf,
   });
-  const items = $derived(paneItems(paneFiles, layout, open));
-  const heights = $derived(items.map((item) => measured.get(item.id) ?? heightOf(item, metrics)));
+  const itemsOf = keptPaneItems();
+  const items = $derived(itemsOf(paneFiles, layout, open));
+  const measuredHeights = $derived.by(() => {
+    void metrics;
+    return new WeakMap<PaneItem, number>();
+  });
+  const heights = $derived(
+    items.map((item) => {
+      const known = measured.get(item.id);
+      if (known !== undefined) return known;
+      let height = measuredHeights.get(item);
+      if (height === undefined) measuredHeights.set(item, (height = heightOf(item, metrics)));
+      return height;
+    }),
+  );
   const fileOf = $derived(new Map(files.map((f) => [f.path, f])));
   const rows = $derived(flatRows(items));
+  let scrollX = $state(0);
+  const lineWidths = $derived.by(() => {
+    void metrics;
+    return new WeakMap<RowItem, number>();
+  });
+  const maxX = $derived.by(() => {
+    if (wrap) return 0;
+    let most = 0;
+    for (const item of rows) {
+      if (item.kind !== 'row') continue;
+      let past = lineWidths.get(item);
+      if (past === undefined) lineWidths.set(item, (past = sideways([item.row.text], metricsOf(item))));
+      most = Math.max(most, past);
+    }
+    return most;
+  });
+  const drawMetrics = $derived<PaneMetrics>({ ...metrics, scrollX: Math.min(scrollX, maxX) });
+  function scrollSide(dx: number) {
+    const next = Math.min(Math.max(scrollX + dx, 0), maxX);
+    if (next === scrollX) return false;
+    scrollX = next;
+    schedule();
+    return true;
+  }
   const rowAt = $derived(new Map(rows.map((item, i) => [item.id, i])));
   const placeOf = $derived(placesOf(items));
-  const oldRows = $derived(columnRows(items, 'old'));
-  const newRows = $derived(columnRows(items, 'new'));
+  const oldRows = $derived(layout === 'split' ? columnRows(items, 'old') : rows);
+  const newRows = $derived(layout === 'split' ? columnRows(items, 'new') : rows);
   const lineOf = (id: string | undefined) => {
     const at = id === undefined ? undefined : rowAt.get(id);
     return at === undefined ? null : rows[at];
@@ -280,9 +321,21 @@
   });
   const showsBehind = $derived(!!behind && behindTop !== null && (hovered === behind.id || listing));
 
-  let drawnPaths = $state.raw<readonly string[]>([]);
-  let coloring = $state.raw<{ file: ViewFile; key: string; now: string; was: string | null } | null>(null);
-  let took: { now?: ColorRun[][]; was?: ColorRun[][] } = {};
+  let nearPaths = $state.raw<readonly string[]>([]);
+  type ColorSide = 'now' | 'was';
+  let coloring = $state.raw<{
+    id: string;
+    key: string;
+    side: ColorSide;
+    start: number;
+    skip: number;
+    path: string;
+    text: string;
+  } | null>(null);
+  let wantedParts = $state.raw<readonly string[]>([]);
+  const PART = 60;
+  const PART_CONTEXT = 20;
+  const partId = (key: string, side: ColorSide, part: number) => `${key}\u0000${side}\u0000${part}`;
   const removedOf = $derived.by(() => {
     const at: Record<string, { index: number; path: string }> = {};
     const count: Record<string, number> = {};
@@ -301,27 +354,48 @@
     stillTimer = window.setTimeout(() => (scrolling = false), STILL_MS);
   }
 
+  /** Where a line's colors are: its file's text, the side's lines (the file's after the change, or its removed ones),
+   * and its index there */
+  function colorPlace(row: RowItem): { key: string; side: ColorSide; index: number } | null {
+    const file = fileOf.get(row.path);
+    if (!file) return null;
+    if (row.row.kind === 'removed') {
+      const index = removedOf[row.id]?.index;
+      return index === undefined ? null : { key: textKey(file), side: 'was', index };
+    }
+    const line = row.row.new ?? (row.row.kind === 'context' ? (row.twin ?? null) : null);
+    return line === null ? null : { key: textKey(file), side: 'now', index: line - 1 };
+  }
+
+  function noteWantedParts() {
+    const wanted: string[] = [];
+    for (const item of flatRows(drawn.map((p) => p.item))) {
+      const at = item.kind === 'row' ? colorPlace(item) : null;
+      const id = at ? partId(at.key, at.side, Math.floor(at.index / PART)) : null;
+      if (id && !wanted.includes(id)) wanted.push(id);
+    }
+    if (wanted.length !== wantedParts.length || wanted.some((id, i) => id !== wantedParts[i])) wantedParts = wanted;
+  }
+
   $effect(() => {
     if (coloring || scrolling) return;
-    const next = files.find((f) => {
-      const key = textKey(f);
-      return drawnPaths.includes(f.path) && !colored.has(key) && docs.get(key)?.kind === 'code' && !f.binary;
+    const id = wantedParts.find((part) => {
+      const [key] = part.split('\u0000');
+      return docs.get(key)?.kind === 'code' && !colored.get(key)?.done.has(part);
     });
-    if (!next) return;
-    const key = textKey(next);
+    if (!id) return;
+    const [key, side, part] = id.split('\u0000') as [string, ColorSide, string];
     const doc = docs.get(key)!;
-    const removed = rows.flatMap((i) =>
-      i.path === next.path && i.kind === 'row' && i.row.kind === 'removed' ? [i.row.text] : [],
-    );
-    took = removed.length ? {} : { was: [] };
-    const lines = (doc.text ?? '').replace(/\n$/, '').split('\n');
-    coloring = {
-      file: next,
-      key,
-      now: fenced(lines, doc.language),
-      was: removed.length ? fenced(removed, doc.language) : null,
-    };
-    const giveUp = setTimeout(() => finishColoring(key, true), 3000);
+    const path = doc.path;
+    const lines =
+      side === 'now'
+        ? (doc.text ?? '').replace(/\n$/, '').split('\n')
+        : rows.flatMap((i) => (i.path === path && i.kind === 'row' && i.row.kind === 'removed' ? [i.row.text] : []));
+    const start = Number(part) * PART;
+    const from = Math.max(0, start - PART_CONTEXT);
+    const text = fenced(lines.slice(from, start + PART), doc.language);
+    coloring = { id, key, side, start, skip: start - from, path, text };
+    const giveUp = setTimeout(() => finishColoring(id, []), 3000);
     return () => clearTimeout(giveUp);
   });
 
@@ -347,14 +421,13 @@
       : runsOfLines(piecesOf(code));
   }
 
-  function tookColors(which: 'now' | 'was', host: HTMLElement) {
+  function tookColors(host: HTMLElement) {
     const job = coloring;
     if (!job) return;
     const colorful = (runs: ColorRun[][]) => new Set(runs.flat().map((r) => r.color)).size > 1;
     const take = (runs: ColorRun[][]) => {
       if (coloring !== job) return;
-      took = { ...took, [which]: runs };
-      if (took.now && took.was) finishColoring(job.key, false);
+      finishColoring(job.id, runs.slice(job.skip));
     };
     const first = codeRuns(host);
     if (colorful(first)) return take(first);
@@ -376,20 +449,19 @@
     }, 1500);
   }
 
-  function finishColoring(key: string, gaveUp: boolean) {
-    if (coloring?.key !== key) return;
-    const runs = gaveUp ? { now: [], was: [] } : { now: took.now ?? [], was: took.was ?? [] };
-    colored = new Map([...colored, [key, runs]]);
+  function finishColoring(id: string, runs: ColorRun[][]) {
+    const job = coloring;
+    if (job?.id !== id) return;
+    const had = colored.get(job.key) ?? { now: [], was: [], done: new Set<string>() };
+    const lines = [...had[job.side]];
+    runs.slice(0, PART).forEach((line, i) => (lines[job.start + i] = line));
+    colored = new Map([...colored, [job.key, { ...had, [job.side]: lines, done: new Set([...had.done, id]) }]]);
     coloring = null;
   }
 
-  function colorsOf(row: Extract<PaneItem, { kind: 'row' }>): ColorRun[] | null {
-    const file = fileOf.get(row.path);
-    const runs = file ? colored.get(textKey(file)) : undefined;
-    if (!runs || (!runs.now.length && !runs.was.length)) return null;
-    if (row.row.kind === 'removed') return runs.was[removedOf[row.id]?.index ?? -1] ?? null;
-    const line = row.row.new ?? (row.row.kind === 'context' ? (row.twin ?? null) : null);
-    return line === null ? null : (runs.now[line - 1] ?? null);
+  function colorsOf(row: RowItem): ColorRun[] | null {
+    const at = colorPlace(row);
+    return at ? (colored.get(at.key)?.[at.side][at.index] ?? null) : null;
   }
 
   function measureBlock(id: string, height: number) {
@@ -438,7 +510,9 @@
       return result && 'document' in result ? result.document.text : null;
     };
   }
-  const pending = $derived(items.filter((item) => item.kind === 'pending').length);
+  const pending = $derived(
+    items.filter((item) => item.kind === 'pending' && (!nearPaths.length || nearPaths.includes(item.path))).length,
+  );
   let findQuery = $state('');
   let foundAt = $state(-1);
   let chasing = $state.raw<{ path: string; line: number } | null>(null);
@@ -465,7 +539,16 @@
     const top = viewport.topOf(place(m.id));
     if (top === null || top < metrics.headHeight + 12 || top > size.height - 2 * lineHeight)
       viewport.show(place(m.id), size.height / 3);
+    if (item?.kind === 'row') showSideways(item, m.from, m.to);
     schedule();
+  }
+
+  function showSideways(line: RowItem, from: number, to: number) {
+    const m = metricsOf(line);
+    const span = rangeSpans(line.row.text, from, to, m)[0];
+    const x = drawMetrics.scrollX ?? 0;
+    if (!span || (span.x >= x && span.x + span.width <= x + m.textWidth)) return;
+    scrollX = Math.min(Math.max(span.x - m.textWidth / 3, 0), maxX);
   }
 
   function showLine(path: string, line: number, from = 0) {
@@ -474,6 +557,9 @@
     const id = matches[index]?.id;
     viewport.setItems(items, heights);
     if (id) viewport.show(place(id), size.height / 3);
+    const found = matches[index];
+    const shown = found ? lineOf(found.id) : null;
+    if (found && shown?.kind === 'row') showSideways(shown, found.from, found.to);
     schedule();
   }
 
@@ -558,7 +644,7 @@
     drawn = viewport.visible();
     placeBlocks();
     notePaths();
-    drawPane(ctx, drawn, { width, height: size.height }, metrics, colors(), fonts(), {
+    drawPane(ctx, drawn, { width, height: size.height }, drawMetrics, colors(), fonts(), {
       picked: pickedIds,
       cursor: cursorShown ? cursor : null,
       current: jumped,
@@ -591,6 +677,8 @@
     host?.setAttribute('data-pending', String(pending));
     host?.setAttribute('data-gutter', String(metrics.gutterWidth));
     host?.setAttribute('data-colored', String(colored.size));
+    host?.setAttribute('data-scroll-x', `${Math.round(drawMetrics.scrollX ?? 0)} ${maxX}`);
+    placeSideThumb();
     host?.setAttribute('data-current', jumped ?? '');
     const middle = viewport.at(size.height / 2);
     if (middle) host?.setAttribute('data-middle', `${middle.item.id} ${Math.round(middle.top)}`);
@@ -598,8 +686,11 @@
   let reported: string | null = null;
 
   function notePaths() {
-    const paths = [...new Set(drawn.map((p) => p.item.path))];
-    if (paths.length !== drawnPaths.length || paths.some((p, i) => p !== drawnPaths[i])) drawnPaths = paths;
+    const [from, to] = [viewport.at(-size.height), viewport.at(2 * size.height)];
+    const [a, b] = [indexOf.get(from?.item.id ?? '') ?? 0, indexOf.get(to?.item.id ?? '') ?? items.length - 1];
+    const paths = [...new Set(items.slice(a, b + 1).map((item) => item.path))];
+    if (paths.length !== nearPaths.length || paths.some((p, i) => p !== nearPaths[i])) nearPaths = paths;
+    noteWantedParts();
     const seen = flatRows(drawn.map((p) => p.item)).filter(isStop);
     if (seen.length !== shownStops.length || seen.some((item, i) => item !== shownStops[i])) shownStops = seen;
   }
@@ -626,6 +717,46 @@
     if (head && y < head.top + metrics.headHeight) return null;
     return drawn.find((p) => y >= p.top && y < p.top + p.height) ?? viewport.at(y);
   }
+
+  let sideThumb = $state.raw<{ left: number; width: number } | null>(null);
+  function placeSideThumb() {
+    const track = size.width - SCROLLBAR - gutterWidth;
+    const width = maxX ? Math.max(24, (track * metrics.textWidth) / (metrics.textWidth + maxX)) : 0;
+    const left = maxX ? gutterWidth + ((drawMetrics.scrollX ?? 0) / maxX) * (track - width) : 0;
+    const next = maxX ? { left: Math.round(left), width: Math.round(width) } : null;
+    if (next?.left !== sideThumb?.left || next?.width !== sideThumb?.width) sideThumb = next;
+  }
+
+  let sideDrag: { x: number } | null = null;
+  function sideThumbDown(e: PointerEvent) {
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    sideDrag = { x: e.clientX };
+  }
+  function sideThumbMove(e: PointerEvent) {
+    if (!sideDrag || !sideThumb) return;
+    const dx = e.clientX - sideDrag.x;
+    sideDrag = { x: e.clientX };
+    const travel = size.width - SCROLLBAR - gutterWidth - sideThumb.width;
+    if (travel > 0) scrollSide((dx * maxX) / travel);
+  }
+
+  $effect(() => {
+    const redraw = () => {
+      colored = new Map();
+      coloring = null;
+      schedule();
+    };
+    const root = document.documentElement;
+    const themes = new MutationObserver(redraw);
+    themes.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-mode', 'style', 'class'] });
+    const system = window.matchMedia('(prefers-color-scheme: light)');
+    system.addEventListener('change', redraw);
+    return () => {
+      themes.disconnect();
+      system.removeEventListener('change', redraw);
+    };
+  });
 
   function placeThreadMarks() {
     const sticky = stickyHead(drawn, metrics);
@@ -713,17 +844,24 @@
   });
 
   $effect(() => {
-    const unasked = files.filter((f) => f.patch === null && !f.binary);
+    const near = new Set(nearPaths);
+    const wantsAll = findQuery.trim() !== '';
+    const unasked = files.filter((f) => f.patch === null && !f.binary && (wantsAll || near.has(f.path)));
     if (unasked.length) untrack(() => onwant?.(unasked));
   });
 
+  const asking: Record<string, true> = {};
   $effect(() => {
-    const list = files;
+    const near = new Set(nearPaths);
+    const list = files.filter((f) => near.has(f.path));
     let stopped = false;
     void (async () => {
-      const waiting = list.filter((f) => !untrack(() => texts).has(textKey(f)) && f.patch !== null && !f.binary);
+      const waiting = list.filter(
+        (f) => !untrack(() => texts).has(textKey(f)) && !asking[textKey(f)] && f.patch !== null && !f.binary,
+      );
       for (let at = 0; at < waiting.length && !stopped; at += LOAD_AT_ONCE) {
         const batch = waiting.slice(at, at + LOAD_AT_ONCE);
+        for (const f of batch) asking[textKey(f)] = true;
         const loaded = await Promise.all(
           batch.map(async (f) => {
             const source = sideOf(f.after);
@@ -732,7 +870,7 @@
             return { key: textKey(f), text: doc?.text ?? null, doc };
           }),
         );
-        if (stopped) return;
+        for (const f of batch) delete asking[textKey(f)];
         texts = new Map([...untrack(() => texts), ...loaded.map((l) => [l.key, l.text] as const)]);
         docs = new Map([...untrack(() => docs), ...loaded.flatMap((l) => (l.doc ? [[l.key, l.doc] as const] : []))]);
       }
@@ -756,7 +894,9 @@
       e.preventDefault();
       stopFling();
       const unit = e.deltaMode === 1 ? lineHeight : e.deltaMode === 2 ? size.height : 1;
-      scroll(e.deltaY * unit);
+      const side = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+      if (side) scrollSide(side * unit);
+      if (!e.shiftKey) scroll(e.deltaY * unit);
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
@@ -840,6 +980,17 @@
       selection = null;
       return;
     }
+    const side = { ArrowLeft: -8, ArrowRight: 8 }[e.key as string];
+    if (side && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      scrollSide(side * metrics.charWidth);
+      return;
+    }
+    if (isSelectAll(e)) {
+      e.preventDefault();
+      selectAll();
+      return;
+    }
     if (!(e.key in by)) return;
     e.preventDefault();
     stopFling();
@@ -911,7 +1062,8 @@
       const list = listFor(selection?.anchor.id);
       return pointNear(list, list.indexOf(line));
     }
-    return { id: line.id, offset: offsetAt(line.row.text, x - textLeft(line), y - at.top, metricsOf(line)) };
+    const from = x - textLeft(line) + (drawMetrics.scrollX ?? 0);
+    return { id: line.id, offset: offsetAt(line.row.text, from, y - at.top, metricsOf(line)) };
   }
 
   function reachTo(y: number) {
@@ -931,10 +1083,21 @@
     edgeFrame = 0;
     if (!pressing) return;
     const over = pointerY < 0 ? pointerY : pointerY > size.height ? pointerY - size.height : 0;
-    if (!over) return;
-    scroll(over / 2);
+    const overX = pressing === 'text' ? sideOver() : 0;
+    if (!over && !overX) return;
+    if (over) scroll(over / 2);
+    if (overX) scrollSide(overX / 2);
     reachTo(pointerY);
     edgeFrame = requestAnimationFrame(edgeScroll);
+  }
+
+  /** How far the pointer is past the left or right edge of the text it selects in, sideways */
+  function sideOver(): number {
+    const line = lineOf(selection?.anchor.id);
+    if (line?.kind !== 'row') return 0;
+    const left = textLeft(line);
+    const right = line.column === 'old' ? sideX(metrics, 'new') : size.width - SCROLLBAR;
+    return pointerX < left ? pointerX - left : pointerX > right ? pointerX - right : 0;
   }
 
   const TAP_SLOP = 8;
@@ -964,6 +1127,7 @@
 
   function touchDown(e: PointerEvent) {
     const y = paneY(e);
+    pointerX = paneX(e);
     canvas?.setPointerCapture(e.pointerId);
     touch = { startY: y, lastY: y, moves: [{ dy: 0, at: e.timeStamp }], moved: false };
   }
@@ -1023,8 +1187,32 @@
     e.preventDefault();
     host?.focus({ preventScroll: true });
     canvas?.setPointerCapture(e.pointerId);
+    const count = clickCount(e);
+    const text = lineOf(point.id)?.kind === 'row' ? (lineOf(point.id) as RowItem).row.text : '';
+    if (count >= 2 && !e.shiftKey) {
+      const [from, to] = count === 2 ? wordAt(text, point.offset) : [0, text.length];
+      selection = { anchor: { id: point.id, offset: from }, focus: { id: point.id, offset: to } };
+      return;
+    }
     selection = e.shiftKey && selection ? { ...selection, focus: point } : { anchor: point, focus: point };
     pressing = 'text';
+  }
+
+  const CLICK_MS = 500;
+  const CLICK_SLOP = 4;
+  let lastClick = { at: 0, x: 0, y: 0, count: 0 };
+  function clickCount(e: PointerEvent): number {
+    const near = Math.abs(e.clientX - lastClick.x) <= CLICK_SLOP && Math.abs(e.clientY - lastClick.y) <= CLICK_SLOP;
+    const count = near && e.timeStamp - lastClick.at < CLICK_MS ? lastClick.count + 1 : 1;
+    lastClick = { at: e.timeStamp, x: e.clientX, y: e.clientY, count };
+    return count;
+  }
+
+  const isSelectAll = (e: KeyboardEvent) => (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a';
+
+  function selectAll() {
+    const column = columnOfLine(selection?.anchor.id) ?? (layout === 'split' ? 'new' : undefined);
+    selection = allText(column === 'old' ? oldRows : column === 'new' ? newRows : rows);
   }
 
   function pressMove(e: PointerEvent) {
@@ -1038,7 +1226,8 @@
       return;
     }
     reachTo(pointerY);
-    if ((pointerY < 0 || pointerY > size.height) && !edgeFrame) edgeFrame = requestAnimationFrame(edgeScroll);
+    const outside = pointerY < 0 || pointerY > size.height || (pressing === 'text' && sideOver() !== 0);
+    if (outside && !edgeFrame) edgeFrame = requestAnimationFrame(edgeScroll);
   }
 
   function pressUp(e: PointerEvent) {
@@ -1121,10 +1310,9 @@
   {#if coloring}
     {@const job = coloring}
     <div class="canvas-coloring" aria-hidden="true">
-      <CompMd text={job.now} plain="" path={job.file.path} onlines={(_, host) => tookColors('now', host)} />
-      {#if job.was !== null}
-        <CompMd text={job.was} plain="" path={job.file.path} onlines={(_, host) => tookColors('was', host)} />
-      {/if}
+      {#key job.id}
+        <CompMd text={job.text} plain="" path={job.path} onlines={(_, host) => tookColors(host)} />
+      {/key}
     </div>
   {/if}
   {#if shownBlocks.length}
@@ -1198,6 +1386,20 @@
       style:margin-left="{plus.left}px"
       onclick={startHere}>+</button
     >
+  {/if}
+  {#if sideThumb}
+    <div class="canvas-side-track" role="presentation" style:left="{gutterWidth}px" style:right="{SCROLLBAR}px">
+      <div
+        class="canvas-side-thumb"
+        role="presentation"
+        style:left="{sideThumb.left - gutterWidth}px"
+        style:width="{sideThumb.width}px"
+        onpointerdown={sideThumbDown}
+        onpointermove={sideThumbMove}
+        onpointerup={() => (sideDrag = null)}
+        onpointercancel={() => (sideDrag = null)}
+      ></div>
+    </div>
   {/if}
   {#if thumb.shown}
     <div class="canvas-track" role="presentation" onpointerdown={trackDown}>
@@ -1310,6 +1512,18 @@
     position: absolute;
     left: var(--space-1);
     right: var(--space-1);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--text-muted) 45%, transparent);
+  }
+  .canvas-side-track {
+    position: absolute;
+    bottom: 0;
+    height: var(--space-5);
+  }
+  .canvas-side-thumb {
+    position: absolute;
+    top: var(--space-1);
+    bottom: var(--space-1);
     border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--text-muted) 45%, transparent);
   }
