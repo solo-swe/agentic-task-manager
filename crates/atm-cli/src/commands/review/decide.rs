@@ -2,7 +2,7 @@ use clap::Subcommand;
 
 use super::{
     Body, Context, Error, Result, ReviewStore, WorkingFolder, print_json, reference, reviews,
-    summary_line, text_of,
+    reviews_reached, summary_line, text_of,
 };
 
 /// The commands that decide a review (in `atm review`'s list, ATM-711).
@@ -47,6 +47,7 @@ pub enum DecideCommand {
 }
 
 pub(super) fn run(command: DecideCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+    reviews_reached(folder)?;
     let cwd = folder.path();
     match command {
         DecideCommand::Submit {

@@ -269,6 +269,15 @@ test('a remote that cannot be reached is told as offline, the changes kept', () 
     const reviews = runAtm(['review', 'list'], root, AGENT);
     assert.notEqual(reviews.code, 0, reviews.stdout);
     assert.match(reviews.stderr, /can't tell whether this project has reviews/);
+    for (const args of [
+      ['review', 'reply', 'CR-1', 'c1', '--body', 'Done.'],
+      ['review', 'submit', 'CR-1', '--comment', '--body', 'Seen.'],
+      ['review', 'adopt', 'CR-1'],
+    ]) {
+      const written = runAtm(args, root, AGENT);
+      assert.notEqual(written.code, 0, args.join(' '));
+      assert.match(written.stderr, /can't tell whether this project has reviews/, args.join(' '));
+    }
   } finally {
     removeDir(root);
     removeDir(dir);

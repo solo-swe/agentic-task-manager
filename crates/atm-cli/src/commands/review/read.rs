@@ -2,8 +2,8 @@ use clap::Subcommand;
 
 use super::{
     CommentFilter, CommentsFile, Context, Result, ReviewFilter, ReviewRef, ReviewStore, RoundKind,
-    WorkingFolder, comments_md, print_json, reference, reviews, rounds, status_of, summary_line,
-    vcs_of,
+    WorkingFolder, comments_md, print_json, reference, reviews, reviews_reached, rounds, status_of,
+    summary_line, vcs_of,
 };
 use super::{ListedReview, ReviewDiff};
 
@@ -40,9 +40,7 @@ pub enum ReadCommand {
 
 #[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
-    if let Some(why) = reviews::store(folder.project_as(None)?)?.unreached() {
-        return Err(atm_common::Error::failed(why));
-    }
+    reviews_reached(folder)?;
     match command {
         ReadCommand::List {
             statuses,

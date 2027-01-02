@@ -2,7 +2,7 @@ use clap::Subcommand;
 
 use super::{
     Body, CommentId, Context, Error, Result, ReviewStore, Reviews, Side, WorkingFolder, print_json,
-    reference, reviews, text_of,
+    reference, reviews, reviews_reached, text_of,
 };
 use super::{
     CommentAnswer, CommentResolution, DraftRemoval, DraftsAnswer, PokeAnswer, ReplyAnswer,
@@ -122,6 +122,9 @@ pub enum DraftCommand {
 
 #[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub(super) fn run(command: TalkCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+    if !matches!(command, TalkCommand::Draft { .. }) {
+        reviews_reached(folder)?;
+    }
     let cwd = folder.path();
     match command {
         TalkCommand::Comment {

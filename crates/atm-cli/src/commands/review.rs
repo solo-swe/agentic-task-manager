@@ -130,6 +130,13 @@ fn uncommitted_round(
     }
 }
 
+fn reviews_reached(folder: &mut WorkingFolder) -> Result<()> {
+    match reviews::store(folder.project_as(None)?)?.unreached() {
+        Some(why) => Err(Error::failed(why)),
+        None => Ok(()),
+    }
+}
+
 fn reference(review: &str) -> ReviewRef {
     ReviewRef(review.to_string())
 }

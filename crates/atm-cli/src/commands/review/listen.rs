@@ -1,7 +1,9 @@
 use clap::Subcommand;
 
 use super::WaitTimeout;
-use super::{Context, Error, Result, WorkingFolder, print_json, reference, summary_line};
+use super::{
+    Context, Error, Result, WorkingFolder, print_json, reference, reviews_reached, summary_line,
+};
 
 /// The commands that listen to the reviews (in `atm review`'s list, ATM-711).
 #[derive(Debug, Subcommand)]
@@ -157,6 +159,7 @@ pub(super) fn run(command: ListenCommand, ctx: Context, folder: &mut WorkingFold
             orphaned,
             agent,
         } => {
+            reviews_reached(folder)?;
             let project = folder.project_as(agent.as_deref())?;
             let what = review.as_deref().unwrap_or("the orphaned reviews");
             if let Some(review) = &review {
