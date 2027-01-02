@@ -22,16 +22,18 @@ pub fn manual<R: Repository>(repo: &R, name: &str) -> sidedb::Result<Database> {
     repo.database_with(name).sync(SyncControl::Manual).build()
 }
 
-/// Whether the clone of `repo` keeps database `name`: a database its remote shares and it hasn't synced yet opens all
-/// the same, empty until its first sync takes it in.
+/// Whether the clone of `repo` keeps database `name`: one it has synced, or holds writes of its own waiting to be
+/// sent. A database its remote shares opens all the same before its first sync, and a copy left by such an opening,
+/// never synced and never written, is empty: it isn't kept, and its first sync takes it in.
 ///
 /// # Errors
 /// The clone's databases can't be listed.
 pub fn keeps<R: Repository>(repo: &R, name: &str) -> sidedb::Result<bool> {
     let _listing = phase("sidedb open: the kept databases listed");
     for status in repo.status()? {
-        if status?.name == name {
-            return Ok(true);
+        let status = status?;
+        if status.name == name {
+            return Ok(status.status.last_success.is_some() || status.status.pending_writes);
         }
     }
     Ok(false)

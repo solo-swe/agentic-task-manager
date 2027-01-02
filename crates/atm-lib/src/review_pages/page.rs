@@ -468,6 +468,9 @@ pub fn review_page(
 ) -> Result<ReviewPage> {
     let reading = atm_common::timings::phase("review page: read the review");
     let store = reviews::store(project)?;
+    if let Some(why) = store.unreached() {
+        return Err(atm_common::Error::failed(why));
+    }
     let model = store.review(reference)?;
     drop(reading);
     let vcs = reviews::vcs(project)?;

@@ -153,7 +153,7 @@ test('a database a clone lacks is taken in at its first read, nothing of its oth
     assert.match(offline.stderr, /sidedb database first\) isn't in this clone/);
     const noReviews = runAtm(['review', 'list'], four, AGENT);
     assert.notEqual(noReviews.code, 0, noReviews.stdout);
-    assert.match(noReviews.stderr, /the reviews \(sidedb database [^)]+\) aren't in this clone/);
+    assert.match(noReviews.stderr, /can't tell whether this project has reviews/);
     git(['remote', 'set-url', 'origin', remote], four);
     assert.deepEqual(names(four), ['First']);
     atm(four, ['review', 'list']);
@@ -265,6 +265,10 @@ test('a remote that cannot be reached is told as offline, the changes kept', () 
     assert.match(sync.stderr, /the remote can't be reached \(offline\)/);
     assert.doesNotMatch(sync.stderr, /refuses to hold/);
     assert.deepEqual(names(root), ['Kept here']);
+    atm(root, ['task', 'state', 'OFF-1', 'in_progress']);
+    const reviews = runAtm(['review', 'list'], root, AGENT);
+    assert.notEqual(reviews.code, 0, reviews.stdout);
+    assert.match(reviews.stderr, /can't tell whether this project has reviews/);
   } finally {
     removeDir(root);
     removeDir(dir);

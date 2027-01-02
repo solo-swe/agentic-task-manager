@@ -288,6 +288,23 @@ enum ReviewDatabase<'a> {
     Unusable(String),
 }
 
+/// What the first sync of a clone lacking the reviews' database came to: taken in (or nothing to take), failed with
+/// why, or the clone's databases not to be listed, with why.
+enum FirstSync {
+    Taken,
+    Failed(String),
+    Unusable(String),
+}
+
+/// A first sync the store tried: taken in, kept for good; or failed at a time, tried again once
+/// [`FIRST_SYNC_RETRY`] has passed, as a remote out of reach may come back while a service runs.
+enum FirstSyncTry {
+    Taken,
+    Failed { at: atm_common::Instant, why: String },
+}
+
+const FIRST_SYNC_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// A project's reviews as items of one database in a sidedb repository (a clone's, or one in memory for tests).
 pub struct SidedbReviewStore<R: Repository> {
     repo: R,
@@ -299,7 +316,7 @@ pub struct SidedbReviewStore<R: Repository> {
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
     db: OnceLock<Database>,
-    first_sync: OnceLock<Option<String>>,
+    first_sync: Mutex<Option<FirstSyncTry>>,
     snapshot: Arc<Mutex<ItemSnapshot>>,
 }
 
@@ -366,7 +383,7 @@ impl<R: Repository> SidedbReviewStore<R> {
             interval: None,
             config_problems: Vec::new(),
             db: OnceLock::new(),
-            first_sync: OnceLock::new(),
+            first_sync: Mutex::new(None),
             snapshot: Arc::default(),
         }
     }
@@ -391,44 +408,62 @@ impl<R: Repository> SidedbReviewStore<R> {
         if let Some(db) = self.db.get() {
             return ReviewDatabase::Open(db);
         }
-        let taken = self.first_sync();
+        match self.first_sync() {
+            FirstSync::Taken => {}
+            FirstSync::Failed(why) => return ReviewDatabase::Unreached(why),
+            FirstSync::Unusable(why) => return ReviewDatabase::Unusable(why),
+        }
         let opening = phase("sidedb reviews open: the database");
         let opened = feed::manual(&self.repo, self.database.as_str());
         drop(opening);
-        match (opened, taken) {
-            (Ok(db), Ok(())) => ReviewDatabase::Open(self.hold(db)),
-            (Ok(_) | Err(sidedb::Error::DatabaseNotFound(_)), Err(why)) => {
-                ReviewDatabase::Unreached(why)
+        match opened {
+            Ok(db) => ReviewDatabase::Open(self.hold(db)),
+            Err(sidedb::Error::DatabaseNotFound(_)) => ReviewDatabase::Absent,
+            Err(e @ sidedb::Error::Transport(_)) => {
+                ReviewDatabase::Unreached(self.unknown("its remote can't be reached", &e))
             }
-            (Err(sidedb::Error::DatabaseNotFound(_)), Ok(())) => ReviewDatabase::Absent,
-            (Err(e @ sidedb::Error::Transport(_)), _) => ReviewDatabase::Unreached(
-                self.reason("aren't in this clone, and their remote can't be reached", &e),
-            ),
-            (Err(e), _) => ReviewDatabase::Unusable(self.reason("can't be opened", &e)),
+            Err(e) => ReviewDatabase::Unusable(self.reason("can't be opened", &e)),
         }
     }
 
-    fn first_sync(&self) -> std::result::Result<(), String> {
-        self.first_sync
-            .get_or_init(|| {
-                self.root.as_ref()?;
-                match self.clone_keeps_this_database() {
-                    Ok(true) => None,
-                    Ok(false) => feed::take_in(&self.repo, self.database.as_str())
-                        .err()
-                        .map(|e| {
-                            self.reason(
-                                "aren't in this clone yet, and their first sync from the remote failed",
-                                &e,
-                            )
-                        }),
-                    Err(e) => {
-                        Some(self.reason("can't be found among this clone's databases", &e))
-                    }
+    fn first_sync(&self) -> FirstSync {
+        let Some(_) = self.root else {
+            return FirstSync::Taken;
+        };
+        let mut tried = self
+            .first_sync
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = self.clock.now();
+        match &*tried {
+            Some(FirstSyncTry::Taken) => return FirstSync::Taken,
+            Some(FirstSyncTry::Failed { at, why })
+                if now.duration_since(*at).is_none_or(|since| since < FIRST_SYNC_RETRY) =>
+            {
+                return FirstSync::Failed(why.clone());
+            }
+            _ => {}
+        }
+        match self.clone_keeps_this_database() {
+            Err(e) => {
+                FirstSync::Unusable(self.reason("can't be found among this clone's databases", &e))
+            }
+            Ok(true) => {
+                *tried = Some(FirstSyncTry::Taken);
+                FirstSync::Taken
+            }
+            Ok(false) => match feed::take_in(&self.repo, self.database.as_str()) {
+                Ok(()) => {
+                    *tried = Some(FirstSyncTry::Taken);
+                    FirstSync::Taken
                 }
-            })
-            .clone()
-            .map_or(Ok(()), Err)
+                Err(e) => {
+                    let why = self.unknown("their first sync from the remote failed", &e);
+                    *tried = Some(FirstSyncTry::Failed { at: now, why: why.clone() });
+                    FirstSync::Failed(why)
+                }
+            },
+        }
     }
 
     fn reason(&self, why: &str, e: &sidedb::Error) -> String {
@@ -438,13 +473,18 @@ impl<R: Repository> SidedbReviewStore<R> {
         )
     }
 
+    fn unknown(&self, cause: &str, e: &sidedb::Error) -> String {
+        format!(
+            "can't tell whether this project has reviews: they aren't in this clone (sidedb database {}), and {cause}: {e}",
+            self.database.as_str()
+        )
+    }
+
     fn db(&self) -> Result<Option<&Database>> {
         match self.opened() {
             ReviewDatabase::Open(db) => Ok(Some(db)),
-            ReviewDatabase::Absent => Ok(None),
-            ReviewDatabase::Unreached(why) | ReviewDatabase::Unusable(why) => {
-                Err(Error::failed(why))
-            }
+            ReviewDatabase::Absent | ReviewDatabase::Unreached(_) => Ok(None),
+            ReviewDatabase::Unusable(why) => Err(Error::failed(why)),
         }
     }
 
@@ -771,13 +811,26 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
         self.config_problems.clone()
     }
 
+    fn unreached(&self) -> Option<String> {
+        match self.opened() {
+            ReviewDatabase::Unreached(why) => Some(why),
+            _ => None,
+        }
+    }
+
     fn health(&self) -> atm_common::StoreFindings {
-        match self.db() {
-            Ok(Some(_)) => {}
-            Ok(None) => return atm_common::StoreFindings::default(),
-            Err(e) => {
+        match self.opened() {
+            ReviewDatabase::Open(_) => {}
+            ReviewDatabase::Absent => return atm_common::StoreFindings::default(),
+            ReviewDatabase::Unreached(why) => {
                 return atm_common::StoreFindings {
-                    errors: vec![e.to_string()],
+                    warnings: vec![why],
+                    ..atm_common::StoreFindings::default()
+                };
+            }
+            ReviewDatabase::Unusable(why) => {
+                return atm_common::StoreFindings {
+                    errors: vec![why],
                     ..atm_common::StoreFindings::default()
                 };
             }

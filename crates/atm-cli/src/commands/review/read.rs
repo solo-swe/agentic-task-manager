@@ -40,6 +40,9 @@ pub enum ReadCommand {
 
 #[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub(super) fn run(command: ReadCommand, ctx: Context, folder: &mut WorkingFolder) -> Result<u8> {
+    if let Some(why) = reviews::store(folder.project_as(None)?)?.unreached() {
+        return Err(atm_common::Error::failed(why));
+    }
     match command {
         ReadCommand::List {
             statuses,

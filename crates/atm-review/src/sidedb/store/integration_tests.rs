@@ -330,6 +330,33 @@ fn a_fresh_clone_reads_the_remotes_reviews_at_once_and_a_clone_with_them_opens_w
 }
 
 #[test]
+fn a_clone_whose_remote_is_out_of_reach_reads_no_reviews_says_why_and_takes_them_in_once_it_is_back_after_a_while()
+ {
+    let dir = TestDir::new();
+    let (ada_root, bo_root) = machines(dir.path());
+    let mut on_ada = store(&ada_root, &ada());
+    open_review(&mut on_ada, "First");
+    sync(&on_ada);
+    let remote = dir.path().join("remote.git");
+    let away = dir.path().join("away.git");
+    std::fs::rename(&remote, &away).unwrap();
+    let clock = Arc::new(atm_common::FixedClock::at_iso("2026-05-01T08:00:00Z"));
+    let mut on_bo = Store::open(&ProjectConfig::default().at(&bo_root), clock.clone()).unwrap();
+    on_bo.write_as(&bo());
+
+    let why = on_bo.unreached().expect("it can't tell");
+    assert!(why.contains("can't tell whether this project has reviews"), "{why}");
+    assert!(titles(&on_bo).is_empty(), "read as a project with none");
+    assert_eq!(on_bo.health().warnings, std::slice::from_ref(&why));
+
+    std::fs::rename(&away, &remote).unwrap();
+    assert_eq!(on_bo.unreached(), Some(why), "not asked again before the retry");
+    clock.advance(FIRST_SYNC_RETRY);
+    assert_eq!(on_bo.unreached(), None);
+    assert_eq!(titles(&on_bo), ["First"]);
+}
+
+#[test]
 fn reviews_opened_on_two_machines_before_either_synced_are_both_kept() {
     let dir = TestDir::new();
     let (ada_root, bo_root) = machines(dir.path());

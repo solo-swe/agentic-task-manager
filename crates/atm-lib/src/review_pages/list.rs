@@ -115,6 +115,9 @@ pub fn list_reviews(project: &Project, query: &ReviewQuery) -> Result<ReviewList
         .collect::<Result<Vec<_>>>()?
         .concat();
     let store = reviews::store(project)?;
+    if let Some(why) = store.unreached() {
+        return Err(Error::failed(why));
+    }
     let task = query.task.as_deref().filter(|t| !t.is_empty());
     let wanted = task.map(|t| reviews::task_reference(project, t));
     let no_task = matches!(wanted, Some(None));

@@ -501,6 +501,13 @@ pub trait ReviewStore {
         atm_common::StoreFindings::default()
     }
 
+    /// Why the store can't tell which reviews the project has, when it can't (its reviews aren't in this clone, and
+    /// they couldn't be fetched): its reads then answer as a project with none, so a command that only looks at
+    /// reviews on the way goes on, and one that is about reviews says this instead.
+    fn unreached(&self) -> Option<String> {
+        None
+    }
+
     /// Record a history rewrite beside the reviews (ADR-018 §4.6, §7), by its name: one of that name already there is
     /// kept as it is.
     ///

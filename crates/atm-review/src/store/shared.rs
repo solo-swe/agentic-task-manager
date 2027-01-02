@@ -170,6 +170,10 @@ macro_rules! held_store {
                 let $this = self;
                 $get.health()
             }
+            fn unreached(&self) -> Option<String> {
+                let $this = self;
+                $get.unreached()
+            }
             fn record_rewrite(
                 &mut self,
                 rewrite: &crate::code_review::Rewrite,
