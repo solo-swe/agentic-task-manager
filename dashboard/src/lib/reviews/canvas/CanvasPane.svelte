@@ -894,9 +894,10 @@
       e.preventDefault();
       stopFling();
       const unit = e.deltaMode === 1 ? lineHeight : e.deltaMode === 2 ? size.height : 1;
-      const side = e.deltaX || (e.shiftKey ? e.deltaY : 0);
+      const across = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      const side = e.shiftKey ? e.deltaY || e.deltaX : across ? e.deltaX : 0;
       if (side) scrollSide(side * unit);
-      if (!e.shiftKey) scroll(e.deltaY * unit);
+      if (!e.shiftKey && !across) scroll(e.deltaY * unit);
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);

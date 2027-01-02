@@ -82,7 +82,7 @@ Found by the review of round 5 and built in round 6, each with its case:
 
 | What today's pane did that the canvas didn't | Now |
 |---|---|
-| A long line, wrapping off, scrolled sideways | the wheel sideways (or with Shift), the arrow keys, a scroll bar under the text, a selection dragged past the text's edge, a find match far right brought into sight; the numbers stay; Split's two sides scroll together |
+| A long line, wrapping off, scrolled sideways | the wheel sideways (or with Shift; each wheel event goes the way it goes most, so a trackpad's slight drift sideways while scrolling down moves nothing sideways), the arrow keys, a scroll bar under the text, a selection dragged past the text's edge, a find match far right brought into sight; the numbers stay; Split's two sides scroll together |
 | The pane drawn again on a change of theme or mode, the code in the new colors | a change of the page's theme, mode or colors, or of the system's light and dark, draws the pane again and colors the code again |
 | A long file colored without stopping the page | the code is colored in parts of 60 lines, those on screen first, each begun 20 lines earlier so a part rarely starts inside a comment; a new file of 6,000 lines, alone: worst gap 25 to 36 ms in Chromium (4,200 ms before) |
 | Only the files near what is shown asked for (ATM-1403) | a file's patch and text are asked for within a screen of what is shown, every patch while find has a query; 300 files open with a handful of requests |
@@ -96,7 +96,10 @@ What is left, none of it a case that failed:
 - rendered Markdown blocks are rendered one by one (spacing a little off), the old side not rendered;
 - Split keeps no room for Annotations' buttons;
 - the text's right-click menu is the canvas's, not a text menu (Copy works by the keys);
-- a coloring part that begins inside a comment longer than 20 lines is colored as code until scrolled to again.
+- a coloring part that begins inside a comment longer than 20 lines is colored as code, and stays so: a part is
+  colored once;
+- Ctrl+A selects the lines of the files that have come, the others left out without a word (today's pane copies what
+  it has drawn, the same limit): it could ask for them, or say so.
 
 These were things nobody had to think of before the canvas, and there will be more: the switch waits for a list of
 everything today's pane does, gone through one by one, not only for this list.
@@ -115,6 +118,10 @@ scroll down at 1,000 px a frame asks for them as it goes: median 16.0 ms and wor
 ms and worst 32.5 ms in Chromium; the scroll back up, every file come: worst 18 to 22 ms in WebKit and 18 ms in
 Chromium. Before round 6, every file asked for at once before the scroll: worst 22 ms and 20 ms. The worst frames
 going down are the page taking a file's patch as it comes, the same work today's pane does for each file (ATM-1403).
+The 33 ms set for the long review stays the aim, and this scroll down misses it in WebKit.
+
+A new file of 6,000 lines, the longest gap while it opens, alone: Chromium none over 50 ms (today's pane 100 ms),
+WebKit 71 ms (today's pane 64 ms).
 
 ## Recommendation
 

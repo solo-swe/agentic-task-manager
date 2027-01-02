@@ -1027,7 +1027,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       await openCanvas(page, tasksServer, [
         added(
           'src/long.rs',
-          Array.from({ length: 30 }, (_, i) => LONG(i)),
+          Array.from({ length: 60 }, (_, i) => LONG(i)),
         ),
       ]);
       await loaded(page);
@@ -1048,6 +1048,11 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       await page.keyboard.press('ArrowLeft');
       await expect.poll(() => scrollX(page)).toBeLessThan(before);
       await page.screenshot({ path: test.info().outputPath('sideways.png') });
+      const still = await scrollX(page);
+      const above = await pane.getAttribute('data-above');
+      await page.mouse.wheel(12, 200);
+      await expect(pane).not.toHaveAttribute('data-above', above ?? '');
+      expect(await scrollX(page)).toBe(still);
     });
 
     test('text dragged past the right edge scrolls sideways and copies to the line’s end', async ({
