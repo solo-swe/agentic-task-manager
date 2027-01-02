@@ -776,7 +776,8 @@ can call. T-461 reviews the finished app; until then the skeleton keeps to the T
 
 - **Only the window's own pages call commands.** Each command is in the app's manifest (`build.rs`), so it needs a
   permission; the one capability (`capabilities/main.json`) gives the main window's local pages `version` and
-  `list_projects`, and no core or plugin API. A page from anywhere else, CompMD's sandbox frames included, is refused
+  `list_projects`, and no core or plugin API. `checkout` (ATM-1497) only answers the branch and commit a build of a
+  branch was made from, fixed at build time; it reads nothing. A page from anywhere else, CompMD's sandbox frames included, is refused
   (`the_main_windows_capability_lets_it_call_the_commands`).
 - **The dashboard server's policy** (I13) for the window's page: `default-src 'none'`, scripts only by hash (Tauri adds
   the hashes of the bundled page's inline scripts) plus CompMD's runtime, frames only CompMD's, `connect-src` only
