@@ -22,6 +22,8 @@ function readingOf(item: PaneItem, top: number): Reading {
       return item.row.new === null ? at('old', item.row.old ?? 0) : at('new', item.row.new);
     case 'fold':
       return at('new', item.fold.newFrom);
+    case 'block':
+      return at('new', item.from);
     case 'gap':
       return at('new', Infinity);
     case 'pending':
@@ -45,6 +47,8 @@ function distance(item: PaneItem, reading: Reading): number {
       return 0;
     case 'fold':
       return span(side === 'old' ? item.fold.oldFrom : item.fold.newFrom, item.fold.count);
+    case 'block':
+      return side === 'new' ? span(item.from, item.to - item.from + 1) : Infinity;
     case 'row': {
       const n = side === 'old' ? item.row.old : item.row.new;
       return n === null ? Infinity : Math.abs(n - line);
@@ -88,9 +92,12 @@ export class PaneViewport {
   /** The items, and their heights, in place of those before. The place goes to the item of what the reader reads:
    * its own line while it is there, else the nearest item of the same file (its pending rows, a fold holding the
    * line, the nearest line, its head), and the line is found again when it comes back; only a file gone from the
-   * review leaves the place to the item at its index */
+   * review leaves the place to the item at its index. The place's own item, changing height with its top above the
+   * pane, keeps its bottom where it is: it grows upward, so what is read below it stays */
   setItems(items: readonly PaneItem[], heights: readonly number[]) {
     const was = this.indexOf.get(this.current.id);
+    const wasHeight = was === undefined ? undefined : this.heights[was];
+    const wasId = this.current.id;
     this.items = [...items];
     this.heights = [...heights];
     this.indexOf = new Map(this.items.map((item, i) => [item.id, i]));
@@ -100,6 +107,12 @@ export class PaneViewport {
     else if (!this.indexOf.has(this.current.id)) {
       const at = Math.min(was ?? 0, this.items.length - 1);
       this.current = { id: this.items[at]?.id ?? '', top: at >= 0 && was !== undefined ? this.current.top : 0 };
+    }
+    const now = this.indexOf.get(this.current.id);
+    const grown = now !== undefined && wasHeight !== undefined ? this.heights[now] - wasHeight : 0;
+    if (this.current.id === wasId && grown && this.current.top < 0) {
+      this.current.top -= grown;
+      if (this.reading) this.reading = { ...this.reading, top: this.reading.top - grown };
     }
     this.clamp();
     if (!this.reading || !found) this.read();

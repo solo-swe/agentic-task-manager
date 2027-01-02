@@ -118,6 +118,30 @@ describe('a pane viewport', () => {
     });
   });
 
+  describe('the place’s own item changing height', () => {
+    test('with its top above the pane should grow upward, what is below it staying', () => {
+      const v = viewport([50, 50, 50, 50, 50, 50], 100);
+      v.scrollBy(70);
+      expect(v.place).toEqual({ id: 'i1', top: -20 });
+      v.setItems(gapsOf(6), [50, 250, 50, 50, 50, 50]);
+      expect([v.topOf('i1'), v.topOf('i2')]).toEqual([-220, 30]);
+    });
+
+    test('with its top in the pane should grow downward', () => {
+      const v = viewport([50, 50, 50, 50, 50, 50], 100);
+      v.show('i1', 10);
+      v.setItems(gapsOf(6), [50, 250, 50, 50, 50, 50]);
+      expect([v.topOf('i1'), v.topOf('i2')]).toEqual([10, 260]);
+    });
+
+    test('shrinking with its top above the pane should keep its bottom too', () => {
+      const v = viewport([50, 250, 50, 50, 50, 50], 100);
+      v.scrollBy(200);
+      v.setItems(gapsOf(6), [50, 100, 50, 50, 50, 50]);
+      expect(v.topOf('i2')).toBe(100);
+    });
+  });
+
   describe('what the reader reads, through new items', () => {
     const lines = (n: number, changed: number) =>
       Array.from({ length: n }, (_, i) => (i + 1 === changed ? `new ${i + 1}` : `l${i + 1}`)).join('\n') + '\n';

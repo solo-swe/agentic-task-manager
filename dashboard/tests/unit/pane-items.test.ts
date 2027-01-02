@@ -56,6 +56,26 @@ describe('the pane items', () => {
     });
   });
 
+  test('of a file shown rendered should be its head, a block for each of its blocks, and a gap', () => {
+    const doc = {
+      path: 'a.md',
+      patch: '--- a/a.md\n+++ b/a.md\n@@ -1,4 +1,4 @@\n # Title\n \n-old\n+new\n \n',
+      text: '# Title\n\nnew\n\n',
+      loaded: true,
+      changed: 2,
+      blocks: [
+        { from: 1, to: 1 },
+        { from: 3, to: 3 },
+      ],
+    };
+    expect(paneItems([doc], 'unified')).toEqual([
+      { kind: 'head', id: 'a.md#head', path: 'a.md' },
+      { kind: 'block', id: 'a.md#b1', path: 'a.md', from: 1, to: 1, changed: false },
+      { kind: 'block', id: 'a.md#b3', path: 'a.md', from: 3, to: 3, changed: true },
+      { kind: 'gap', id: 'a.md#gap', path: 'a.md' },
+    ]);
+  });
+
   test('ids should stay the same when the file comes, and differ between a line removed and the one added there', () => {
     const before = paneItems([{ ...loaded, text: null, loaded: false }], 'unified').map((i) => i.id);
     const after = paneItems([loaded], 'unified').map((i) => i.id);

@@ -146,6 +146,12 @@ function drawItem(
       ctx.fillStyle = c.muted;
       ctx.fillText('Loading…', m.gutterWidth, top + m.lineHeight / 2);
       return;
+    case 'block':
+      if (item.changed) {
+        ctx.fillStyle = c.added;
+        ctx.fillRect(m.gutterWidth - PAD, top, 3, height);
+      }
+      return;
     case 'gap':
       return;
   }

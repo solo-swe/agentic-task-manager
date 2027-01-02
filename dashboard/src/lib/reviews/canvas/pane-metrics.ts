@@ -100,6 +100,8 @@ export function heightOf(item: PaneItem, metrics: PaneMetrics): number {
       return metrics.foldHeight;
     case 'pending':
       return Math.max(1, item.lines) * metrics.lineHeight;
+    case 'block':
+      return (item.to - item.from + 1) * metrics.lineHeight;
     case 'row':
       return visualRows(item.row.text, metrics) * metrics.lineHeight;
   }

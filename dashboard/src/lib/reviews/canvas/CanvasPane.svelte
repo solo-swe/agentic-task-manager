@@ -4,7 +4,9 @@
   import type { DocumentSource } from '../../documents/source';
   import { foldKey, type DiffMode } from '../diff';
   import { drawPane, stickyHead, type PaneColors, type PaneFonts } from './pane-draw';
-  import { paneItems, type PaneFile, type PaneItem, type PaneLayout } from './pane-items';
+  import { paneItems, type PaneBlock, type PaneFile, type PaneItem, type PaneLayout } from './pane-items';
+  import { completeRequest, loadCompmd, processText, topBlocks } from '../../compmd';
+  import CompMd from '../../documents/CompMd.svelte';
   import { heightOf, measuredWidths, type PaneMetrics } from './pane-metrics';
   import { flingStep, releaseSpeed } from './pane-fling';
   import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
@@ -17,6 +19,7 @@
     sideOf,
     mode,
     wrap,
+    view = 'source',
     onwant,
     onstart,
     onat,
@@ -25,6 +28,7 @@
     sideOf: (revision: string | null) => DocumentSource | null;
     mode: DiffMode;
     wrap: boolean;
+    view?: 'source' | 'rendered';
     onwant?: (files: ViewFile[]) => void;
     onstart?: (path: string, at: LineSelection | null) => void;
     onat?: (path: string) => void;
@@ -54,16 +58,27 @@
   let open = $state.raw<ReadonlyMap<string, ReadonlySet<number>>>(new Map());
   let hovered = $state.raw<string | null>(null);
   let plus = $state.raw<{ id: string; top: number; height: number } | null>(null);
+  let blockLists = $state.raw(new Map<string, readonly PaneBlock[]>());
+  let measured = $state.raw(new Map<string, number>());
+  let shownBlocks = $state.raw<{ item: Extract<PaneItem, { kind: 'block' }>; top: number; file: ViewFile }[]>([]);
+  let blockClip = $state(0);
 
+  const MARKDOWN = /\.(md|markdown)$/i;
+  const rendersAsBlocks = (f: ViewFile) => view === 'rendered' && MARKDOWN.test(f.path) && !f.binary;
   const layout = $derived<PaneLayout>(mode === 'final' ? 'final' : 'unified');
   const paneFiles = $derived<PaneFile[]>(
-    files.map((f) => ({
-      path: f.path,
-      patch: f.binary ? null : f.patch,
-      text: texts.get(textKey(f)) ?? null,
-      loaded: texts.has(textKey(f)),
-      changed: f.added + f.removed,
-    })),
+    files.map((f) => {
+      const key = textKey(f);
+      const blocks = rendersAsBlocks(f) ? (blockLists.get(key) ?? null) : null;
+      return {
+        path: f.path,
+        patch: f.binary ? null : f.patch,
+        text: texts.get(key) ?? null,
+        loaded: texts.has(key) && (!rendersAsBlocks(f) || blocks !== null),
+        changed: f.added + f.removed,
+        blocks,
+      };
+    }),
   );
   const metrics = $derived<PaneMetrics>({
     lineHeight: LINE_HEIGHT,
@@ -78,7 +93,55 @@
     widthOf,
   });
   const items = $derived(paneItems(paneFiles, layout, open));
-  const heights = $derived(items.map((item) => heightOf(item, metrics)));
+  const heights = $derived(items.map((item) => measured.get(item.id) ?? heightOf(item, metrics)));
+  const fileOf = $derived(new Map(files.map((f) => [f.path, f])));
+
+  function measureBlock(id: string, height: number) {
+    if (height > 0 && measured.get(id) !== height) measured = new Map([...measured, [id, height]]);
+  }
+
+  $effect(() => {
+    const wanted = files.filter((f) => rendersAsBlocks(f) && texts.has(textKey(f)) && !blockLists.has(textKey(f)));
+    if (!wanted.length) return;
+    let gone = false;
+    void loadCompmd().then(async (compmd) => {
+      const found = await Promise.all(
+        wanted.map(async (f) => {
+          const text = untrack(() => texts).get(textKey(f)) ?? '';
+          const request = await completeRequest(compmd, text, { path: f.path, readText: readerOf(f) }).catch(
+            () => null,
+          );
+          const blocks = request
+            ? topBlocks(processText(compmd, text, undefined, f.path, {}, false, request).tree)
+            : [];
+          return [textKey(f), blocks] as const;
+        }),
+      );
+      if (!gone) blockLists = new Map([...untrack(() => blockLists), ...found]);
+    });
+    return () => {
+      gone = true;
+    };
+  });
+
+  const readers = $derived(new Map(files.map((f) => [f.path, readerOf(f)])));
+  const images = $derived(
+    new Map(
+      files.map((f) => {
+        const source = sideOf(f.after);
+        return [f.path, source ? (path: string) => source.imageUrl(path) : undefined];
+      }),
+    ),
+  );
+
+  function readerOf(f: ViewFile) {
+    return async (path: string) => {
+      const result = await sideOf(f.after)
+        ?.load(path)
+        .catch(() => null);
+      return result && 'document' in result ? result.document.text : null;
+    };
+  }
   const pending = $derived(items.filter((item) => item.kind === 'pending').length);
   const picked = $derived(pickedRows(items, pick));
   const lines = $derived(selectionOf(picked));
@@ -130,6 +193,7 @@
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const width = size.width - SCROLLBAR;
     drawn = viewport.visible();
+    placeBlocks();
     drawPane(ctx, drawn, { width, height: size.height }, metrics, colors(), fonts(), {
       picked: new Set(picked.map((row) => row.id)),
       selected: (row) => selectedSpans(items, selection, row, metrics),
@@ -149,8 +213,23 @@
     host?.setAttribute('data-above', String(Math.round(above)));
     host?.setAttribute('data-pending', String(pending));
     host?.setAttribute('data-gutter', String(metrics.gutterWidth));
+    const middle = viewport.at(size.height / 2);
+    if (middle) host?.setAttribute('data-middle', `${middle.item.id} ${Math.round(middle.top)}`);
   }
   let reported: string | null = null;
+
+  function placeBlocks() {
+    const sticky = stickyHead(drawn, metrics);
+    blockClip = sticky ? Math.max(0, sticky.top + metrics.headHeight) : 0;
+    const next = drawn.flatMap((p) => {
+      const file = fileOf.get(p.item.path);
+      return p.item.kind === 'block' && file ? [{ item: p.item, top: p.top, file }] : [];
+    });
+    const same =
+      next.length === shownBlocks.length &&
+      next.every((b, i) => b.item === shownBlocks[i].item && b.top === shownBlocks[i].top);
+    if (!same) shownBlocks = next;
+  }
   let drawn: PlacedItem[] = [];
 
   function seenAt(y: number): PlacedItem | null {
@@ -494,6 +573,28 @@
     onpointercancel={pressUp}
     onpointerleave={pressLeave}
   ></canvas>
+  {#if shownBlocks.length}
+    <div class="canvas-blocks" style:clip-path="inset({blockClip}px 0 0 0)" style:right="{SCROLLBAR}px">
+      {#each shownBlocks as b (b.item.id)}
+        <div
+          class="canvas-block doc-sheet"
+          data-block={b.item.id}
+          style:top="{b.top}px"
+          style:left="{metrics.gutterWidth}px"
+          style:width="{metrics.textWidth}px"
+          bind:offsetHeight={() => measured.get(b.item.id) ?? 0, (h) => measureBlock(b.item.id, h)}
+        >
+          <CompMd
+            text={texts.get(textKey(b.file)) ?? ''}
+            path={b.file.path}
+            only={[b.item.from, b.item.to]}
+            imageUrl={images.get(b.file.path)}
+            readText={readers.get(b.file.path)}
+          />
+        </div>
+      {/each}
+    </div>
+  {/if}
   {#if plus && onstart}
     <button
       class="canvas-plus"
@@ -533,6 +634,18 @@
     inset: 0;
     display: block;
     touch-action: none;
+  }
+  .canvas-blocks {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    pointer-events: none;
+  }
+  .canvas-block {
+    position: absolute;
+    display: flow-root;
+    pointer-events: auto;
   }
   .canvas-plus {
     position: absolute;

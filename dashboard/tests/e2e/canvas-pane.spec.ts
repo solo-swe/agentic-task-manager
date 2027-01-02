@@ -69,13 +69,17 @@ async function openCanvas(
   files: ReturnType<typeof longReview>,
   wrap = false,
   query = '',
+  view: 'source' | 'rendered' = 'source',
 ) {
   await page.addInitScript(
-    ([wrapped]) => {
-      localStorage.setItem('atm-review-layout', JSON.stringify({ canvas: true, mode: 'unified', wrap: wrapped }));
+    ([wrapped, shown]) => {
+      localStorage.setItem(
+        'atm-review-layout',
+        JSON.stringify({ canvas: true, mode: 'unified', wrap: wrapped, view: shown }),
+      );
       sessionStorage.setItem('atm-review-sidebars:r2', '[]');
     },
-    [wrap],
+    [wrap, view] as const,
   );
   tasksServer.setReviews({
     reviews: [{ review: header, branch: 'dev/1', chains: 0, open: 0, needs_you: true }],
@@ -104,7 +108,8 @@ async function openCanvas(
     you: 'Ana',
   });
   for (const f of files) {
-    tasksServer.setRevisionDocument('head1', projectDocument(f.path, f.text, { kind: 'code', language: 'rust' }));
+    const kind = f.path.endsWith('.md') ? { kind: 'markdown' } : { kind: 'code', language: 'rust' };
+    tasksServer.setRevisionDocument('head1', projectDocument(f.path, f.text, kind));
     tasksServer.setRevisionDocument('base1', projectDocument(f.path, 'line 1\nline 2\nline 3\n', { kind: 'code' }));
   }
   await openDashboard(page, tasksServer, 'standard', { tab: 'reviews' });
@@ -308,6 +313,74 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       });
       await page.keyboard.press('ControlOrMeta+C');
       await expect(page.locator('body')).toHaveAttribute('data-copied', 'false');
+    });
+  });
+
+  test.describe('rendered', () => {
+    const TALL =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#888"/></svg>';
+    const guide = () =>
+      added('docs/guide.md', [
+        '# Guide',
+        '',
+        '![a tall picture](tall.svg)',
+        '',
+        ...Array.from({ length: 40 }, (_, i) => [`Paragraph ${i + 1} of the guide, long enough to read.`, '']).flat(),
+      ]);
+
+    const scrollUp = (page: Page, frames: number, until: string | null) =>
+      page.evaluate(
+        async ([count, stop]) => {
+          const pane = document.querySelector<HTMLElement>('.canvas-pane')!;
+          const jumps: string[] = [];
+          let was = pane.dataset.middle ?? '';
+          for (let i = 0; i < count; i++) {
+            pane.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, bubbles: true, cancelable: true }));
+            await new Promise(requestAnimationFrame);
+            const now = pane.dataset.middle ?? '';
+            const [a, b] = [was.split(' '), now.split(' ')];
+            const atTop = pane.dataset.above === '0';
+            if (!atTop && a[0] === b[0] && Math.abs(Number(b[1]) - Number(a[1]) - 10) > 1)
+              jumps.push(`${was} -> ${now}`);
+            was = now;
+            if (stop && pane.dataset.place?.startsWith(stop)) break;
+          }
+          return { jumps, place: pane.dataset.place ?? '' };
+        },
+        [frames, until] as const,
+      );
+
+    test('a picture finishing above the line read, scrolling up, moves it not', async ({ page, tasksServer }) => {
+      tasksServer.setImage('docs/tall.svg', 'image/svg+xml', Buffer.from(TALL), 'head1');
+      await page.route('**/tall.svg*', async (route) => {
+        await new Promise((done) => setTimeout(done, 800));
+        await route.continue();
+      });
+      await openCanvas(page, tasksServer, [guide()], false, '', 'rendered');
+      await loaded(page);
+      await expect(page.locator('.canvas-block').first()).toBeVisible();
+      await page.locator('.canvas-pane').focus();
+      await page.keyboard.press('End');
+      const up = await scrollUp(page, 600, 'docs/guide.md#b3 -');
+      expect(up.jumps).toEqual([]);
+      expect(up.place).toMatch(/^docs\/guide\.md#b3 -/);
+      const pane = page.locator('.canvas-pane');
+      const middle = await pane.getAttribute('data-middle');
+      await expect
+        .poll(() =>
+          page
+            .locator('[data-block="docs/guide.md#b3"] img')
+            .evaluate((img: HTMLImageElement) => img.complete && img.naturalHeight > 0),
+        )
+        .toBe(true);
+      await expect
+        .poll(() => page.locator('[data-block="docs/guide.md#b3"]').evaluate((el: HTMLElement) => el.offsetHeight))
+        .toBeGreaterThan(300);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect(await pane.getAttribute('data-middle')).toBe(middle);
+      const rest = await scrollUp(page, 200, 'docs/guide.md#head 0');
+      expect(rest.jumps).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath('rendered.png') });
     });
   });
 

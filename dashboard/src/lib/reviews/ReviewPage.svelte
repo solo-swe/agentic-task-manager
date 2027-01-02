@@ -1120,6 +1120,7 @@
           {sideOf}
           {mode}
           {wrap}
+          view={rendered}
           {onwant}
           onstart={(path, at) => void startThread(path, at)}
           onat={(path) => (atFile = path)}

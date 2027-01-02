@@ -47,6 +47,25 @@ one column; another round of the review kept the earlier round's texts.
 **Not built:** highlighting, zoom, the keys between changes and between files, rendered Markdown, split view, threads
 in the diff.
 
+## Nothing given up: each part built on the canvas
+
+Each part the canvas would give up, built with our own code on the same model, one at a time. What counts as it
+holding is set before it is built.
+
+| Part | What counts as holding | Result |
+|---|---|---|
+| Text: select by dragging on it, copy (Ctrl+C, the menu's Copy) | the copy equals the files' text: a wrapped line stays one line, tabs kept, a selection over two files leaves their heads out, a drag past the edge over more than two screens copies from where it began; Escape clears it | held in both engines. A press on the line numbers picks lines for a comment, a press on the text selects text, as today's pane. One function cuts a line, so a press, a selection and the height read the same cuts |
+| The rendered Markdown side | a picture finishing above the line read, while scrolling up, moves the line read not; every frame scrolled moves the line at the middle by exactly the scroll | held: 300 of 300 in WebKit at 16 workers, and in Chromium. Each top-level block is an item, drawn as DOM laid over the canvas at the model's places, its height estimated from its lines until measured. The model needed one more rule: the place's own item, partly above the pane, grows upward |
+| Find | the same matches and count as today's find, folded lines and files not loaded yet included | to do |
+| Highlighting | the same colors as today for the same file; no frame over 33 ms while the long review is colored | to do |
+| Accessibility | a screen reader is given each line with its number and whether it was added or removed; the keyboard reaches everything the mouse does | to do |
+| Threads in the diff, Annotations beside the line numbers | the marks and comment boxes as today, a comment box opening moving nothing above it | to do |
+| Split view | the old and new sides of each hunk side by side, the same cases as Unified | to do |
+| Zoom, the keys between changes, comments and files, images in a diff | as today | to do |
+
+Not yet like today's rendered side: each block is rendered alone, so the document's heading sizes and spacing
+between blocks differ a little, and only the new side is shown.
+
 ## What the canvas gives up
 
 What the browser does for text in the DOM, the canvas must do itself:
