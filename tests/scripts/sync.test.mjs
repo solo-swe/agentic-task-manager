@@ -35,11 +35,24 @@ test('a task added in one clone is in the other once both sync', () => {
     git(['add', '.agentic-task-manager'], one);
     git(['commit', '-q', '-m', 'setup'], one);
     git(['push', '-q', 'origin', 'main'], one);
+    const synced = runAtm(['sync'], one, AGENT);
+    assert.equal(synced.code, 0, synced.stderr);
     assert.equal(
-      atm(one, ['sync']),
+      synced.stdout,
       'Tasks: synced with the remote.\nReviews: nothing to sync, the review store holds no reviews yet.\n',
     );
-    assert.deepEqual(JSON.parse(atm(one, ['sync', '--json'])), {
+    const steps = synced.stderr.split('\n').filter(Boolean);
+    assert.deepEqual(steps.slice(0, 3), [
+      'Checking whether the project moved upstream...',
+      'Syncing the tasks with the remote...',
+      'Syncing the reviews with the remote...',
+    ]);
+    assert.match(steps.at(-1), /^Took: the upstream \d+\.\d s, the tasks \d+\.\d s, the reviews \d+\.\d s\.$/);
+    assert.doesNotMatch(synced.stderr, /\x1b/, 'no escape codes without a terminal');
+    const json = runAtm(['sync', '--json'], one, AGENT);
+    assert.equal(json.code, 0, json.stderr);
+    assert.doesNotMatch(json.stderr, /Syncing|Took:/);
+    assert.deepEqual(JSON.parse(json.stdout), {
       tasks: { outcome: 'synced' },
       reviews: { outcome: 'nothing_to_sync', why: 'the review store holds no reviews yet' },
       followed: null,

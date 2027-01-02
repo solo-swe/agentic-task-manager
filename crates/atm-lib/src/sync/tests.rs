@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
 use atm_common::Error;
@@ -5,7 +6,7 @@ use atm_common::sync_status::{SyncOutcome, SyncStatus, SyncUrgency, WriteQueue};
 use atm_db::MemoryStore;
 use serde_json::json;
 
-use super::{report_of, sync};
+use super::{SyncProgress, SyncStep, report_of, sync, sync_with_upstream};
 use crate::runtime::MemoryRuntime;
 
 fn empty() -> MemoryStore {
@@ -16,7 +17,7 @@ fn empty() -> MemoryStore {
 fn each_store_answers_what_it_did_now_or_when_due() {
     let project = MemoryRuntime::of(empty()).open("p1");
     for urgency in [SyncUrgency::Now, SyncUrgency::WhenDue] {
-        let report = sync(&project, urgency).unwrap();
+        let report = sync(&project, urgency, &()).unwrap();
         assert!(matches!(report.tasks, SyncOutcome::NothingToSync(_)));
         assert!(matches!(report.reviews, SyncOutcome::NothingToSync(_)));
         assert_eq!(
@@ -37,10 +38,50 @@ fn reviews_failing_after_the_tasks_synced_should_be_synced_still_and_say_the_tas
     let project = MemoryRuntime::of(tasks)
         .with_reviews("p1", Arc::new(Mutex::new(reviews)))
         .open("p1");
-    let refused = sync(&project, SyncUrgency::Now).unwrap_err();
+    let steps = StepLog::default();
+    let refused = sync(&project, SyncUrgency::Now, &steps).unwrap_err();
     assert_eq!(
         refused.to_string(),
         "the tasks synced with the remote, but the reviews didn't: the remote refused"
+    );
+    assert_eq!(
+        steps.0.into_inner(),
+        [
+            ("started", SyncStep::Tasks),
+            ("finished", SyncStep::Tasks),
+            ("started", SyncStep::Reviews),
+            ("finished", SyncStep::Reviews),
+        ]
+    );
+}
+
+#[derive(Default)]
+struct StepLog(RefCell<Vec<(&'static str, SyncStep)>>);
+
+impl SyncProgress for StepLog {
+    fn started(&self, step: SyncStep) {
+        self.0.borrow_mut().push(("started", step));
+    }
+    fn finished(&self, step: SyncStep) {
+        self.0.borrow_mut().push(("finished", step));
+    }
+}
+
+#[test]
+fn a_sync_with_the_upstream_should_tell_each_step_as_it_starts_and_ends_in_order() {
+    let project = MemoryRuntime::of(empty()).open("p1");
+    let steps = StepLog::default();
+    sync_with_upstream(&project, &steps).unwrap();
+    assert_eq!(
+        steps.0.into_inner(),
+        [
+            ("started", SyncStep::Upstream),
+            ("finished", SyncStep::Upstream),
+            ("started", SyncStep::Tasks),
+            ("finished", SyncStep::Tasks),
+            ("started", SyncStep::Reviews),
+            ("finished", SyncStep::Reviews),
+        ]
     );
 }
 

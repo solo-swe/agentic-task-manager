@@ -680,11 +680,11 @@ pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
         return Ok(());
     }
     let project = folder.project()?;
-    let report = atm_lib::sync::sync_with_upstream(project)?;
     if ctx.json {
-        print_json(&report);
+        print_json(&atm_lib::sync::sync_with_upstream(project, &())?);
         return Ok(());
     }
+    let report = synced_showing_progress(project)?;
     if let Some(followed) = &report.followed {
         say!(
             project,
@@ -701,6 +701,26 @@ pub fn sync(ctx: Context, folder: &mut WorkingFolder) -> Result<()> {
     Ok(())
 }
 
+fn synced_showing_progress(project: &Project) -> Result<atm_lib::sync::SyncReport> {
+    let progress = SyncProgressLine::default();
+    let report = std::thread::scope(|scope| {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        let shown = &progress;
+        scope.spawn(move || {
+            while stopped.recv_timeout(std::time::Duration::from_secs(1))
+                == Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            {
+                shown.tick();
+            }
+        });
+        let report = atm_lib::sync::sync_with_upstream(project, &progress);
+        drop(stop);
+        report
+    });
+    progress.end();
+    report
+}
+
 fn sentence(line: &str) -> String {
     let mut chars = line.chars();
     chars.next().map_or_else(String::new, |first| {
@@ -714,6 +734,9 @@ fn sync_line(what: &str, outcome: SyncOutcome) -> String {
         SyncOutcome::NothingToSync(why) => format!("{what}: nothing to sync, {why}."),
     }
 }
+
+mod sync_progress;
+use sync_progress::SyncProgressLine;
 
 #[cfg(test)]
 mod tests;

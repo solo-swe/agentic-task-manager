@@ -41,14 +41,33 @@ fn finished() -> WorkingFolder<'static> {
 fn sync_says_what_each_store_did_and_its_dry_run_does_nothing() {
     let mut f = finished();
     super::sync(TEXT, &mut f).unwrap();
+    let (said, steps) = crate::output::printed();
     assert_eq!(
-        printed(),
+        said,
         "Tasks: nothing to sync, this store keeps nothing to sync.\n\
          Reviews: nothing to sync, this review store keeps nothing to sync.\n"
     );
-    super::sync(JSON, &mut f).unwrap();
+    let steps: Vec<&str> = steps.lines().collect();
     assert_eq!(
-        serde_json::from_str::<Value>(&printed()).unwrap(),
+        steps[..3],
+        [
+            "Checking whether the project moved upstream...",
+            "Syncing the tasks with the remote...",
+            "Syncing the reviews with the remote...",
+        ]
+    );
+    assert!(
+        steps[3].starts_with("Took: the upstream ")
+            && steps[3].contains(", the tasks ")
+            && steps[3].contains(", the reviews "),
+        "{steps:?}"
+    );
+    assert_eq!(steps.len(), 4, "{steps:?}");
+    super::sync(JSON, &mut f).unwrap();
+    let (said, steps) = crate::output::printed();
+    assert_eq!(steps, "", "no progress with --json");
+    assert_eq!(
+        serde_json::from_str::<Value>(&said).unwrap(),
         json!({
             "tasks": {"outcome": "nothing_to_sync", "why": "this store keeps nothing to sync"},
             "reviews": {"outcome": "nothing_to_sync", "why": "this review store keeps nothing to sync"},
