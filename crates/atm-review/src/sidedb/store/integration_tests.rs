@@ -54,7 +54,7 @@ fn store(root: &Path, who: &Actor) -> Store {
 }
 
 fn sync(store: &Store) {
-    let db = store.db().expect("a database to sync");
+    let db = store.db().unwrap().expect("a database to sync");
     db.sync_with(&SyncOptions::new().now()).unwrap();
 }
 

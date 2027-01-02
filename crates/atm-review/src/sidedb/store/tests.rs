@@ -38,7 +38,7 @@ fn an_empty_store_lists_and_finds_nothing() {
 fn keeping_a_store_with_no_reviews_yet_synced_should_hold_nothing_and_make_no_database() {
     let store = store();
     assert!(store.keep_synced().unwrap().is_none());
-    assert!(store.db().is_none(), "no database was made");
+    assert!(store.db().unwrap().is_none(), "no database was made");
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn its_database_is_made_by_its_first_write_or_subscription() {
     assert_eq!(store.list(&ReviewFilter::default()).unwrap().len(), 1);
     let followed = store_in(InMemoryRepository::new());
     drop(followed.subscribe(Arc::new(|| {})).unwrap());
-    assert!(followed.db().is_some());
+    assert!(followed.db().unwrap().is_some());
     let mut rewritten = store_in(InMemoryRepository::new());
     rewritten.record_rewrite(&rewrite()).unwrap();
     assert_eq!(rewritten.rewrites().unwrap(), [rewrite()]);
@@ -453,7 +453,7 @@ fn each_write_is_recorded_by_atms_actor() {
     let mut store = store();
     store.write_as(&Actor::named("Ada"));
     keep_review(&mut store, "One");
-    let db = store.db().unwrap();
+    let db = store.db().unwrap().unwrap();
     for update in db.changes(&ChangesQuery::new()).unwrap() {
         if let Update::Item { item, .. } = update.unwrap() {
             assert_eq!(item.created_by().map(|a| a.name.as_str()), Some("Ada"));

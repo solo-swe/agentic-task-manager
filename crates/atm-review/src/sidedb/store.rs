@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, Once, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use atm_common::project_config::{REVIEWS_DATABASE_KEY, REVIEWS_SYNC_INTERVAL_KEY};
 use atm_common::review::ChainId;
@@ -279,6 +279,15 @@ impl KeptDatabase {
     }
 }
 
+/// The reviews' database as opening it found it: open; not there yet; not in the clone, with why it couldn't be taken
+/// in from the remote; or there and not to be used, with why.
+enum ReviewDatabase<'a> {
+    Open(&'a Database),
+    Absent,
+    Unreached(String),
+    Unusable(String),
+}
+
 /// A project's reviews as items of one database in a sidedb repository (a clone's, or one in memory for tests).
 pub struct SidedbReviewStore<R: Repository> {
     repo: R,
@@ -290,7 +299,7 @@ pub struct SidedbReviewStore<R: Repository> {
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
     db: OnceLock<Database>,
-    first_sync: Once,
+    first_sync: OnceLock<Option<String>>,
     snapshot: Arc<Mutex<ItemSnapshot>>,
 }
 
@@ -357,7 +366,7 @@ impl<R: Repository> SidedbReviewStore<R> {
             interval: None,
             config_problems: Vec::new(),
             db: OnceLock::new(),
-            first_sync: Once::new(),
+            first_sync: OnceLock::new(),
             snapshot: Arc::default(),
         }
     }
@@ -378,46 +387,87 @@ impl<R: Repository> SidedbReviewStore<R> {
         })
     }
 
-    fn db(&self) -> Option<&Database> {
+    fn opened(&self) -> ReviewDatabase<'_> {
         if let Some(db) = self.db.get() {
-            return Some(db);
+            return ReviewDatabase::Open(db);
         }
-        if !self.clone_keeps_a_database() {
-            self.first_sync.call_once(|| {
-                let _syncing = phase("sidedb reviews open: the first sync");
-                if let Ok(reports) = self.repo.sync_with(&SyncOptions::new().now()) {
-                    reports.for_each(drop);
-                }
-            });
-        }
+        let taken = self.first_sync();
         let opening = phase("sidedb reviews open: the database");
-        let db = feed::manual(&self.repo, self.database.as_str()).ok()?;
+        let opened = feed::manual(&self.repo, self.database.as_str());
         drop(opening);
-        Some(self.hold(db))
+        match (opened, taken) {
+            (Ok(db), Ok(())) => ReviewDatabase::Open(self.hold(db)),
+            (Ok(_) | Err(sidedb::Error::DatabaseNotFound(_)), Err(why)) => {
+                ReviewDatabase::Unreached(why)
+            }
+            (Err(sidedb::Error::DatabaseNotFound(_)), Ok(())) => ReviewDatabase::Absent,
+            (Err(e @ sidedb::Error::Transport(_)), _) => ReviewDatabase::Unreached(
+                self.reason("aren't in this clone, and their remote can't be reached", &e),
+            ),
+            (Err(e), _) => ReviewDatabase::Unusable(self.reason("can't be opened", &e)),
+        }
     }
 
-    fn clone_keeps_a_database(&self) -> bool {
+    fn first_sync(&self) -> std::result::Result<(), String> {
+        self.first_sync
+            .get_or_init(|| {
+                self.root.as_ref()?;
+                match self.clone_keeps_this_database() {
+                    Ok(true) => None,
+                    Ok(false) => feed::take_in(&self.repo, self.database.as_str())
+                        .err()
+                        .map(|e| {
+                            self.reason(
+                                "aren't in this clone yet, and their first sync from the remote failed",
+                                &e,
+                            )
+                        }),
+                    Err(e) => {
+                        Some(self.reason("can't be found among this clone's databases", &e))
+                    }
+                }
+            })
+            .clone()
+            .map_or(Ok(()), Err)
+    }
+
+    fn reason(&self, why: &str, e: &sidedb::Error) -> String {
+        format!(
+            "the reviews (sidedb database {}) {why}: {e}",
+            self.database.as_str()
+        )
+    }
+
+    fn db(&self) -> Result<Option<&Database>> {
+        match self.opened() {
+            ReviewDatabase::Open(db) => Ok(Some(db)),
+            ReviewDatabase::Absent => Ok(None),
+            ReviewDatabase::Unreached(why) | ReviewDatabase::Unusable(why) => {
+                Err(Error::failed(why))
+            }
+        }
+    }
+
+    fn clone_keeps_this_database(&self) -> sidedb::Result<bool> {
         let known = self.root.as_ref().map(|root| KeptDatabase {
             root: root.clone(),
             database: self.database.as_str().to_owned(),
         });
         if known.as_ref().is_some_and(KeptDatabase::known) {
-            return true;
+            return Ok(true);
         }
-        let _listing = phase("sidedb reviews open: the kept databases listed");
-        let kept = self
-            .repo
-            .status()
-            .is_ok_and(|mut kept| kept.next().is_some());
+        let kept = feed::keeps(&self.repo, self.database.as_str())?;
         if kept && let Some(known) = known {
             known.remember();
         }
-        kept
+        Ok(kept)
     }
 
     fn database(&self) -> Result<&Database> {
-        if let Some(db) = self.db() {
-            return Ok(db);
+        match self.opened() {
+            ReviewDatabase::Open(db) => return Ok(db),
+            ReviewDatabase::Unusable(why) => return Err(Error::failed(why)),
+            ReviewDatabase::Absent | ReviewDatabase::Unreached(_) => {}
         }
         let created = self
             .repo
@@ -436,7 +486,7 @@ impl<R: Repository> SidedbReviewStore<R> {
             .snapshot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(db) = self.db() {
+        if let Some(db) = self.db()? {
             let _reading = phase("sidedb reviews read: the feed's changes");
             snapshot.refresh(db)?;
         }
@@ -470,7 +520,7 @@ impl<R: Repository> SidedbReviewStore<R> {
 
     fn reviews_where(&self, asked: &Query) -> Result<ItemSnapshot> {
         let mut found = ItemSnapshot::default();
-        let Some(db) = self.db() else {
+        let Some(db) = self.db()? else {
             return Ok(found);
         };
         let _reading = phase("sidedb reviews read: the reviews asked for");
@@ -722,8 +772,15 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
     }
 
     fn health(&self) -> atm_common::StoreFindings {
-        if self.db().is_none() {
-            return atm_common::StoreFindings::default();
+        match self.db() {
+            Ok(Some(_)) => {}
+            Ok(None) => return atm_common::StoreFindings::default(),
+            Err(e) => {
+                return atm_common::StoreFindings {
+                    errors: vec![e.to_string()],
+                    ..atm_common::StoreFindings::default()
+                };
+            }
         }
         atm_fs::sidedb::health::findings(
             &self.repo,
@@ -736,7 +793,7 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
 
     fn sync(&self, urgency: SyncUrgency) -> Result<SyncOutcome> {
         let db = match urgency {
-            SyncUrgency::Now => self.db(),
+            SyncUrgency::Now => self.db()?,
             SyncUrgency::WhenDue => self.db.get(),
         };
         let Some(db) = db else {
@@ -757,7 +814,7 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
     }
 
     fn keep_synced(&self) -> Result<Option<Subscription>> {
-        if self.db().is_none() {
+        if self.db()?.is_none() {
             return Ok(None);
         }
         let start = self.read(|snapshot| snapshot.cursor)?;
@@ -916,7 +973,7 @@ impl<R: Repository> ReviewStore for SidedbReviewStore<R> {
     }
 
     fn revision(&self) -> Revision {
-        self.db().and_then(|db| db.cursor().ok()).map_or_else(
+        self.db().ok().flatten().and_then(|db| db.cursor().ok()).map_or_else(
             || Revision::counted(0),
             |c| Revision::of_text(&c.to_string()),
         )

@@ -104,6 +104,66 @@ test('a write stays in its clone until atm sync sends it', () => {
   }
 });
 
+test('a database a clone lacks is taken in at its first read, nothing of its other databases sent, and a remote out of reach is named', () => {
+  const remote = tempDir('atm-sync-remote-');
+  const dir = tempDir('atm-sync-');
+  git(['init', '-q', '--bare', '-b', 'main', remote], remote);
+  const config = (database) =>
+    `store = sidedb\nvcs = git\nreviews = sidedb\nstore.database = ${database}\nstore.sync_interval = 86400\n`;
+  const one = makeProject({
+    files: {
+      '.agentic-task-manager/config': config('first'),
+      'meta.json': { project: 'Taken', key: 'TAK', review: 'none' },
+    },
+    git: true,
+  });
+  const clone = (name) => {
+    const at = path.join(dir, name);
+    git(['clone', '-q', remote, at], dir);
+    git(['config', 'user.email', `${name}@example.com`], at);
+    git(['config', 'user.name', `atm ${name}`], at);
+    return at;
+  };
+  try {
+    git(['remote', 'add', 'origin', remote], one);
+    atm(one, ['db', 'init', '--meta-file', 'meta.json']);
+    atm(one, ['task', 'add', '--name', 'First', '--type', 'feature']);
+    git(['add', '.agentic-task-manager'], one);
+    git(['commit', '-q', '-m', 'setup'], one);
+    git(['push', '-q', 'origin', 'main'], one);
+    atm(one, ['sync']);
+
+    const two = clone('two');
+    assert.deepEqual(names(two), ['First']);
+    atm(two, ['task', 'add', '--name', 'Unsent', '--type', 'feature']);
+
+    fs.writeFileSync(path.join(one, '.agentic-task-manager', 'config'), config('later'));
+    atm(one, ['db', 'init', '--meta-file', 'meta.json']);
+    atm(one, ['task', 'add', '--name', 'In later', '--type', 'feature']);
+    atm(one, ['sync']);
+
+    fs.writeFileSync(path.join(two, '.agentic-task-manager', 'config'), config('later'));
+    assert.deepEqual(names(two), ['In later']);
+    assert.deepEqual(names(clone('three')), ['First'], 'what two hadn’t sent of first stays in two');
+
+    const four = clone('four');
+    git(['remote', 'set-url', 'origin', path.join(dir, 'gone.git')], four);
+    const offline = runAtm(['task', 'list'], four, AGENT);
+    assert.notEqual(offline.code, 0);
+    assert.match(offline.stderr, /sidedb database first\) isn't in this clone/);
+    const noReviews = runAtm(['review', 'list'], four, AGENT);
+    assert.notEqual(noReviews.code, 0, noReviews.stdout);
+    assert.match(noReviews.stderr, /the reviews \(sidedb database [^)]+\) aren't in this clone/);
+    git(['remote', 'set-url', 'origin', remote], four);
+    assert.deepEqual(names(four), ['First']);
+    atm(four, ['review', 'list']);
+  } finally {
+    removeDir(one);
+    removeDir(dir);
+    removeDir(remote);
+  }
+});
+
 test('two clones that each started the store before either synced merge at their syncs', () => {
   const remote = tempDir('atm-sync-remote-');
   const dir = tempDir('atm-sync-');
