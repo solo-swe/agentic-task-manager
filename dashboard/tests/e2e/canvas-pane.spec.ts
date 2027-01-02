@@ -38,7 +38,13 @@ function changeAfterUnchanged(unchanged: number) {
   return [{ path, patch, text: lines.join('\n') + '\n' }];
 }
 
-async function openCanvas(page: Page, tasksServer: TasksServer, files: ReturnType<typeof longReview>, wrap = false) {
+async function openCanvas(
+  page: Page,
+  tasksServer: TasksServer,
+  files: ReturnType<typeof longReview>,
+  wrap = false,
+  query = '',
+) {
   await page.addInitScript(
     ([wrapped]) => {
       localStorage.setItem('atm-review-layout', JSON.stringify({ canvas: true, mode: 'unified', wrap: wrapped }));
@@ -77,7 +83,7 @@ async function openCanvas(page: Page, tasksServer: TasksServer, files: ReturnTyp
     tasksServer.setRevisionDocument('base1', projectDocument(f.path, 'line 1\nline 2\nline 3\n', { kind: 'code' }));
   }
   await openDashboard(page, tasksServer, 'standard', { tab: 'reviews' });
-  await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+  await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2${query}`);
   await expect(page.locator('.canvas-pane canvas')).toBeVisible();
 }
 
@@ -103,15 +109,23 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
   });
 
-  test('wrapped, a long line takes as many rows as it fills', async ({ page, tasksServer }) => {
-    await openCanvas(page, tasksServer, longReview(3, 40), true);
-    await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
-    await page.screenshot({ path: test.info().outputPath('wrapped.png') });
-  });
-
   const HEAD = 36;
   const ROW = 20;
   const rowY = (line: number) => HEAD + (line - 1) * ROW + ROW / 2;
+
+  for (const wrap of [true, false]) {
+    test(`${wrap ? 'wrapped, a long line takes as many rows as it fills' : 'unwrapped, a long line takes one row'}`, async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, longReview(3, 40), wrap);
+      await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+      const box = (await page.locator('.canvas-pane').boundingBox())!;
+      await page.mouse.click(box.x + 200, box.y + rowY(5));
+      await expect(page.locator('.canvas-pane')).toHaveAttribute('data-picked', wrap ? 'new 4-4' : 'new 5-5');
+      await page.screenshot({ path: test.info().outputPath('wrapped.png') });
+    });
+  }
 
   for (const wrap of [false, true]) {
     test(`${wrap ? 'wrapped, ' : ''}a press and a drag pick lines, and the + opens a comment on them with no line moving`, async ({
@@ -184,6 +198,11 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await expect.poll(() => place(page)).toBe(`src/f000.rs#n61 ${HEAD + FOLD}`);
     await page.mouse.wheel(0, -ROW * 3);
     await expect.poll(() => place(page)).toBe('src/f000.rs#n55 0');
+  });
+
+  test('opened at a file’s address shows that file at the top', async ({ page, tasksServer }) => {
+    await openCanvas(page, tasksServer, longReview(30, 40), false, '?file=src/f020.rs');
+    await expect.poll(() => place(page)).toBe('src/f020.rs#head 0');
   });
 
   test('a jump to a file puts its head at the top, and the files coming above it move it not', async ({

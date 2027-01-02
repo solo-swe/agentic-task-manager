@@ -5,7 +5,7 @@
   import { foldKey, type DiffMode } from '../diff';
   import { drawPane, stickyHead, type PaneColors, type PaneFonts } from './pane-draw';
   import { paneItems, type PaneFile, type PaneItem, type PaneLayout } from './pane-items';
-  import { heightOf, type PaneMetrics } from './pane-metrics';
+  import { heightOf, measuredWidths, type PaneMetrics } from './pane-metrics';
   import { flingStep, releaseSpeed } from './pane-fling';
   import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
   import { PaneViewport, type PlacedItem } from './pane-viewport';
@@ -36,6 +36,7 @@
   }
 
   const LOAD_AT_ONCE = 6;
+  const textKey = (f: ViewFile) => `${f.after ?? ''}:${f.path}`;
   const FONT_SIZE = 12;
   const LINE_HEIGHT = 20;
   const SCROLLBAR = 10;
@@ -44,6 +45,7 @@
   let canvas = $state<HTMLCanvasElement>();
   let size = $state({ width: 0, height: 0 });
   let charWidth = $state(0);
+  let widthOf = $state.raw((cluster: string) => [...cluster].length * (charWidth || FONT_SIZE * 0.6));
   let texts = $state.raw(new Map<string, string | null>());
   let thumb = $state({ top: 0, height: 0, shown: false });
   let pick = $state.raw<PanePick | null>(null);
@@ -56,8 +58,8 @@
     files.map((f) => ({
       path: f.path,
       patch: f.binary ? null : f.patch,
-      text: texts.get(f.path) ?? null,
-      loaded: texts.has(f.path),
+      text: texts.get(textKey(f)) ?? null,
+      loaded: texts.has(textKey(f)),
       changed: f.added + f.removed,
     })),
   );
@@ -71,6 +73,7 @@
     textWidth: Math.max(1, size.width - SCROLLBAR - Math.round((charWidth || FONT_SIZE * 0.6) * 12 + 16) - 8),
     wrap,
     tabSize: 4,
+    widthOf,
   });
   const items = $derived(paneItems(paneFiles, layout, open));
   const heights = $derived(items.map((item) => heightOf(item, metrics)));
@@ -176,13 +179,13 @@
   });
 
   $effect(() => {
-    const el = canvas;
-    if (!el) return;
+    if (!canvas) return;
     const measure = () => {
-      const ctx = el.getContext('2d');
+      const ctx = document.createElement('canvas').getContext('2d');
       if (!ctx) return;
       ctx.font = fonts().code;
       charWidth = ctx.measureText('0'.repeat(100)).width / 100;
+      widthOf = measuredWidths((cluster) => ctx.measureText(cluster).width);
     };
     measure();
     void document.fonts?.ready.then(measure);
@@ -203,15 +206,15 @@
     const list = files;
     let stopped = false;
     void (async () => {
-      const waiting = list.filter((f) => !untrack(() => texts).has(f.path) && f.patch !== null && !f.binary);
+      const waiting = list.filter((f) => !untrack(() => texts).has(textKey(f)) && f.patch !== null && !f.binary);
       for (let at = 0; at < waiting.length && !stopped; at += LOAD_AT_ONCE) {
         const batch = waiting.slice(at, at + LOAD_AT_ONCE);
         const loaded = await Promise.all(
           batch.map(async (f) => {
             const source = sideOf(f.after);
-            if (!source) return [f.path, null] as const;
+            if (!source) return [textKey(f), null] as const;
             const result = await source.load(f.path).catch(() => null);
-            return [f.path, result && 'document' in result ? result.document.text : null] as const;
+            return [textKey(f), result && 'document' in result ? result.document.text : null] as const;
           }),
         );
         if (stopped) return;

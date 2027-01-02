@@ -538,7 +538,7 @@
   });
   let opened = false;
   $effect(() => {
-    if (opened || !list) return;
+    if (opened || !(canvasPane ? canvasView : list)) return;
     const diffs = leftAt?.diffs;
     if (diffs && files.some((f) => f.path === diffs.path)) {
       opened = true;

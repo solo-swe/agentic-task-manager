@@ -6,6 +6,52 @@ export interface PanePlace {
   top: number;
 }
 
+/** What the reader reads at the place: its file, a line on one side (0 for the file's head, Infinity past its end) and
+ * where it is from the pane's top; it outlives the place's item, so the line is found again when its rows change */
+interface Reading {
+  path: string;
+  side: 'old' | 'new';
+  line: number;
+  top: number;
+}
+
+function readingOf(item: PaneItem, top: number): Reading {
+  const at = (side: Reading['side'], line: number) => ({ path: item.path, side, line, top });
+  switch (item.kind) {
+    case 'row':
+      return item.row.new === null ? at('old', item.row.old ?? 0) : at('new', item.row.new);
+    case 'fold':
+      return at('new', item.fold.newFrom);
+    case 'gap':
+      return at('new', Infinity);
+    case 'pending':
+      return at('new', 1);
+    case 'head':
+      return at('new', 0);
+  }
+}
+
+/** How far `item` is from what `reading` reads, in lines of its side; Infinity when it can't stand for it */
+function distance(item: PaneItem, reading: Reading): number {
+  const { side, line } = reading;
+  const span = (from: number, count: number) =>
+    line < from ? from - line : line >= from + count ? line - (from + count - 1) : 0;
+  switch (item.kind) {
+    case 'head':
+      return line;
+    case 'gap':
+      return line === Infinity ? 0 : Infinity;
+    case 'pending':
+      return 0;
+    case 'fold':
+      return span(side === 'old' ? item.fold.oldFrom : item.fold.newFrom, item.fold.count);
+    case 'row': {
+      const n = side === 'old' ? item.row.old : item.row.new;
+      return n === null ? Infinity : Math.abs(n - line);
+    }
+  }
+}
+
 /** An item as the pane shows it: where its top is, from the pane's top, and how tall it is */
 export interface PlacedItem {
   item: PaneItem;
@@ -21,6 +67,7 @@ export class PaneViewport {
   private starts: number[] = [0];
   private indexOf = new Map<string, number>();
   private current: PanePlace = { id: '', top: 0 };
+  private reading: Reading | null = null;
 
   constructor(
     items: readonly PaneItem[],
@@ -38,19 +85,41 @@ export class PaneViewport {
     return this.starts[this.items.length];
   }
 
-  /** The items, and their heights, in place of those before; the place stays on its item while that item is there,
-   * else it goes to the item now at its index */
+  /** The items, and their heights, in place of those before. The place goes to the item of what the reader reads:
+   * its own line while it is there, else the nearest item of the same file (its pending rows, a fold holding the
+   * line, the nearest line, its head), and the line is found again when it comes back; only a file gone from the
+   * review leaves the place to the item at its index */
   setItems(items: readonly PaneItem[], heights: readonly number[]) {
     const was = this.indexOf.get(this.current.id);
     this.items = [...items];
     this.heights = [...heights];
     this.indexOf = new Map(this.items.map((item, i) => [item.id, i]));
     this.restart();
-    if (!this.indexOf.has(this.current.id)) {
+    const found = this.reading ? this.nearest(this.reading) : null;
+    if (found && this.reading) this.current = { id: found, top: this.reading.top };
+    else if (!this.indexOf.has(this.current.id)) {
       const at = Math.min(was ?? 0, this.items.length - 1);
       this.current = { id: this.items[at]?.id ?? '', top: at >= 0 && was !== undefined ? this.current.top : 0 };
     }
     this.clamp();
+    if (!this.reading || !found) this.read();
+  }
+
+  private nearest(reading: Reading): string | null {
+    const own = this.indexOf.get(this.current.id);
+    const kept = own === undefined || this.items[own].path !== reading.path ? null : this.items[own];
+    let [best, far] = kept ? [kept.id, distance(kept, reading)] : [null, Infinity];
+    for (const item of this.items) {
+      if (item.path !== reading.path) continue;
+      const d = distance(item, reading);
+      if (d < far) [best, far] = [item.id, d];
+    }
+    return best;
+  }
+
+  private read() {
+    const i = this.indexOf.get(this.current.id);
+    this.reading = i === undefined ? null : readingOf(this.items[i], this.current.top);
   }
 
   /** One item's new height: what is above it moves up by the difference when it is above the place, what is below
@@ -73,6 +142,7 @@ export class PaneViewport {
     this.current = { ...this.current, top: this.current.top - dy };
     this.clamp();
     this.rebase();
+    this.read();
   }
 
   /** The item shown with its top at `top` from the pane's top, and made the place */
@@ -80,12 +150,15 @@ export class PaneViewport {
     if (!this.indexOf.has(id)) return;
     this.current = { id, top };
     this.clamp();
+    this.read();
   }
 
   /** The item made the place where it is now, so later changes keep it there */
   hold(id: string) {
     const top = this.topOf(id);
-    if (top !== null) this.current = { id, top };
+    if (top === null) return;
+    this.current = { id, top };
+    this.read();
   }
 
   /** The item after `id` made the place while any of it is in the pane, so what `id` becomes grows upward; else `id`

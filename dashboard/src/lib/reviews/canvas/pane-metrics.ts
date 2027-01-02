@@ -11,17 +11,24 @@ export interface PaneMetrics {
   textWidth: number;
   wrap: boolean;
   tabSize: number;
+  /** How wide one character as seen (a grapheme: an emoji, a letter with its accents) is drawn, in CSS pixels */
+  widthOf: (cluster: string) => number;
 }
 
-/** How many columns a line takes, its tabs expanded to the next stop */
-export function columnsOf(text: string, tabSize: number): number {
-  let columns = 0;
-  for (const ch of text) columns = ch === '\t' ? columns + tabSize - (columns % tabSize) : columns + 1;
-  return columns;
+/** `measure`, asked once for each cluster */
+export function measuredWidths(measure: (cluster: string) => number): (cluster: string) => number {
+  const known = new Map<string, number>();
+  return (cluster) => {
+    const width = known.get(cluster) ?? measure(cluster);
+    known.set(cluster, width);
+    return width;
+  };
 }
 
-/** A line as drawn, row by row: its tabs expanded to spaces, cut every `perRow` columns (one row, whole, unwrapped) */
-export function rowsOfText(text: string, metrics: PaneMetrics): string[] {
+const PLAIN = /^[\x20-\x7e]*$/;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+function plainRows(text: string, metrics: PaneMetrics): string[] {
   let expanded = '';
   for (const ch of text)
     expanded += ch === '\t' ? ' '.repeat(metrics.tabSize - (expanded.length % metrics.tabSize)) : ch;
@@ -32,11 +39,31 @@ export function rowsOfText(text: string, metrics: PaneMetrics): string[] {
   return rows.length ? rows : [''];
 }
 
-/** How many visual rows a line takes in the pane: one unwrapped, else as many as its columns fill */
+/** A line as drawn, row by row: its tabs expanded to spaces, cut between graphemes wherever the next would pass the
+ * text's width (one row, whole, unwrapped); the one place a line is cut, for its height and its drawing alike */
+export function rowsOfText(text: string, metrics: PaneMetrics): string[] {
+  if (PLAIN.test(text.replaceAll('\t', ' '))) return plainRows(text, metrics);
+  const rows: string[] = [];
+  let [row, width, line] = ['', 0, 0];
+  for (const { segment } of graphemes.segment(text)) {
+    const column = Math.round(line / metrics.charWidth);
+    const cluster = segment === '\t' ? ' '.repeat(metrics.tabSize - (column % metrics.tabSize)) : segment;
+    const w = segment === '\t' ? cluster.length * metrics.charWidth : metrics.widthOf(cluster);
+    if (metrics.wrap && row && width + w > metrics.textWidth) {
+      rows.push(row);
+      [row, width] = ['', 0];
+    }
+    row += cluster;
+    width += w;
+    line += w;
+  }
+  rows.push(row);
+  return rows;
+}
+
+/** How many visual rows a line takes in the pane: one unwrapped, else as many as `rowsOfText` cuts it into */
 export function visualRows(text: string, metrics: PaneMetrics): number {
-  if (!metrics.wrap) return 1;
-  const perRow = Math.max(1, Math.floor(metrics.textWidth / metrics.charWidth));
-  return Math.max(1, Math.ceil(columnsOf(text, metrics.tabSize) / perRow));
+  return metrics.wrap ? rowsOfText(text, metrics).length : 1;
 }
 
 /** An item's height, from the metrics alone */

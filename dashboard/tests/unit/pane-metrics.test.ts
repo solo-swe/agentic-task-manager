@@ -1,11 +1,20 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
-  columnsOf,
   heightOf,
+  measuredWidths,
   rowsOfText,
   visualRows,
   type PaneMetrics,
 } from '../../src/lib/reviews/canvas/pane-metrics';
+
+describe('widths measured', () => {
+  test('should ask for each cluster once', () => {
+    const measure = vi.fn((cluster: string) => cluster.length * 7);
+    const widthOf = measuredWidths(measure);
+    expect([widthOf('ab'), widthOf('ab'), widthOf('c')]).toEqual([14, 14, 7]);
+    expect(measure).toHaveBeenCalledTimes(2);
+  });
+});
 
 const metrics = (wrap: boolean): PaneMetrics => ({
   lineHeight: 20,
@@ -17,12 +26,40 @@ const metrics = (wrap: boolean): PaneMetrics => ({
   textWidth: 100,
   wrap,
   tabSize: 4,
+  widthOf: (cluster) => (/\p{Extended_Pictographic}|\p{Script=Han}/u.test(cluster) ? 20 : 10),
 });
 
 describe('pane metrics', () => {
   test('a tab should take columns to the next stop', () => {
-    expect(columnsOf('\tab', 4)).toBe(6);
-    expect(columnsOf('ab\tc', 4)).toBe(5);
+    expect(rowsOfText('\tab', metrics(false))).toEqual(['    ab']);
+    expect(rowsOfText('ab\tc', metrics(false))).toEqual(['ab  c']);
+  });
+
+  describe('a line of more than plain characters, wrapped', () => {
+    const row = (text: string) =>
+      ({ kind: 'row', id: 'r', path: 'a', row: { kind: 'added', old: null, new: 1, text } }) as const;
+
+    test.each([
+      ['emoji, two columns each', '😀'.repeat(15), Array(3).fill('😀'.repeat(5))],
+      ['Chinese, two columns each', '漢'.repeat(15), Array(3).fill('漢'.repeat(5))],
+      [
+        'accents written as their own character, taking none',
+        'e\u0301'.repeat(15),
+        ['e\u0301'.repeat(10), 'e\u0301'.repeat(5)],
+      ],
+      ['an emoji made of several, whole', 'x'.repeat(9) + '👨‍👩‍👧', ['x'.repeat(9), '👨‍👩‍👧']],
+    ])('of %s should be cut between them at their width, and as tall as its rows', (_, text, rows) => {
+      expect(rowsOfText(text, metrics(true))).toEqual(rows);
+      expect(heightOf(row(text), metrics(true))).toBe(rows.length * 20);
+    });
+
+    test('a tab after a wide character should go to the stop after its width', () => {
+      expect(rowsOfText('漢\tx', metrics(true))).toEqual(['漢  x']);
+    });
+
+    test('unwrapped should be one row, whole', () => {
+      expect(rowsOfText('漢'.repeat(15), metrics(false))).toEqual(['漢'.repeat(15)]);
+    });
   });
 
   describe('a line', () => {

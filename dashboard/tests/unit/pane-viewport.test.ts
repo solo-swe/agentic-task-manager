@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { PaneItem } from '../../src/lib/reviews/canvas/pane-items';
+import { paneItems, type PaneFile, type PaneItem, type PaneLayout } from '../../src/lib/reviews/canvas/pane-items';
 import { PaneViewport } from '../../src/lib/reviews/canvas/pane-viewport';
 
 const gapsOf = (n: number): PaneItem[] =>
@@ -107,14 +107,86 @@ describe('a pane viewport', () => {
       expect(v.topOf('i2')).toBe(10);
     });
 
-    test('without the place should put it on the item now at its index', () => {
+    test('with the place’s file gone from the review should put it on the item now at its index', () => {
       const v = viewport([50, 50, 50, 50]);
       v.show('i2', 10);
       v.setItems(
-        gapsOf(4).map((item) => ({ ...item, id: `x${item.id}` })),
+        gapsOf(4).map((item) => ({ ...item, id: `x${item.id}`, path: 'b' })),
         [50, 50, 50, 50],
       );
       expect(v.place.id).toBe('xi2');
+    });
+  });
+
+  describe('what the reader reads, through new items', () => {
+    const lines = (n: number, changed: number) =>
+      Array.from({ length: n }, (_, i) => (i + 1 === changed ? `new ${i + 1}` : `l${i + 1}`)).join('\n') + '\n';
+    const changedAt = (path: string): PaneFile => ({
+      path,
+      patch: `--- a/${path}\n+++ b/${path}\n@@ -148,7 +148,7 @@\n l148\n l149\n l150\n-old 151\n+new 151\n l152\n l153\n l154\n`,
+      text: lines(300, 151),
+      loaded: true,
+      changed: 2,
+    });
+    const files = [changedAt('a.rs'), changedAt('b.rs'), changedAt('c.rs')];
+    const bComing = [files[0], { ...files[1], loaded: false, text: null }, files[2]];
+    const shown = (layout: PaneLayout, list = files) => {
+      const items = paneItems(list, layout);
+      return [items, items.map(() => 20)] as const;
+    };
+    const opened = (layout: PaneLayout, list = files) => new PaneViewport(...shown(layout, list), 100);
+
+    test.each([
+      ['a line', 'b.rs#n150', 'b.rs#n150'],
+      ['a removed line', 'b.rs#o151-', 'b.rs#n150'],
+      ['a fold', 'b.rs#fold1', 'b.rs#n1'],
+      ['a file’s head', 'b.rs#head', 'b.rs#head'],
+    ])('at the top, %s, switched to Final should be that line of the same file, where it was', (_, at, then) => {
+      const v = opened('unified');
+      v.show(at, 40);
+      v.setItems(...shown('final'));
+      expect(v.place).toEqual({ id: then, top: 40 });
+    });
+
+    test('at the top, a file’s gap, switched to Final should stay on its gap', () => {
+      const v = opened('unified');
+      v.show('a.rs#gap', 40);
+      v.setItems(...shown('final'));
+      expect(v.place.id).toBe('a.rs#gap');
+    });
+
+    test('at the top, a file not come yet, when it comes should be its first line, or the fold holding it', () => {
+      const v = opened('final', bComing);
+      v.show('b.rs#pending', 40);
+      v.setItems(...shown('final'));
+      expect(v.place).toEqual({ id: 'b.rs#n1', top: 40 });
+      v.setItems(...shown('unified', bComing));
+      v.setItems(...shown('unified'));
+      expect(v.place).toEqual({ id: 'b.rs#fold1', top: 40 });
+    });
+
+    test('in Final, a line folded in Unified should be the fold holding it', () => {
+      const v = opened('final');
+      v.show('b.rs#n10', 40);
+      v.setItems(...shown('unified'));
+      expect(v.place).toEqual({ id: 'b.rs#fold1', top: 40 });
+    });
+
+    test('whose file’s rows go for a while should be found again when they come back', () => {
+      const v = opened('unified');
+      v.show('b.rs#n151', 40);
+      v.setItems(...shown('unified', bComing));
+      expect(v.place).toEqual({ id: 'b.rs#pending', top: 40 });
+      v.setItems(...shown('unified'));
+      expect(v.place).toEqual({ id: 'b.rs#n151', top: 40 });
+    });
+
+    test('after a scroll should be what is at the top then', () => {
+      const v = opened('unified');
+      v.show('b.rs#n150', 40);
+      v.scrollBy(40);
+      v.setItems(...shown('final'));
+      expect(v.place).toEqual({ id: 'b.rs#n150', top: 0 });
     });
   });
 
