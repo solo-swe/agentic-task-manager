@@ -686,6 +686,7 @@ const SHOWN_VALUES = new Set(['text', 'inlineCode', 'code', 'inlineMath', 'math'
 const DRAWN_CODE = new Set(['mermaid', 'wireframe']);
 const tagsOut = (html: string) =>
   html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
     .replace(/<[^>]*>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

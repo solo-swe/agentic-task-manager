@@ -138,6 +138,16 @@ describe('a document’s source lines (T-406: CompMD places each line from its o
     expect(said).toContain('Hidden words.');
     expect(said).not.toContain('Alpha');
   });
+
+  it('an HTML comment with a greater-than sign in it is not text a reader sees', () => {
+    const text = 'Before.\n\n<!-- when a > b the word stays -->\n\nAfter.\n';
+    const tree = new OpenDocument(documentRequest(base, 'docs/x.md', text, NOW, 'UTC')).expanded;
+    const said = textBlocks(tree)
+      .map((b) => b.text)
+      .join(' | ');
+    expect(said).toContain('After.');
+    expect(said).not.toContain('stays');
+  });
 });
 
 describe('a document’s data files through the real processor', () => {
