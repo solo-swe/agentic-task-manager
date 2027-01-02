@@ -24,9 +24,11 @@ export interface PaneFonts {
   head: string;
 }
 
-/** What is drawn on top of the rows: the lines picked, by item id, and the text selected on a row */
+/** What is drawn on top of the rows: the lines picked, by item id, the keyboard's line cursor while it has the focus,
+ * and the text selected on a row */
 export interface PaneMarks {
   picked: ReadonlySet<string>;
+  cursor: string | null;
   selected: (row: Extract<PaneItem, { kind: 'row' }>) => readonly SelectedSpan[];
   found: (row: Extract<PaneItem, { kind: 'row' }>) => readonly { span: SelectedSpan; current: boolean }[];
   colors: (row: Extract<PaneItem, { kind: 'row' }>) => readonly ColorRun[] | null;
@@ -190,6 +192,16 @@ function drawItem(
   }
 }
 
+const RING = 2;
+
+function drawRing(ctx: Painter, color: string, top: number, height: number, width: number) {
+  ctx.fillStyle = color;
+  ctx.fillRect(0, top, width, RING);
+  ctx.fillRect(0, top + height - RING, width, RING);
+  ctx.fillRect(0, top, RING, height);
+  ctx.fillRect(width - RING, top, RING, height);
+}
+
 /** The head to keep at the pane's top: the file the top item is in, when its own head has gone above; pushed up by
  * the next file's head as that comes to the top */
 export function stickyHead(placed: readonly PlacedItem[], m: PaneMetrics): { path: string; top: number } | null {
@@ -219,5 +231,7 @@ export function drawPane(
   for (const p of placed) drawItem(ctx, p, size.width, m, c, fonts, marks);
   const sticky = stickyHead(placed, m);
   if (sticky) drawHead(ctx, sticky.path, sticky.top, size.width, m, c, fonts);
+  const cursor = placed.find((p) => p.item.id === marks.cursor);
+  if (cursor) drawRing(ctx, c.accent, cursor.top, cursor.height, size.width);
   ctx.restore();
 }

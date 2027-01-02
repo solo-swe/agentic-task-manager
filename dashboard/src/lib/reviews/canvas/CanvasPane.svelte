@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import type { ProjectDocument, ViewFile } from '$generated/api';
   import type { DocumentSource } from '../../documents/source';
   import { fenced, foldKey, type DiffMode } from '../diff';
+  import { isStop, itemLabel, rowsText, scrollToSee, stepStop } from './pane-access';
   import { runsOfLines, type ColorRun } from './pane-colors';
   import { drawPane, stickyHead, type PaneColors, type PaneFonts } from './pane-draw';
   import { paneItems, type PaneBlock, type PaneFile, type PaneItem, type PaneLayout } from './pane-items';
@@ -342,6 +343,23 @@
 
   const picked = $derived(pickedRows(items, pick));
   const lines = $derived(selectionOf(picked));
+  const pickedIds = $derived(new Set(picked.map((row) => row.id)));
+
+  const indexOf = $derived(new Map(items.map((item, i) => [item.id, i])));
+  const stops = $derived(items.filter(isStop));
+  const stopAt = $derived(new Map(stops.map((item, i) => [item.id, i])));
+  let cursor = $state.raw<string | null>(null);
+  let cursorShown = $state(false);
+  let shownStops = $state.raw<readonly PaneItem[]>([]);
+  const mirrored = $derived.by(() => {
+    const at = cursor === null ? undefined : indexOf.get(cursor);
+    if (at === undefined || shownStops.some((item) => item.id === cursor)) return shownStops;
+    const after = shownStops.findIndex((item) => (indexOf.get(item.id) ?? 0) > at);
+    const list = [...shownStops];
+    list.splice(after < 0 ? list.length : after, 0, items[at]);
+    return list;
+  });
+  const tabStop = $derived(cursor !== null && indexOf.has(cursor) ? cursor : (mirrored[0]?.id ?? null));
 
   const viewport = new PaneViewport([], [], 0);
 
@@ -394,7 +412,8 @@
     placeBlocks();
     notePaths();
     drawPane(ctx, drawn, { width, height: size.height }, metrics, colors(), fonts(), {
-      picked: new Set(picked.map((row) => row.id)),
+      picked: pickedIds,
+      cursor: cursorShown ? cursor : null,
       selected: (row) => selectedSpans(items, selection, row, metrics),
       found: (row) =>
         (foundOn[row.id] ?? []).flatMap((m) =>
@@ -426,6 +445,8 @@
   function notePaths() {
     const paths = [...new Set(drawn.map((p) => p.item.path))];
     if (paths.length !== drawnPaths.length || paths.some((p, i) => p !== drawnPaths[i])) drawnPaths = paths;
+    const seen = drawn.flatMap((p) => (isStop(p.item) ? [p.item] : []));
+    if (seen.length !== shownStops.length || seen.some((item, i) => item !== shownStops[i])) shownStops = seen;
   }
 
   function placeBlocks() {
@@ -464,6 +485,8 @@
     void foundOn;
     void foundAt;
     void colored;
+    void cursor;
+    void cursorShown;
     schedule();
   });
 
@@ -546,7 +569,69 @@
     return () => el.removeEventListener('wheel', wheel);
   });
 
+  function moveCursor(id: string | null) {
+    if (id === null) return;
+    cursor = id;
+    const at = indexOf.get(id);
+    const top = viewport.topOf(id);
+    if (at === undefined || top === null) return;
+    const covered = items[at].kind === 'head' ? 0 : metrics.headHeight;
+    stopFling();
+    scroll(scrollToSee(top, heights[at], size.height, covered));
+    void tick().then(() =>
+      host?.querySelector<HTMLElement>(`[data-line="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }),
+    );
+  }
+
+  function lineKey(e: KeyboardEvent): boolean {
+    const at = cursor === null ? undefined : indexOf.get(cursor);
+    if (at === undefined) return false;
+    const item = items[at];
+    const page = Math.max(1, Math.floor((size.height * 0.9) / LINE_HEIGHT));
+    const by: Record<string, number> = {
+      ArrowDown: 1,
+      ArrowUp: -1,
+      PageDown: page,
+      PageUp: -page,
+      End: items.length,
+      Home: -items.length,
+    };
+    if (e.key in by) {
+      const next = stepStop(items, item.id, by[e.key]);
+      const base = e.shiftKey ? (pick?.path === item.path ? pick : pickAt(item)) : null;
+      moveCursor(next);
+      if (base && next) pick = reach(items, base, next);
+      return true;
+    }
+    if (e.key === 'Enter' && item.kind === 'fold') {
+      openFold(item);
+      void tick().then(() => moveCursor(items[at]?.id ?? null));
+      return true;
+    }
+    if (e.key === 'Enter' && item.kind === 'row') {
+      const rows = pickedIds.has(item.id) ? picked : pickedRows(items, pickAt(item));
+      onstart?.(item.path, selectionOf(rows));
+      return true;
+    }
+    if (e.key === ' ' && item.kind === 'row') {
+      const alone = pick?.anchor === item.id && pick.focus === item.id;
+      pick = alone ? null : pickAt(item);
+      return true;
+    }
+    if (e.key === 'Escape') {
+      if (selection) selection = null;
+      else if (pick) pick = null;
+      else host?.focus({ preventScroll: true });
+      return true;
+    }
+    return false;
+  }
+
   function onkeydown(e: KeyboardEvent) {
+    if ((e.target as HTMLElement).closest('.canvas-lines') && lineKey(e)) {
+      e.preventDefault();
+      return;
+    }
     const page = size.height * 0.9;
     const by: Record<string, number> = {
       ArrowDown: LINE_HEIGHT * 3,
@@ -568,7 +653,7 @@
   }
 
   function oncopy(e: ClipboardEvent) {
-    const text = selectedText(items, selection);
+    const text = selectedText(items, selection) || rowsText(picked);
     if (!text || !e.clipboardData) return;
     e.clipboardData.setData('text/plain', text);
     e.preventDefault();
@@ -788,6 +873,28 @@
     onpointercancel={pressUp}
     onpointerleave={pressLeave}
   ></canvas>
+  <div
+    class="canvas-lines"
+    role="listbox"
+    aria-label="Lines shown"
+    aria-multiselectable="true"
+    onfocusin={() => (cursorShown = true)}
+    onfocusout={() => (cursorShown = false)}
+  >
+    {#each mirrored as item (item.id)}
+      <div
+        role="option"
+        data-line={item.id}
+        tabindex={item.id === tabStop ? 0 : -1}
+        aria-selected={pickedIds.has(item.id)}
+        aria-posinset={(stopAt.get(item.id) ?? 0) + 1}
+        aria-setsize={stops.length}
+        onfocus={() => (cursor = item.id)}
+      >
+        {itemLabel(item)}
+      </div>
+    {/each}
+  </div>
   {#if coloring}
     {@const job = coloring}
     <div class="canvas-coloring" aria-hidden="true">
@@ -858,6 +965,16 @@
     inset: 0;
     display: block;
     touch-action: none;
+  }
+  .canvas-lines {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .canvas-coloring {
     position: fixed;

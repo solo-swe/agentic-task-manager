@@ -364,6 +364,88 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     });
   });
 
+  test.describe('accessibility', () => {
+    const foldThenFiles = () => [...changeAfterUnchanged(60), ...longReview(3, 40).slice(1)];
+    const line = (page: Page, id: string) => page.locator(`.canvas-lines [data-line="${id}"]`);
+
+    test('a screen reader is given each line shown, its number and whether it was added or removed', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, foldThenFiles());
+      await loaded(page);
+      const lines = page.getByRole('listbox', { name: 'Lines shown' });
+      for (const name of [
+        'src/f000.rs',
+        '60 lines unchanged, folded',
+        'line 61: line 61',
+        'line 62 removed: old 62',
+        'line 62 added: line 62',
+      ])
+        await expect(lines.getByRole('option', { name, exact: true })).toBeAttached();
+      await page.locator('.canvas-pane').focus();
+      await page.keyboard.press('End');
+      await expect(
+        lines.getByRole('option', { name: 'line 43 added: let value_39 = "xxxxxxxxxxxxxxxxxxxxxxxx";' }),
+      ).toBeAttached();
+      await expect(lines.getByRole('option', { name: 'src/f000.rs', exact: true })).not.toBeAttached();
+    });
+
+    test('a line cursor opens a fold, picks lines, copies them, goes to the end and back, and Escape lets go', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, foldThenFiles());
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      await pane.focus();
+      await page.keyboard.press('Tab');
+      await expect(line(page, 'src/f000.rs#head')).toBeFocused();
+      await page.keyboard.press('ArrowDown');
+      await expect(line(page, 'src/f000.rs#fold1')).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(line(page, 'src/f000.rs#n1')).toBeFocused();
+      await page.keyboard.press(' ');
+      await expect(pane).toHaveAttribute('data-picked', 'new 1-1');
+      await page.keyboard.press('Shift+ArrowDown');
+      await page.keyboard.press('Shift+ArrowDown');
+      await expect(pane).toHaveAttribute('data-picked', 'new 1-3');
+      await expect(line(page, 'src/f000.rs#n3')).toHaveAttribute('aria-selected', 'true');
+      expect(await copied(page)).toBe('line 1\nline 2\nline 3');
+      await page.keyboard.press('End');
+      await expect.poll(() => place(page)).toMatch(/^src\/f002\.rs#/);
+      await expect(line(page, 'src/f002.rs#n43')).toBeFocused();
+      await page.keyboard.press('Home');
+      await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+      await page.keyboard.press('Escape');
+      await expect(pane).not.toHaveAttribute('data-picked');
+      await page.keyboard.press('Escape');
+      await expect(pane).toBeFocused();
+    });
+
+    test('Enter on a line opens a comment on it, and the keys move the pane to keep the cursor in sight', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, longReview(3, 40));
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      await pane.focus();
+      await page.keyboard.press('Tab');
+      const height = (await pane.boundingBox())!.height;
+      const bottom = HEAD + 40 * ROW;
+      expect(height).toBeLessThan(bottom);
+      for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowDown');
+      await expect(line(page, 'src/f000.rs#n40')).toBeFocused();
+      await expect
+        .poll(async () => Math.abs(bottom - Number(await pane.getAttribute('data-above')) - height))
+        .toBeLessThanOrEqual(1);
+      await page.screenshot({ path: test.info().outputPath('cursor.png') });
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#review-threads .new-thread')).toBeVisible();
+    });
+  });
+
   test.describe('highlighting', () => {
     const rgb = (css: string) => (css.match(/\d+/g) ?? []).slice(0, 3).map(Number);
 
