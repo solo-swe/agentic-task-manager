@@ -476,7 +476,7 @@ the hook and the board mean the same everywhere.
 | Which workflow a task uses | by its label, component or type, else the default, until it is settled in refinement | |
 | Which steps a task has | always, from the workflow and the task's profile | may raise a value in the profile |
 | Which steps are ready | always | |
-| Who does a step | suggests, from the task's profile, the members' capabilities and levels, metrics and budget | follows, or takes another and says why |
+| Who does a step | suggests, from the task's profile, the members' capabilities and levels, metrics and budget | follows, or takes another and says why. In a review it follows, unless that member can't be started |
 | Who reviews | the workflow's required reviewers, and related members from the profile and the files changed | |
 | Starting a member, running a command | never | always, under its harness's permissions |
 | Whether a review passed | when its rules hold, or a person overrides them (§5.3) | |
@@ -486,7 +486,9 @@ the hook and the board mean the same everywhere.
 | User approval | takes it from a person only | says it is waiting |
 
 **The broker is a rule in atm and not an agent.** An agent asked at every step would cost tokens each time, to advise a
-session that can judge for itself. The session is free to choose another member than the one suggested, and says why.
+session that can judge for itself. For a build or a test the session is free to choose another member than the one
+suggested, and says why. For a review it takes another only when the suggested one can't be started, as the session may
+have written the change, and would pick its own reviewer. The user can choose another at any time.
 
 ### 4.2 How we know the workflow is followed
 

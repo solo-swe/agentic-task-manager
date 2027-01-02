@@ -295,15 +295,15 @@ The threat model gets one invariant: who added a commit to a loop's build is nev
 | B5 | A step's suggestion on the page | 2a | B3, B4 |
 | B6 | Results in the ranking, and the gaps on the sprint's page | 3 | the metrics' tasks |
 
-## 14. Open questions
+## 14. Decided
 
-1. **Do capabilities come before the level (§4)?** *Recommended: yes. One who can do the whole step is worth a higher
-   level, and a highest level can be set where it isn't.*
-2. **Is the session bound to the suggestion for a review, unless that member can't be started (§8)?** The overall
-   design lets it choose freely everywhere. *Recommended: yes, as it may be the one who wrote the change.*
-3. **Is the level raised after three failed rounds, to one above whoever built them, unless the workflow says another
-   number (§4)?** *Recommended: yes. With five rounds as the limit, two are left for the stronger member.*
-4. **Are three settings enough, with no "prefer this member" (§6)?** *Recommended: yes. A workflow can name a member for a
-   kind of step, and a preference would often lose to the level anyway.*
-5. **Does a member with fewer than ten results count as good (§9)?** *Recommended: yes. Otherwise new members never get
-   work.*
+1. **Do capabilities come before the level (§4)?** Decided: yes, as one who can do the whole step is worth a higher level,
+   and a highest level can be set where it isn't.
+2. **Is the session bound to the suggestion for a review (§8)?** Decided: yes, unless that member can't be started, as
+   the session may be the one who wrote the change.
+3. **Is the level raised after failed rounds (§4)?** Decided: after three, to one above whoever built them, unless the
+   workflow says another number. With five rounds as the limit, two are left for the stronger member.
+4. **Are three settings enough, with no "prefer this member" (§6)?** Decided: yes, as a workflow can name a member for a
+   kind of step, and a preference would often lose to the level anyway.
+5. **Does a member with fewer than ten results count as good (§9)?** Decided: yes, as otherwise new members never get
+   work.
