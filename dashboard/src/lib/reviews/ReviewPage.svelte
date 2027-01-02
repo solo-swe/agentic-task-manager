@@ -621,8 +621,13 @@
     if (!path) return null;
     return { path, index: foundIn.slice(0, foundAt).filter((p) => p === path).length };
   };
+  let canvasFound = $state({ count: 0, at: -1 });
   function search(query: string, keep: FoundPlace | null = null, scroll = true) {
     findQuery = query;
+    if (canvasPane) {
+      if (scroll || !canvasFound.count) canvasView?.find(query);
+      return;
+    }
     const wantedText = normalized(query);
     const cards = list ? [...list.querySelectorAll<HTMLElement>('.review-file-card')] : [];
     found = wantedText ? cards.flatMap((card) => findAll(card, query)) : [];
@@ -688,6 +693,7 @@
       : ([...order].reverse().find((p) => index(p) < at) ?? null);
   }
   async function stepFound(step: 1 | -1) {
+    if (canvasPane) return canvasView?.step(step);
     if (found.some((r) => !r.startContainer.isConnected)) search(findQuery, placeFound());
     keptFound = null;
     const past = step === 1 ? foundAt + 1 >= found.length : foundAt - 1 < 0;
@@ -712,6 +718,7 @@
     }
   }
   function closeFind() {
+    canvasView?.endFind();
     finding = false;
     keptFound = null;
     found = [];
@@ -1113,38 +1120,45 @@
         </div>
         {#if !threadsOpen}{@render threadsToggle()}{/if}
       </div>
+      {#snippet findBar()}
+        {#if finding}
+          <!-- The find bar (ATM-794): at the diffs' top right as they scroll, taking no room -->
+          <div class="review-find">
+            <FindBar
+              initial={findQuery}
+              focused={findFocused}
+              count={canvasPane ? canvasFound.count : found.length}
+              current={canvasPane ? canvasFound.at : foundAt}
+              more={canvasPane ? null : elsewhereSaid}
+              onquery={(q) => {
+                keptFound = null;
+                search(q);
+              }}
+              onstep={(s) => void stepFound(s)}
+              onclose={closeFind}
+            />
+          </div>
+        {/if}
+      {/snippet}
       {#if canvasPane}
-        <CanvasPane
-          bind:this={canvasView}
-          {files}
-          {sideOf}
-          {mode}
-          {wrap}
-          view={rendered}
-          {onwant}
-          onstart={(path, at) => void startThread(path, at)}
-          onat={(path) => (atFile = path)}
-        />
+        <div class="review-canvas">
+          {@render findBar()}
+          <CanvasPane
+            bind:this={canvasView}
+            {files}
+            {sideOf}
+            {mode}
+            {wrap}
+            view={rendered}
+            {onwant}
+            onstart={(path, at) => void startThread(path, at)}
+            onat={(path) => (atFile = path)}
+            onfound={(count, at) => (canvasFound = { count, at })}
+          />
+        </div>
       {:else}
         <div class="review-diffs" bind:this={list} {onscroll} style:--diff-zoom={zoom === 100 ? null : zoom / 100}>
-          {#if finding}
-            <!-- The find bar (ATM-794): at the diffs' top right as they scroll, taking no room -->
-            <div class="review-find">
-              <FindBar
-                initial={findQuery}
-                focused={findFocused}
-                count={found.length}
-                current={foundAt}
-                more={elsewhereSaid}
-                onquery={(q) => {
-                  keptFound = null;
-                  search(q);
-                }}
-                onstep={(s) => void stepFound(s)}
-                onclose={closeFind}
-              />
-            </div>
-          {/if}
+          {@render findBar()}
           {#each files as f (f.path)}
             <ReviewFile
               file={f}
@@ -1710,6 +1724,18 @@
     height: 0;
     margin-bottom: calc(-1 * var(--space-7));
     z-index: 6;
+  }
+  .review-canvas {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .review-canvas > .review-find {
+    position: absolute;
+    top: var(--space-5);
+    right: var(--space-6);
+    margin: 0;
   }
   .review-find > :global(*) {
     position: absolute;

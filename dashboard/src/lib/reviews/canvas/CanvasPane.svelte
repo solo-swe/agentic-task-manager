@@ -9,8 +9,17 @@
   import CompMd from '../../documents/CompMd.svelte';
   import { heightOf, measuredWidths, type PaneMetrics } from './pane-metrics';
   import { flingStep, releaseSpeed } from './pane-fling';
+  import { findMatches } from './pane-find';
   import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
-  import { offsetAt, pointNear, selectedSpans, selectedText, type TextPoint, type TextSelection } from './pane-select';
+  import {
+    offsetAt,
+    pointNear,
+    rangeSpans,
+    selectedSpans,
+    selectedText,
+    type TextPoint,
+    type TextSelection,
+  } from './pane-select';
   import { PaneViewport, type PlacedItem } from './pane-viewport';
   import type { LineSelection } from '../types';
 
@@ -23,6 +32,7 @@
     onwant,
     onstart,
     onat,
+    onfound,
   }: {
     files: readonly ViewFile[];
     sideOf: (revision: string | null) => DocumentSource | null;
@@ -32,7 +42,31 @@
     onwant?: (files: ViewFile[]) => void;
     onstart?: (path: string, at: LineSelection | null) => void;
     onat?: (path: string) => void;
+    onfound?: (count: number, at: number) => void;
   } = $props();
+
+  /** Find `query` in the review: its matches marked, the first from the pane's top shown */
+  export function find(query: string) {
+    findQuery = query;
+    const top = viewport.at(0);
+    const from = top ? items.indexOf(top.item) : 0;
+    const first = matches.findIndex((m) => items.findIndex((i) => i.id === m.id) >= from);
+    foundAt = matches.length ? Math.max(0, first) : -1;
+    showMatch(foundAt);
+  }
+
+  /** The next match (`by` 1) or the one before (-1), round the ends */
+  export function step(by: 1 | -1) {
+    if (!matches.length) return;
+    foundAt = (foundAt + by + matches.length) % matches.length;
+    showMatch(foundAt);
+  }
+
+  export function endFind() {
+    findQuery = '';
+    foundAt = -1;
+    chasing = null;
+  }
 
   /** The file's head shown `at` below the pane's top */
   export function showFile(path: string, at = 0) {
@@ -143,6 +177,55 @@
     };
   }
   const pending = $derived(items.filter((item) => item.kind === 'pending').length);
+  let findQuery = $state('');
+  let foundAt = $state(-1);
+  let chasing = $state.raw<{ path: string; line: number } | null>(null);
+  const matches = $derived(findQuery ? findMatches(items, paneFiles, findQuery) : []);
+  const foundOn = $derived.by(() => {
+    const on: Record<string, { from: number; to: number; index: number }[]> = {};
+    matches.forEach((m, index) => (on[m.id] ??= []).push({ from: m.from, to: m.to, index }));
+    return on;
+  });
+
+  function showMatch(index: number) {
+    const m = matches[index];
+    if (!m) return;
+    const item = items.find((i) => i.id === m.id);
+    if (item?.kind === 'fold') {
+      open = new Map([...open, [item.path, new Set([...(open.get(item.path) ?? []), foldKey(item.fold)])]]);
+      viewport.setItems(items, heights);
+      return showLine(m.path, m.line, m.from);
+    }
+    if (item?.kind === 'pending') {
+      chasing = { path: m.path, line: m.line };
+      return showFile(m.path);
+    }
+    const top = viewport.topOf(m.id);
+    if (top === null || top < metrics.headHeight + 12 || top > size.height - 2 * LINE_HEIGHT)
+      viewport.show(m.id, size.height / 3);
+    schedule();
+  }
+
+  function showLine(path: string, line: number, from = 0) {
+    const index = matches.findIndex((m) => m.path === path && m.line === line && m.from >= from);
+    if (index >= 0) foundAt = index;
+    const id = matches[index]?.id;
+    viewport.setItems(items, heights);
+    if (id) viewport.show(id, size.height / 3);
+    schedule();
+  }
+
+  $effect(() => {
+    const target = chasing;
+    if (!target || !items.some((i) => i.path === target.path && i.kind === 'row')) return;
+    chasing = null;
+    untrack(() => showLine(target.path, target.line));
+  });
+
+  $effect(() => {
+    onfound?.(matches.length, foundAt);
+  });
+
   const picked = $derived(pickedRows(items, pick));
   const lines = $derived(selectionOf(picked));
 
@@ -170,6 +253,7 @@
       added: cssVar('--green'),
       removed: cssVar('--red'),
       accent: cssVar('--accent'),
+      found: cssVar('--yellow'),
     };
   }
 
@@ -197,6 +281,10 @@
     drawPane(ctx, drawn, { width, height: size.height }, metrics, colors(), fonts(), {
       picked: new Set(picked.map((row) => row.id)),
       selected: (row) => selectedSpans(items, selection, row, metrics),
+      found: (row) =>
+        (foundOn[row.id] ?? []).flatMap((m) =>
+          rangeSpans(row.row.text, m.from, m.to, metrics).map((span) => ({ span, current: m.index === foundAt })),
+        ),
     });
     const { above, total } = viewport.scrolled();
     const shown = total > size.height;
@@ -251,6 +339,8 @@
     void picked;
     void hovered;
     void selection;
+    void foundOn;
+    void foundAt;
     schedule();
   });
 

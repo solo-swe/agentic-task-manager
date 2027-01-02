@@ -14,6 +14,7 @@ export interface PaneColors {
   added: string;
   removed: string;
   accent: string;
+  found: string;
 }
 
 /** The pane's fonts: the code's, and the heads' */
@@ -26,6 +27,7 @@ export interface PaneFonts {
 export interface PaneMarks {
   picked: ReadonlySet<string>;
   selected: (row: Extract<PaneItem, { kind: 'row' }>) => readonly SelectedSpan[];
+  found: (row: Extract<PaneItem, { kind: 'row' }>) => readonly { span: SelectedSpan; current: boolean }[];
 }
 
 type Painter = Pick<
@@ -47,6 +49,8 @@ type Painter = Pick<
 const TINT = 0.16;
 const PICKED = 0.14;
 const SELECTED = 0.35;
+const FOUND = 0.3;
+const FOUND_CURRENT = 0.75;
 const PAD = 8;
 
 function tint(ctx: Painter, color: string, alpha: number, x: number, y: number, w: number, h: number) {
@@ -75,6 +79,10 @@ function drawRow(
     tint(ctx, c.accent, PICKED, 0, top, width, height);
     ctx.fillStyle = c.accent;
     ctx.fillRect(0, top, 3, height);
+  }
+  for (const { span, current } of marks.found(item)) {
+    const alpha = current ? FOUND_CURRENT : FOUND;
+    tint(ctx, c.found, alpha, m.gutterWidth + span.x, top + span.row * m.lineHeight, span.width, m.lineHeight);
   }
   for (const span of marks.selected(item))
     tint(ctx, c.accent, SELECTED, m.gutterWidth + span.x, top + span.row * m.lineHeight, span.width, m.lineHeight);

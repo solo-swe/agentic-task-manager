@@ -81,8 +81,14 @@ export function selectedSpans(
   if (!range || i < range.from || i > range.to) return [];
   const start = i === range.from ? range.start : 0;
   const end = i === range.to ? range.end : Infinity;
+  return rangeSpans(row.row.text, start, end, metrics);
+}
+
+/** The stretches of a line's visual rows its characters `start` to `end` (exclusive) cover; an `end` of Infinity
+ * runs on past the line, a column more at its end for its line break */
+export function rangeSpans(text: string, start: number, end: number, metrics: PaneMetrics): SelectedSpan[] {
   const spans: SelectedSpan[] = [];
-  const rows = lineLayout(row.row.text, metrics);
+  const rows = lineLayout(text, metrics);
   rows.forEach((r, k) => {
     const cells = r.cells.filter((c) => c.from >= start && c.from < end);
     const last = k === rows.length - 1;

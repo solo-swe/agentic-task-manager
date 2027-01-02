@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, openDashboard, projectDocument, test, type TasksServer } from './helpers';
+import { commandKey, expect, openDashboard, projectDocument, test, type TasksServer } from './helpers';
 
 const RECENTLY = new Date(Date.now() - 60 * 60_000).toISOString();
 
@@ -70,16 +70,17 @@ async function openCanvas(
   wrap = false,
   query = '',
   view: 'source' | 'rendered' = 'source',
+  canvas = true,
 ) {
   await page.addInitScript(
-    ([wrapped, shown]) => {
+    ([wrapped, shown, drawn]) => {
       localStorage.setItem(
         'atm-review-layout',
-        JSON.stringify({ canvas: true, mode: 'unified', wrap: wrapped, view: shown }),
+        JSON.stringify({ canvas: drawn, mode: 'unified', wrap: wrapped, view: shown }),
       );
       sessionStorage.setItem('atm-review-sidebars:r2', '[]');
     },
-    [wrap, view] as const,
+    [wrap, view, canvas] as const,
   );
   tasksServer.setReviews({
     reviews: [{ review: header, branch: 'dev/1', chains: 0, open: 0, needs_you: true }],
@@ -114,7 +115,7 @@ async function openCanvas(
   }
   await openDashboard(page, tasksServer, 'standard', { tab: 'reviews' });
   await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2${query}`);
-  await expect(page.locator('.canvas-pane canvas')).toBeVisible();
+  await expect(page.locator(canvas ? '.canvas-pane canvas' : '.review-file-card').first()).toBeVisible();
 }
 
 const place = (page: Page) => page.locator('.canvas-pane').getAttribute('data-place');
@@ -313,6 +314,53 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       });
       await page.keyboard.press('ControlOrMeta+C');
       await expect(page.locator('body')).toHaveAttribute('data-copied', 'false');
+    });
+  });
+
+  test.describe('find', () => {
+    const findFor = async (page: Page, query: string) => {
+      await page.keyboard.press(`${await commandKey(page)}+f`);
+      await page.locator('#find-input').fill(query);
+    };
+
+    test('counts every match in every file’s lines, case ignored', async ({ page, tasksServer }) => {
+      const files = longReview(3, 40);
+      const every = files
+        .flatMap((f) => f.text.split('\n'))
+        .reduce((n, line) => n + line.toLowerCase().split('value_1').length - 1, 0);
+      await openCanvas(page, tasksServer, files);
+      await loaded(page);
+      await findFor(page, 'VALUE_1');
+      await expect(page.locator('#find-count')).toHaveText(`1 of ${every}`);
+    });
+
+    test('counts folded lines, and stepping to one opens its fold and shows its line', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, [...changeAfterUnchanged(60), ...longReview(3, 40).slice(1)]);
+      await loaded(page);
+      await findFor(page, 'line 7');
+      await expect(page.locator('#find-count')).toHaveText('1 of 1');
+      await expect.poll(() => place(page)).toMatch(/^src\/f000\.rs#n7 /);
+    });
+
+    test('counts a file not come yet from its patch, and stepping to it shows its line once it comes', async ({
+      page,
+      tasksServer,
+    }) => {
+      await page.route(/f002\.rs/, async (route) => {
+        await new Promise((done) => setTimeout(done, 1500));
+        await route.continue();
+      });
+      await openCanvas(page, tasksServer, longReview(3, 40));
+      await expect(page.locator('.canvas-pane')).toHaveAttribute('data-pending', /^[1-9]/);
+      await findFor(page, 'value_33 ');
+      await expect(page.locator('#find-count')).toHaveText('1 of 3');
+      await page.locator('#find-input').press('Enter');
+      await page.locator('#find-input').press('Enter');
+      await expect(page.locator('#find-count')).toHaveText('3 of 3');
+      await expect.poll(() => place(page), { timeout: 10_000 }).toMatch(/^src\/f002\.rs#n37 /);
     });
   });
 
