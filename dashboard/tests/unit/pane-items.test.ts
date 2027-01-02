@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { paneItems, type PaneFile } from '../../src/lib/reviews/canvas/pane-items';
+import { columnRows, flatRows, paneItems, placesOf, type PaneFile } from '../../src/lib/reviews/canvas/pane-items';
 
 const patch = '--- a/a.rs\n+++ b/a.rs\n@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n';
 const text = 'one\nTWO\nthree\n';
@@ -26,6 +26,84 @@ describe('the pane items', () => {
       'added:TWO',
       'context:three',
     ]);
+  });
+
+  describe('split', () => {
+    const items = paneItems([loaded], 'split');
+    const sides = items.flatMap((i) =>
+      i.kind === 'pair'
+        ? [[i.id, i.old && `${i.old.row.kind}:${i.old.row.text}`, i.new && `${i.new.row.kind}:${i.new.row.text}`]]
+        : [],
+    );
+
+    test('should hold a row for each pair of lines, old at the left, new at the right', () => {
+      expect(sides).toEqual([
+        ['a.rs#n1', 'context:one', 'context:one'],
+        ['a.rs#n2', 'removed:two', 'added:TWO'],
+        ['a.rs#n3', 'context:three', 'context:three'],
+      ]);
+    });
+
+    test('should give each line its side’s number only, its column, and for an unchanged line the other side’s', () => {
+      const [pair] = items.filter((i) => i.kind === 'pair');
+      expect(pair.kind === 'pair' && [pair.old, pair.new]).toEqual([
+        {
+          kind: 'row',
+          id: 'a.rs#n1<old',
+          path: 'a.rs',
+          column: 'old',
+          twin: 1,
+          row: { kind: 'context', old: 1, new: null, text: 'one' },
+        },
+        {
+          kind: 'row',
+          id: 'a.rs#n1>new',
+          path: 'a.rs',
+          column: 'new',
+          twin: 1,
+          row: { kind: 'context', old: null, new: 1, text: 'one' },
+        },
+      ]);
+    });
+
+    test('a line removed with nothing added beside it should have no new side, and be named by its old number', () => {
+      const removedOnly = { ...loaded, patch: '--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,1 @@\n one\n-two\n', text: 'one\n' };
+      const pair = paneItems([removedOnly], 'split').find((i) => i.kind === 'pair' && i.new === null);
+      expect(pair).toMatchObject({
+        id: 'a.rs#o2-',
+        old: { column: 'old', twin: null, row: { kind: 'removed', old: 2 } },
+      });
+    });
+
+    test('flat, should list each pair’s lines in its place, old first; by column, one side’s', () => {
+      const ids = (list: ReturnType<typeof paneItems>) => list.map((i) => i.id);
+      expect(ids(flatRows(items))).toEqual([
+        'a.rs#head',
+        'a.rs#n1<old',
+        'a.rs#n1>new',
+        'a.rs#n2<old',
+        'a.rs#n2>new',
+        'a.rs#n3<old',
+        'a.rs#n3>new',
+        'a.rs#gap',
+      ]);
+      expect(ids(columnRows(items, 'new'))).toEqual([
+        'a.rs#head',
+        'a.rs#n1>new',
+        'a.rs#n2>new',
+        'a.rs#n3>new',
+        'a.rs#gap',
+      ]);
+    });
+
+    test('should place each line in its pair, and every other item in itself', () => {
+      const places = placesOf(items);
+      expect([places.get('a.rs#n2<old'), places.get('a.rs#n2>new'), places.get('a.rs#head')]).toEqual([
+        'a.rs#n2',
+        'a.rs#n2',
+        'a.rs#head',
+      ]);
+    });
   });
 
   test('final should hold the file as it is after the change', () => {

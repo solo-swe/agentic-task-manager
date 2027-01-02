@@ -3,6 +3,8 @@ import {
   heightOf,
   measuredWidths,
   rowsOfText,
+  sideMetrics,
+  sideX,
   visualRows,
   type PaneMetrics,
 } from '../../src/lib/reviews/canvas/pane-metrics';
@@ -102,5 +104,36 @@ describe('pane metrics', () => {
     expect(
       heightOf({ kind: 'row', id: 'r', path: 'a', row: { kind: 'added', old: null, new: 1, text: 'x'.repeat(25) } }, m),
     ).toBe(60);
+  });
+
+  describe('split view', () => {
+    const line = (column: 'old' | 'new', text: string) =>
+      ({ kind: 'row', id: column, path: 'a', column, row: { kind: 'context', old: 1, new: null, text } }) as const;
+    const pair = (old: string | null, added: string | null) =>
+      ({
+        kind: 'pair',
+        id: 'p',
+        path: 'a',
+        old: old === null ? null : line('old', old),
+        new: added === null ? null : line('new', added),
+      }) as const;
+
+    test('a column should be half the pane, its gutter room for one number', () => {
+      const side = sideMetrics(metrics(true));
+      expect([side.gutterWidth, side.textWidth, side.marksWidth]).toEqual([44, 42, 0]);
+      expect([sideX(metrics(true), 'old'), sideX(metrics(true), 'new')]).toEqual([0, 90]);
+    });
+
+    test('with Annotations’ room in the gutter, a column’s gutter should not take it', () => {
+      expect(sideMetrics({ ...metrics(true), gutterWidth: 176, marksWidth: 96 }).gutterWidth).toBe(44);
+    });
+
+    test.each<[string, string | null, string | null, boolean, number]>([
+      ['wrapped, should be as tall as its taller side', 'x'.repeat(9), 'xx', true, 60],
+      ['wrapped, with one side empty, as tall as the other', null, 'x'.repeat(5), true, 40],
+      ['unwrapped, should be one row', 'x'.repeat(90), 'x'.repeat(90), false, 20],
+    ])('a row %s', (_, old, added, wrap, height) => {
+      expect(heightOf(pair(old, added), metrics(wrap))).toBe(height);
+    });
   });
 });

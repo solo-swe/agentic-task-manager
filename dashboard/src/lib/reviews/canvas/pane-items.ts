@@ -1,9 +1,31 @@
-import { finalBlocks, parseHunks, unifiedBlocks, type Fold, type Hunk, type UnifiedRow } from '../diff';
+import type { Side } from '$generated/api';
+import {
+  finalBlocks,
+  parseHunks,
+  splitBlocks,
+  unifiedBlocks,
+  type Fold,
+  type Hunk,
+  type SplitRow,
+  type UnifiedRow,
+} from '../diff';
+
+/** A line of the pane: of one layout's column, or of both; in split view, its `column`, and its line's number on the
+ * other side when it is the same line there */
+export type RowItem = {
+  kind: 'row';
+  id: string;
+  path: string;
+  row: UnifiedRow;
+  column?: Side;
+  twin?: number | null;
+};
 
 /** One thing the canvas pane shows, in the order it shows them; `id` stays the same through every change of the pane */
 export type PaneItem =
   | { kind: 'head'; id: string; path: string }
-  | { kind: 'row'; id: string; path: string; row: UnifiedRow }
+  | RowItem
+  | { kind: 'pair'; id: string; path: string; old: RowItem | null; new: RowItem | null }
   | { kind: 'fold'; id: string; path: string; fold: Fold }
   | { kind: 'pending'; id: string; path: string; lines: number }
   | { kind: 'block'; id: string; path: string; from: number; to: number; changed: boolean }
@@ -26,10 +48,62 @@ export interface PaneFile {
   blocks?: readonly PaneBlock[] | null;
 }
 
-export type PaneLayout = 'unified' | 'final';
+export type PaneLayout = 'unified' | 'final' | 'split';
 
 const rowId = (path: string, row: UnifiedRow) =>
   `${path}#${row.new !== null ? `n${row.new}` : `o${row.old}`}${row.kind === 'removed' ? '-' : ''}`;
+
+function pairOf(path: string, r: SplitRow): PaneItem {
+  const id = `${path}#${r.new !== null ? `n${r.new}` : `o${r.old}-`}`;
+  const same = r.kind === 'context';
+  const old: RowItem | null =
+    r.old === null
+      ? null
+      : {
+          kind: 'row',
+          id: `${id}<old`,
+          path,
+          column: 'old',
+          twin: same ? r.new : null,
+          row: { kind: same ? 'context' : 'removed', old: r.old, new: null, text: r.oldText ?? '' },
+        };
+  const added: RowItem | null =
+    r.new === null
+      ? null
+      : {
+          kind: 'row',
+          id: `${id}>new`,
+          path,
+          column: 'new',
+          twin: same ? r.old : null,
+          row: { kind: same ? 'context' : 'added', old: null, new: r.new, text: r.newText ?? '' },
+        };
+  return { kind: 'pair', id, path, old, new: added };
+}
+
+/** The items with each split row's two lines in its place, old first: the list the lines are picked, selected and
+ * found in */
+export function flatRows(items: readonly PaneItem[]): PaneItem[] {
+  return items.flatMap((item) =>
+    item.kind === 'pair' ? [item.old, item.new].filter((r): r is RowItem => r !== null) : [item],
+  );
+}
+
+/** The items with only `column`'s lines of each split row: the list a pick or a selection in that column reaches over */
+export function columnRows(items: readonly PaneItem[], column: Side): PaneItem[] {
+  return items.flatMap((item) => (item.kind === 'pair' ? (item[column] ? [item[column]] : []) : [item]));
+}
+
+/** The pane's item each line is placed in, by the line's id: a split row's lines in their pair */
+export function placesOf(items: readonly PaneItem[]): ReadonlyMap<string, string> {
+  return new Map(
+    items.flatMap((item) =>
+      item.kind === 'pair'
+        ? [item.old, item.new].flatMap((r) => (r ? [[r.id, item.id] as const] : []))
+        : [[item.id, item.id] as const],
+    ),
+  );
+}
 
 function addedLines(hunk: Hunk): number[] {
   const lines: number[] = [];
@@ -72,6 +146,14 @@ export function paneItems(
         changed: Array.from({ length: b.to - b.from + 1 }, (_, i) => b.from + i).some((n) => added.has(n)),
       }));
       return [head, ...rendered, gap];
+    }
+    if (layout === 'split') {
+      const body = splitBlocks(hunks, file.text, open.get(file.path)).flatMap((block): PaneItem[] =>
+        block.type === 'fold'
+          ? [{ kind: 'fold', id: `${file.path}#fold${block.fold.newFrom}`, path: file.path, fold: block.fold }]
+          : block.rows.map((row) => pairOf(file.path, row)),
+      );
+      return [head, ...body, gap];
     }
     const blocks =
       layout === 'final' ? finalBlocks(hunks, file.text) : unifiedBlocks(hunks, file.text, open.get(file.path));

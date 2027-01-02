@@ -71,17 +71,21 @@ async function openCanvas(
   query = '',
   view: 'source' | 'rendered' = 'source',
   canvas = true,
-  { chains = [], annotate = false }: { chains?: unknown[]; annotate?: boolean } = {},
+  {
+    chains = [],
+    annotate = false,
+    mode = 'unified',
+  }: { chains?: unknown[]; annotate?: boolean; mode?: 'unified' | 'split' } = {},
 ) {
   await page.addInitScript(
-    ([wrapped, shown, drawn, annotated]) => {
+    ([wrapped, shown, drawn, annotated, layout]) => {
       localStorage.setItem(
         'atm-review-layout',
-        JSON.stringify({ canvas: drawn, mode: 'unified', wrap: wrapped, view: shown, annotate: annotated }),
+        JSON.stringify({ canvas: drawn, mode: layout, wrap: wrapped, view: shown, annotate: annotated }),
       );
       sessionStorage.setItem('atm-review-sidebars:r2', '[]');
     },
-    [wrap, view, canvas, annotate] as const,
+    [wrap, view, canvas, annotate, mode] as const,
   );
   tasksServer.setReviews({
     reviews: [{ review: header, branch: 'dev/1', chains: 0, open: 0, needs_you: true }],
@@ -537,6 +541,99 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       expect(Math.abs(at.y + at.height / 2 - (box.y + rowY(5)))).toBeLessThan(3);
       await page.mouse.move(box.x + EMPTY_X, box.y + rowY(12));
       await expect(task).not.toBeAttached();
+    });
+  });
+
+  test.describe('split', () => {
+    const FOLD = 24;
+    const changedY = HEAD + FOLD + ROW + ROW / 2;
+    const geometry = async (page: Page) => {
+      const pane = page.locator('.canvas-pane');
+      const box = (await pane.boundingBox())!;
+      const gutter = Number(await pane.getAttribute('data-gutter'));
+      return { pane, box, half: Math.round((box.width - 18) / 2), sideGutter: Math.round(gutter / 2) + 4 };
+    };
+    const pixel = (page: Page, x: number, y: number) =>
+      page.evaluate(
+        ([px, py]) => {
+          const canvas = document.querySelector<HTMLCanvasElement>('.canvas-pane canvas')!;
+          const ratio = canvas.width / canvas.getBoundingClientRect().width;
+          return [
+            ...canvas
+              .getContext('2d')!
+              .getImageData(px * ratio, py * ratio, 1, 1)
+              .data.slice(0, 3),
+          ];
+        },
+        [x, y] as const,
+      );
+
+    test('shows each line’s old and new sides beside each other, the removed at the left, the added at the right', async ({
+      page,
+      tasksServer,
+    }) => {
+      const files = [...changeAfterUnchanged(60), ...longReview(3, 40).slice(1)];
+      await openCanvas(page, tasksServer, files, false, '', 'source', true, { mode: 'split' });
+      await loaded(page);
+      const lines = page.getByRole('listbox', { name: 'Lines shown' });
+      for (const name of [
+        'line 61 before: line 61',
+        'line 61: line 61',
+        'line 62 removed: old 62',
+        'line 62 added: line 62',
+      ])
+        await expect(lines.getByRole('option', { name, exact: true })).toBeAttached();
+      const { box, half } = await geometry(page);
+      const [left, right] = [await pixel(page, half - 20, changedY), await pixel(page, box.width - 40, changedY)];
+      expect(left[0]).toBeGreaterThan(left[1]);
+      expect(right[1]).toBeGreaterThan(right[0]);
+      await page.screenshot({ path: test.info().outputPath('split.png') });
+      await page.mouse.click(box.x + 20, box.y + HEAD + FOLD / 2);
+      await expect.poll(() => place(page)).toBe(`src/f000.rs#n61 ${HEAD + FOLD}`);
+      await page.mouse.wheel(0, -ROW * 3);
+      await expect(lines.getByRole('option', { name: 'line 59 before: line 59', exact: true })).toBeAttached();
+    });
+
+    test('a press in a column’s numbers picks that side’s lines, a drag stays on its side, and the + opens a comment on them', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, changeAfterUnchanged(60), false, '', 'source', true, { mode: 'split' });
+      await loaded(page);
+      const { pane, box, half } = await geometry(page);
+      await page.mouse.move(box.x + 20, box.y + changedY - ROW);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 20, box.y + changedY + ROW, { steps: 3 });
+      await page.mouse.up();
+      await expect(pane).toHaveAttribute('data-picked', 'old 61-63');
+      await page.mouse.click(box.x + half + 20, box.y + changedY);
+      await expect(pane).toHaveAttribute('data-picked', 'new 62-62');
+      await page.locator('.canvas-plus').click();
+      await expect(page.locator('#review-threads .new-thread')).toBeVisible();
+    });
+
+    test('text dragged in a column copies only that side’s lines', async ({ page, tasksServer }) => {
+      await openCanvas(page, tasksServer, changeAfterUnchanged(60), false, '', 'source', true, { mode: 'split' });
+      await loaded(page);
+      const { box, half, sideGutter } = await geometry(page);
+      for (const [x0, x1, want] of [
+        [sideGutter + 1, half - 10, 'line 61\nold 62\nline 63'],
+        [half + sideGutter + 1, box.width - 30, 'line 61\nline 62\nline 63'],
+      ] as const) {
+        await page.mouse.move(box.x + x0, box.y + changedY - ROW);
+        await page.mouse.down();
+        await page.mouse.move(box.x + x1, box.y + changedY + ROW, { steps: 3 });
+        await page.mouse.up();
+        expect(await copied(page)).toBe(want);
+      }
+    });
+
+    test('wrapped, a long line takes as many rows as it fills in its half', async ({ page, tasksServer }) => {
+      await openCanvas(page, tasksServer, longReview(1, 10), true, '', 'source', true, { mode: 'split' });
+      await loaded(page);
+      const { pane, box, half } = await geometry(page);
+      await page.mouse.click(box.x + half + 20, box.y + rowY(6));
+      await expect(pane).toHaveAttribute('data-picked', 'new 4-4');
     });
   });
 

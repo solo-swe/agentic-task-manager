@@ -1,6 +1,6 @@
 import type { PaneItem } from './pane-items';
 import { colorAt, type ColorRun } from './pane-colors';
-import { lineLayout, type PaneMetrics } from './pane-metrics';
+import { lineLayout, sideMetrics, sideX, type PaneMetrics } from './pane-metrics';
 import type { SelectedSpan } from './pane-select';
 import type { PlacedItem } from './pane-viewport';
 
@@ -51,6 +51,7 @@ type Painter = Pick<
   | 'beginPath'
   | 'rect'
   | 'clip'
+  | 'translate'
 >;
 
 const TINT = 0.16;
@@ -61,6 +62,7 @@ const FOUND_CURRENT = 0.75;
 const ANCHORED = 0.1;
 const ANCHORED_EDGE = 0.7;
 const MARKED = 0.22;
+const EMPTY_SIDE = 0.18;
 const PAD = 8;
 
 function tint(ctx: Painter, color: string, alpha: number, x: number, y: number, w: number, h: number) {
@@ -110,8 +112,11 @@ function drawRow(
   ctx.fillStyle = c.muted;
   ctx.textAlign = 'right';
   const column = (m.gutterWidth - (m.marksWidth ?? 0) - PAD) / 2;
-  if (row.old !== null) ctx.fillText(String(row.old), column, middle);
-  if (row.new !== null) ctx.fillText(String(row.new), column * 2, middle);
+  if (item.column) ctx.fillText(String(row.new ?? row.old), m.gutterWidth - PAD, middle);
+  else {
+    if (row.old !== null) ctx.fillText(String(row.old), column, middle);
+    if (row.new !== null) ctx.fillText(String(row.new), column * 2, middle);
+  }
   ctx.textAlign = 'left';
   const runs = marks.colors(item);
   lineLayout(row.text, m).forEach((r, k) => {
@@ -175,6 +180,26 @@ function drawItem(
       return drawHead(ctx, item.path, top, width, m, c, fonts);
     case 'row':
       return drawRow(ctx, item, top, height, width, m, c, fonts, marks);
+    case 'pair': {
+      const side = sideMetrics(m);
+      const half = sideX(m, 'new');
+      for (const column of ['old', 'new'] as const) {
+        const x = sideX(m, column);
+        const w = column === 'old' ? half : width - half;
+        ctx.save();
+        ctx.translate(x, 0);
+        ctx.beginPath();
+        ctx.rect(0, top, w, height);
+        ctx.clip();
+        const row = item[column];
+        if (row) drawRow(ctx, row, top, height, w, side, c, fonts, marks);
+        else tint(ctx, c.border, EMPTY_SIDE, 0, top, w, height);
+        ctx.restore();
+      }
+      ctx.fillStyle = c.border;
+      ctx.fillRect(half, top, 1, height);
+      return;
+    }
     case 'fold':
       ctx.fillStyle = c.surface2;
       ctx.fillRect(0, top, width, height);
@@ -208,12 +233,12 @@ function drawItem(
 
 const RING = 2;
 
-function drawRing(ctx: Painter, color: string, top: number, height: number, width: number) {
+function drawRing(ctx: Painter, color: string, x: number, top: number, height: number, width: number) {
   ctx.fillStyle = color;
-  ctx.fillRect(0, top, width, RING);
-  ctx.fillRect(0, top + height - RING, width, RING);
-  ctx.fillRect(0, top, RING, height);
-  ctx.fillRect(width - RING, top, RING, height);
+  ctx.fillRect(x, top, width, RING);
+  ctx.fillRect(x, top + height - RING, width, RING);
+  ctx.fillRect(x, top, RING, height);
+  ctx.fillRect(x + width - RING, top, RING, height);
 }
 
 /** The head to keep at the pane's top: the file the top item is in, when its own head has gone above; pushed up by
@@ -245,7 +270,12 @@ export function drawPane(
   for (const p of placed) drawItem(ctx, p, size.width, m, c, fonts, marks);
   const sticky = stickyHead(placed, m);
   if (sticky) drawHead(ctx, sticky.path, sticky.top, size.width, m, c, fonts);
-  const cursor = placed.find((p) => p.item.id === marks.cursor);
-  if (cursor) drawRing(ctx, c.accent, cursor.top, cursor.height, size.width);
+  for (const p of placed) {
+    if (p.item.id === marks.cursor) drawRing(ctx, c.accent, 0, p.top, p.height, size.width);
+    if (p.item.kind !== 'pair') continue;
+    const half = sideX(m, 'new');
+    if (p.item.old?.id === marks.cursor) drawRing(ctx, c.accent, 0, p.top, p.height, half);
+    if (p.item.new?.id === marks.cursor) drawRing(ctx, c.accent, half, p.top, p.height, size.width - half);
+  }
   ctx.restore();
 }

@@ -172,6 +172,20 @@ describe('a pane viewport', () => {
       expect(v.place).toEqual({ id: then, top: 40 });
     });
 
+    test.each([
+      ['a line', 'b.rs#n150', 'b.rs#n150'],
+      ['a removed line', 'b.rs#o151-', 'b.rs#n151'],
+      ['the line added', 'b.rs#n151', 'b.rs#n151'],
+      ['a fold', 'b.rs#fold1', 'b.rs#fold1'],
+    ])('at the top, %s, switched to Split and back should be the same line, where it was', (_, at, then) => {
+      const v = opened('unified');
+      v.show(at, 40);
+      v.setItems(...shown('split'));
+      expect(v.place).toEqual({ id: then, top: 40 });
+      v.setItems(...shown('unified'));
+      expect(v.place).toEqual({ id: at, top: 40 });
+    });
+
     test('at the top, a file’s gap, switched to Final should stay on its gap', () => {
       const v = opened('unified');
       v.show('a.rs#gap', 40);

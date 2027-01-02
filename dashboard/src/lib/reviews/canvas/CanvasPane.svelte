@@ -1,15 +1,25 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import type { ProjectDocument, ViewFile } from '$generated/api';
+  import type { ProjectDocument, Side, ViewFile } from '$generated/api';
   import type { DocumentSource } from '../../documents/source';
   import { fenced, foldKey, type DiffMode } from '../diff';
   import { isStop, itemLabel, rowsText, scrollToSee, stepStop } from './pane-access';
   import { runsOfLines, type ColorRun } from './pane-colors';
   import { drawPane, stickyHead, type PaneColors, type PaneFonts } from './pane-draw';
-  import { paneItems, type PaneBlock, type PaneFile, type PaneItem, type PaneLayout } from './pane-items';
+  import {
+    columnRows,
+    flatRows,
+    paneItems,
+    placesOf,
+    type PaneBlock,
+    type PaneFile,
+    type PaneItem,
+    type PaneLayout,
+    type RowItem,
+  } from './pane-items';
   import { completeRequest, loadCompmd, processText, topBlocks } from '../../compmd';
   import CompMd from '../../documents/CompMd.svelte';
-  import { heightOf, measuredWidths, type PaneMetrics } from './pane-metrics';
+  import { heightOf, measuredWidths, sideMetrics, sideX, type PaneMetrics } from './pane-metrics';
   import { flingStep, releaseSpeed } from './pane-fling';
   import { findMatches } from './pane-find';
   import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
@@ -64,7 +74,7 @@
     findQuery = query;
     const top = viewport.at(0);
     const from = top ? items.indexOf(top.item) : 0;
-    const first = matches.findIndex((m) => items.findIndex((i) => i.id === m.id) >= from);
+    const first = matches.findIndex((m) => (indexOf.get(place(m.id)) ?? -1) >= from);
     foundAt = matches.length ? Math.max(0, first) : -1;
     showMatch(foundAt);
   }
@@ -107,7 +117,7 @@
   let selection = $state.raw<TextSelection | null>(null);
   let open = $state.raw<ReadonlyMap<string, ReadonlySet<number>>>(new Map());
   let hovered = $state.raw<string | null>(null);
-  let plus = $state.raw<{ id: string; top: number; height: number } | null>(null);
+  let plus = $state.raw<{ id: string; top: number; height: number; left: number } | null>(null);
   let blockLists = $state.raw(new Map<string, readonly PaneBlock[]>());
   let measured = $state.raw(new Map<string, number>());
   let shownBlocks = $state.raw<{ item: Extract<PaneItem, { kind: 'block' }>; top: number; file: ViewFile }[]>([]);
@@ -115,7 +125,7 @@
 
   const MARKDOWN = /\.(md|markdown)$/i;
   const rendersAsBlocks = (f: ViewFile) => view === 'rendered' && MARKDOWN.test(f.path) && !f.binary;
-  const layout = $derived<PaneLayout>(mode === 'final' ? 'final' : 'unified');
+  const layout = $derived<PaneLayout>(mode === 'final' ? 'final' : mode === 'split' ? 'split' : 'unified');
   const paneFiles = $derived<PaneFile[]>(
     files.map((f) => {
       const key = textKey(f);
@@ -149,20 +159,36 @@
   const items = $derived(paneItems(paneFiles, layout, open));
   const heights = $derived(items.map((item) => measured.get(item.id) ?? heightOf(item, metrics)));
   const fileOf = $derived(new Map(files.map((f) => [f.path, f])));
+  const rows = $derived(flatRows(items));
+  const rowAt = $derived(new Map(rows.map((item, i) => [item.id, i])));
+  const placeOf = $derived(placesOf(items));
+  const oldRows = $derived(columnRows(items, 'old'));
+  const newRows = $derived(columnRows(items, 'new'));
+  const lineOf = (id: string | undefined) => {
+    const at = id === undefined ? undefined : rowAt.get(id);
+    return at === undefined ? null : rows[at];
+  };
+  const listFor = (id: string | undefined): readonly PaneItem[] => {
+    const line = lineOf(id);
+    const column = line?.kind === 'row' ? line.column : undefined;
+    return column === 'old' ? oldRows : column === 'new' ? newRows : rows;
+  };
+  const place = (id: string) => placeOf.get(id) ?? id;
+  const metricsOf = (row: RowItem) => (row.column ? sideMetrics(metrics) : metrics);
 
   const chainsByPath = $derived(new Map(files.map((f) => [f.path, chainsOf?.(f) ?? []])));
-  const threads = $derived(threadPlaces(items, chainsByPath));
+  const threads = $derived(threadPlaces(rows, chainsByPath));
   let pointedChain = $state<string | null>(null);
   let keptChain = $state<string | null>(null);
   const shownChain = $derived.by(() => {
     const id = pointedChain ?? keptChain;
     return id === null ? null : ([...chainsByPath.values()].flat().find((c) => c.id === id) ?? null);
   });
-  const markedRows = $derived(chainRows(items, shownChain));
-  let threadMarks = $state.raw<readonly { id: string; top: number; chains: readonly Chain[] }[]>([]);
+  const markedRows = $derived(chainRows(rows, shownChain));
+  let threadMarks = $state.raw<readonly { id: string; top: number; left: number; chains: readonly Chain[] }[]>([]);
 
   $effect.pre(() => {
-    const more = foldsOverThreads(items, chainsByPath);
+    const more = foldsOverThreads(rows, chainsByPath);
     if (!more.size) return;
     untrack(() => {
       open = new Map([
@@ -179,8 +205,7 @@
   $effect(() => {
     const id = hovered;
     if (id === null || !annotators) return;
-    const at = indexOf.get(id);
-    const item = at === undefined ? null : items[at];
+    const item = lineOf(id);
     const annotator = item ? annotators.get(item.path) : undefined;
     const line = item?.kind === 'row' ? item.row.new : null;
     if (!annotator || line === null || untrack(() => behind)?.id === id) return;
@@ -203,7 +228,7 @@
   const removedOf = $derived.by(() => {
     const at: Record<string, { index: number; path: string }> = {};
     const count: Record<string, number> = {};
-    for (const item of items)
+    for (const item of rows)
       if (item.kind === 'row' && item.row.kind === 'removed')
         at[item.id] = { index: (count[item.path] = (count[item.path] ?? -1) + 1), path: item.path };
     return at;
@@ -227,7 +252,7 @@
     if (!next) return;
     const key = textKey(next);
     const doc = docs.get(key)!;
-    const removed = items.flatMap((i) =>
+    const removed = rows.flatMap((i) =>
       i.path === next.path && i.kind === 'row' && i.row.kind === 'removed' ? [i.row.text] : [],
     );
     took = removed.length ? {} : { was: [] };
@@ -305,7 +330,8 @@
     const runs = file ? colored.get(textKey(file)) : undefined;
     if (!runs || (!runs.now.length && !runs.was.length)) return null;
     if (row.row.kind === 'removed') return runs.was[removedOf[row.id]?.index ?? -1] ?? null;
-    return row.row.new === null ? null : (runs.now[row.row.new - 1] ?? null);
+    const line = row.row.new ?? (row.row.kind === 'context' ? (row.twin ?? null) : null);
+    return line === null ? null : (runs.now[line - 1] ?? null);
   }
 
   function measureBlock(id: string, height: number) {
@@ -358,7 +384,7 @@
   let findQuery = $state('');
   let foundAt = $state(-1);
   let chasing = $state.raw<{ path: string; line: number } | null>(null);
-  const matches = $derived(findQuery ? findMatches(items, paneFiles, findQuery) : []);
+  const matches = $derived(findQuery ? findMatches(rows, paneFiles, findQuery) : []);
   const foundOn = $derived.by(() => {
     const on: Record<string, { from: number; to: number; index: number }[]> = {};
     matches.forEach((m, index) => (on[m.id] ??= []).push({ from: m.from, to: m.to, index }));
@@ -368,7 +394,7 @@
   function showMatch(index: number) {
     const m = matches[index];
     if (!m) return;
-    const item = items.find((i) => i.id === m.id);
+    const item = lineOf(m.id);
     if (item?.kind === 'fold') {
       open = new Map([...open, [item.path, new Set([...(open.get(item.path) ?? []), foldKey(item.fold)])]]);
       viewport.setItems(items, heights);
@@ -378,9 +404,9 @@
       chasing = { path: m.path, line: m.line };
       return showFile(m.path);
     }
-    const top = viewport.topOf(m.id);
+    const top = viewport.topOf(place(m.id));
     if (top === null || top < metrics.headHeight + 12 || top > size.height - 2 * LINE_HEIGHT)
-      viewport.show(m.id, size.height / 3);
+      viewport.show(place(m.id), size.height / 3);
     schedule();
   }
 
@@ -389,13 +415,13 @@
     if (index >= 0) foundAt = index;
     const id = matches[index]?.id;
     viewport.setItems(items, heights);
-    if (id) viewport.show(id, size.height / 3);
+    if (id) viewport.show(place(id), size.height / 3);
     schedule();
   }
 
   $effect(() => {
     const target = chasing;
-    if (!target || !items.some((i) => i.path === target.path && i.kind === 'row')) return;
+    if (!target || !rows.some((i) => i.path === target.path && i.kind === 'row')) return;
     chasing = null;
     untrack(() => showLine(target.path, target.line));
   });
@@ -404,25 +430,25 @@
     onfound?.(matches.length, foundAt);
   });
 
-  const picked = $derived(pickedRows(items, pick));
+  const picked = $derived(pickedRows(listFor(pick?.anchor), pick));
   const lines = $derived(selectionOf(picked));
   const pickedIds = $derived(new Set(picked.map((row) => row.id)));
 
   const indexOf = $derived(new Map(items.map((item, i) => [item.id, i])));
-  const stops = $derived(items.filter(isStop));
+  const stops = $derived(rows.filter(isStop));
   const stopAt = $derived(new Map(stops.map((item, i) => [item.id, i])));
   let cursor = $state.raw<string | null>(null);
   let cursorShown = $state(false);
   let shownStops = $state.raw<readonly PaneItem[]>([]);
   const mirrored = $derived.by(() => {
-    const at = cursor === null ? undefined : indexOf.get(cursor);
+    const at = cursor === null ? undefined : rowAt.get(cursor);
     if (at === undefined || shownStops.some((item) => item.id === cursor)) return shownStops;
-    const after = shownStops.findIndex((item) => (indexOf.get(item.id) ?? 0) > at);
+    const after = shownStops.findIndex((item) => (rowAt.get(item.id) ?? 0) > at);
     const list = [...shownStops];
-    list.splice(after < 0 ? list.length : after, 0, items[at]);
+    list.splice(after < 0 ? list.length : after, 0, rows[at]);
     return list;
   });
-  const tabStop = $derived(cursor !== null && indexOf.has(cursor) ? cursor : (mirrored[0]?.id ?? null));
+  const tabStop = $derived(cursor !== null && rowAt.has(cursor) ? cursor : (mirrored[0]?.id ?? null));
 
   const viewport = new PaneViewport([], [], 0);
 
@@ -479,10 +505,13 @@
       cursor: cursorShown ? cursor : null,
       anchored: threads.anchored,
       marked: markedRows,
-      selected: (row) => selectedSpans(items, selection, row, metrics),
+      selected: (row) => selectedSpans(listFor(selection?.anchor.id), selection, row, metricsOf(row)),
       found: (row) =>
         (foundOn[row.id] ?? []).flatMap((m) =>
-          rangeSpans(row.row.text, m.from, m.to, metrics).map((span) => ({ span, current: m.index === foundAt })),
+          rangeSpans(row.row.text, m.from, m.to, metricsOf(row)).map((span) => ({
+            span,
+            current: m.index === foundAt,
+          })),
         ),
       colors: colorsOf,
     });
@@ -511,7 +540,7 @@
   function notePaths() {
     const paths = [...new Set(drawn.map((p) => p.item.path))];
     if (paths.length !== drawnPaths.length || paths.some((p, i) => p !== drawnPaths[i])) drawnPaths = paths;
-    const seen = drawn.flatMap((p) => (isStop(p.item) ? [p.item] : []));
+    const seen = flatRows(drawn.map((p) => p.item)).filter(isStop);
     if (seen.length !== shownStops.length || seen.some((item, i) => item !== shownStops[i])) shownStops = seen;
   }
 
@@ -538,29 +567,41 @@
   function placeThreadMarks() {
     const sticky = stickyHead(drawn, metrics);
     const below = sticky ? sticky.top + metrics.headHeight : 0;
-    const next = drawn.flatMap((p) => {
-      const chains = threads.starts.get(p.item.id);
-      return chains && !pickedIds.has(p.item.id) && p.top + LINE_HEIGHT / 2 > below
-        ? [{ id: p.item.id, top: p.top + LINE_HEIGHT / 2, chains }]
-        : [];
-    });
+    const next = drawn.flatMap((p) =>
+      flatRows([p.item]).flatMap((line) => {
+        const chains = threads.starts.get(line.id);
+        const left = leftOf(line.id);
+        return chains && !pickedIds.has(line.id) && p.top + LINE_HEIGHT / 2 > below
+          ? [{ id: line.id, top: p.top + LINE_HEIGHT / 2, left, chains }]
+          : [];
+      }),
+    );
     const same =
       next.length === threadMarks.length &&
       next.every(
-        (m, i) => m.id === threadMarks[i].id && m.top === threadMarks[i].top && m.chains === threadMarks[i].chains,
+        (m, i) =>
+          m.id === threadMarks[i].id &&
+          m.top === threadMarks[i].top &&
+          m.left === threadMarks[i].left &&
+          m.chains === threadMarks[i].chains,
       );
     if (!same) threadMarks = next;
-    const top = behind ? viewport.topOf(behind.id) : null;
+    const top = behind ? viewport.topOf(place(behind.id)) : null;
     behindTop = top === null ? null : top + LINE_HEIGHT / 2;
+  }
+
+  function leftOf(id: string): number {
+    const line = lineOf(id);
+    return line?.kind === 'row' && line.column ? sideX(metrics, line.column) : 0;
   }
 
   function placePlus() {
     plus = null;
     const id = pressing ? null : (picked.at(-1)?.id ?? hovered);
     if (!id || (threads.starts.has(id) && !pickedIds.has(id))) return;
-    const top = viewport.topOf(id);
-    const height = heights[items.findIndex((item) => item.id === id)];
-    if (top !== null && top + height > 0 && top < size.height) plus = { id, top, height };
+    const top = viewport.topOf(place(id));
+    const height = heights[indexOf.get(place(id)) ?? -1];
+    if (top !== null && top + height > 0 && top < size.height) plus = { id, top, height, left: leftOf(id) };
   }
 
   $effect(() => {
@@ -660,8 +701,8 @@
   function moveCursor(id: string | null) {
     if (id === null) return;
     cursor = id;
-    const at = indexOf.get(id);
-    const top = viewport.topOf(id);
+    const at = indexOf.get(place(id));
+    const top = viewport.topOf(place(id));
     if (at === undefined || top === null) return;
     const covered = items[at].kind === 'head' ? 0 : metrics.headHeight;
     stopFling();
@@ -672,33 +713,34 @@
   }
 
   function lineKey(e: KeyboardEvent): boolean {
-    const at = cursor === null ? undefined : indexOf.get(cursor);
+    const at = cursor === null ? undefined : rowAt.get(cursor);
     if (at === undefined) return false;
-    const item = items[at];
+    const item = rows[at];
+    const list = listFor(item.id);
     const page = Math.max(1, Math.floor((size.height * 0.9) / LINE_HEIGHT));
     const by: Record<string, number> = {
       ArrowDown: 1,
       ArrowUp: -1,
       PageDown: page,
       PageUp: -page,
-      End: items.length,
-      Home: -items.length,
+      End: list.length,
+      Home: -list.length,
     };
     if (e.key in by) {
-      const next = stepStop(items, item.id, by[e.key]);
+      const next = stepStop(list, item.id, by[e.key]);
       const base = e.shiftKey ? (pick?.path === item.path ? pick : pickAt(item)) : null;
       moveCursor(next);
-      if (base && next) pick = reach(items, base, next);
+      if (base && next) pick = reach(listFor(base.anchor), base, next);
       return true;
     }
     if (e.key === 'Enter' && item.kind === 'fold') {
       openFold(item);
-      void tick().then(() => moveCursor(items[at]?.id ?? null));
+      void tick().then(() => moveCursor(rows[at]?.id ?? null));
       return true;
     }
     if (e.key === 'Enter' && item.kind === 'row') {
-      const rows = pickedIds.has(item.id) ? picked : pickedRows(items, pickAt(item));
-      onstart?.(item.path, selectionOf(rows));
+      const lines = pickedIds.has(item.id) ? picked : pickedRows(list, pickAt(item));
+      onstart?.(item.path, selectionOf(lines));
       return true;
     }
     if (e.key === ' ' && item.kind === 'row') {
@@ -741,7 +783,7 @@
   }
 
   function oncopy(e: ClipboardEvent) {
-    const text = selectedText(items, selection) || rowsText(picked);
+    const text = selectedText(listFor(selection?.anchor.id), selection) || rowsText(picked);
     if (!text || !e.clipboardData) return;
     e.clipboardData.setData('text/plain', text);
     e.preventDefault();
@@ -783,17 +825,41 @@
     return e.clientX - (canvas?.getBoundingClientRect().left ?? 0);
   }
 
-  function pointAt(x: number, at: PlacedItem, y: number): TextPoint | null {
-    if (at.item.kind !== 'row') return pointNear(items, items.indexOf(at.item));
-    return { id: at.item.id, offset: offsetAt(at.item.row.text, x - metrics.gutterWidth, y - at.top, metrics) };
+  const columnAt = (x: number): Side => (x >= sideX(metrics, 'new') ? 'new' : 'old');
+
+  /** The line of `item` at `x`: in a split row, its column's line (or the column given), when that side has one */
+  function lineIn(item: PaneItem, x: number, column?: Side): PaneItem | null {
+    return item.kind === 'pair' ? item[column ?? columnAt(x)] : item;
+  }
+
+  const textLeft = (line: RowItem) =>
+    line.column ? sideX(metrics, line.column) + sideMetrics(metrics).gutterWidth : metrics.gutterWidth;
+
+  const columnOfLine = (id: string | undefined) => {
+    const line = lineOf(id);
+    return line?.kind === 'row' ? line.column : undefined;
+  };
+
+  function pointAt(x: number, at: PlacedItem, y: number, column?: Side): TextPoint | null {
+    const line = lineIn(at.item, x, column);
+    if (!line) return null;
+    if (line.kind !== 'row') {
+      const list = listFor(selection?.anchor.id);
+      return pointNear(list, list.indexOf(line));
+    }
+    return { id: line.id, offset: offsetAt(line.row.text, x - textLeft(line), y - at.top, metricsOf(line)) };
   }
 
   function reachTo(y: number) {
     const clamped = Math.min(Math.max(y, 0), size.height - 1);
     const at = viewport.at(clamped);
     if (!at) return;
-    if (pressing === 'lines' && pick) pick = reach(items, pick, at.item.id);
-    const focus = pressing === 'text' && selection ? pointAt(pointerX, at, clamped) : null;
+    if (pressing === 'lines' && pick) {
+      const line = lineIn(at.item, pointerX, columnOfLine(pick.anchor));
+      if (line) pick = reach(listFor(pick.anchor), pick, line.id);
+    }
+    const column = columnOfLine(selection?.anchor.id);
+    const focus = pressing === 'text' && selection ? pointAt(pointerX, at, clamped, column) : null;
     if (focus && selection) selection = { ...selection, focus };
   }
 
@@ -853,7 +919,8 @@
     if (t.moved) return fling(releaseSpeed(t.moves, e.timeStamp));
     const at = seenAt(t.startY);
     if (at?.item.kind === 'fold') return openFold(at.item);
-    const started = at ? pickAt(at.item) : null;
+    const line = at ? lineIn(at.item, pointerX) : null;
+    const started = line ? pickAt(line) : null;
     if (!at || !started) return;
     viewport.hold(at.item.id);
     pick = started;
@@ -871,14 +938,17 @@
     }
     if (!at) return;
     [pointerX, pointerY] = [paneX(e), paneY(e)];
-    if (pointerX >= metrics.gutterWidth) return selectFrom(e, at);
-    const started = pickAt(at.item);
+    const line = lineIn(at.item, pointerX);
+    if (!line) return;
+    if (pointerX >= (line.kind === 'row' ? textLeft(line) : metrics.gutterWidth)) return selectFrom(e, at);
+    const started = pickAt(line);
     if (!started) return;
     e.preventDefault();
     host?.focus({ preventScroll: true });
     canvas?.setPointerCapture(e.pointerId);
     viewport.hold(at.item.id);
-    pick = e.shiftKey && pick?.path === started.path ? reach(items, pick, started.focus) : started;
+    const same = pick?.path === started.path && columnOfLine(pick.anchor) === columnOfLine(line.id);
+    pick = e.shiftKey && pick && same ? reach(listFor(pick.anchor), pick, started.focus) : started;
     pressing = 'lines';
     schedule();
   }
@@ -898,8 +968,9 @@
     [pointerX, pointerY] = [paneX(e), paneY(e)];
     if (!pressing) {
       const at = seenAt(pointerY);
-      hovered = at?.item.kind === 'row' ? at.item.id : null;
-      if (canvas) canvas.style.cursor = at?.item.kind === 'row' && pointerX >= metrics.gutterWidth ? 'text' : '';
+      const line = at ? lineIn(at.item, pointerX) : null;
+      hovered = line?.kind === 'row' ? line.id : null;
+      if (canvas) canvas.style.cursor = line?.kind === 'row' && pointerX >= textLeft(line) ? 'text' : '';
       return;
     }
     reachTo(pointerY);
@@ -922,9 +993,9 @@
   function startHere() {
     const p = plus;
     if (!p) return;
-    const rows = picked.some((row) => row.id === p.id) ? picked : pickedRows(items, pickOf(p.id));
-    const path = rows[0]?.path;
-    if (path) onstart?.(path, selectionOf(rows));
+    const lines = picked.some((row) => row.id === p.id) ? picked : pickedRows(listFor(p.id), pickOf(p.id));
+    const path = lines[0]?.path;
+    if (path) onstart?.(path, selectionOf(lines));
   }
 
   function openFold(item: Extract<PaneItem, { kind: 'fold' }>) {
@@ -934,7 +1005,7 @@
   }
 
   function pickOf(id: string): PanePick | null {
-    const item = items.find((i) => i.id === id);
+    const item = lineOf(id);
     return item ? pickAt(item) : null;
   }
 </script>
@@ -1017,7 +1088,7 @@
   {#if threadMarks.length || showsBehind}
     <div class="canvas-marks" style:right="{SCROLLBAR}px">
       {#each threadMarks as m (m.id)}
-        <div class="canvas-thread-marks" style:top="{m.top}px">
+        <div class="canvas-thread-marks" style:top="{m.top}px" style:margin-left="{m.left}px">
           {#each m.chains as chain (chain.id)}
             <ThreadMark
               {chain}
@@ -1039,7 +1110,7 @@
           line={shown.line}
           left="{gutterWidth - marksWidth + 2}px"
           top="{behindTop}px"
-          onopen={(target) => annotators?.get(items[indexOf.get(shown.id) ?? -1]?.path ?? '')?.open(target)}
+          onopen={(target) => annotators?.get(lineOf(shown.id)?.path ?? '')?.open(target)}
           onlist={(open) => (listing = open)}
         />
       {/if}
@@ -1051,6 +1122,7 @@
       type="button"
       aria-label="Comment on these lines"
       style:top="{plus.top + Math.min(plus.height, LINE_HEIGHT) / 2}px"
+      style:margin-left="{plus.left}px"
       onclick={startHere}>+</button
     >
   {/if}

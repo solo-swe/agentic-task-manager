@@ -1,3 +1,4 @@
+import type { Side } from '$generated/api';
 import type { PaneItem } from './pane-items';
 
 /** The pane's sizes, in CSS pixels: every height comes from these, so none depends on what the browser drew */
@@ -106,5 +107,23 @@ export function heightOf(item: PaneItem, metrics: PaneMetrics): number {
       return (item.to - item.from + 1) * metrics.lineHeight;
     case 'row':
       return visualRows(item.row.text, metrics) * metrics.lineHeight;
+    case 'pair': {
+      const side = sideMetrics(metrics);
+      const rows = [item.old, item.new].map((r) => (r ? visualRows(r.row.text, side) : 1));
+      return Math.max(...rows) * metrics.lineHeight;
+    }
   }
+}
+
+const COLUMN_PAD = 4;
+
+/** Where a split view's column begins, from the pane's left: the old at the left, the new at the middle */
+export const sideX = (metrics: PaneMetrics, column: Side) =>
+  column === 'old' ? 0 : Math.round((metrics.gutterWidth + metrics.textWidth) / 2);
+
+/** The metrics of one column of the split view: half the width, a gutter for one number */
+export function sideMetrics(metrics: PaneMetrics): PaneMetrics {
+  const half = Math.round((metrics.gutterWidth + metrics.textWidth) / 2);
+  const gutter = Math.round((metrics.gutterWidth - (metrics.marksWidth ?? 0)) / 2) + COLUMN_PAD;
+  return { ...metrics, gutterWidth: gutter, marksWidth: 0, textWidth: Math.max(1, half - gutter - COLUMN_PAD) };
 }

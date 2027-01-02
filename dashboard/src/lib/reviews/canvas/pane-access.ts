@@ -4,8 +4,9 @@ type RowItem = Extract<PaneItem, { kind: 'row' }>;
 
 const lines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`;
 
-/** What a screen reader is told of an item: a line with its number and whether it was added or removed, a file's
- * head, a fold; nothing for what is not read (a gap, a rendered block, which is its own DOM) */
+/** What a screen reader is told of an item: a line with its number and whether it was added or removed (in split view
+ * an unchanged line's old side "before"), a file's head, a fold; nothing for what is not read (a gap, a rendered block,
+ * which is its own DOM, a split row, whose lines are read) */
 export function itemLabel(item: PaneItem): string | null {
   switch (item.kind) {
     case 'head':
@@ -15,12 +16,14 @@ export function itemLabel(item: PaneItem): string | null {
       const text = row.text.trim() ? row.text : 'blank';
       if (row.kind === 'added') return `line ${row.new} added: ${text}`;
       if (row.kind === 'removed') return `line ${row.old} removed: ${text}`;
+      if (item.column === 'old') return `line ${row.old} before: ${text}`;
       return `line ${row.new ?? row.old}: ${text}`;
     }
     case 'fold':
       return `${lines(item.fold.count)} unchanged, folded`;
     case 'pending':
       return `${item.path} loading`;
+    case 'pair':
     case 'block':
     case 'gap':
       return null;

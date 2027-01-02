@@ -20,6 +20,8 @@ function readingOf(item: PaneItem, top: number): Reading {
   switch (item.kind) {
     case 'row':
       return item.row.new === null ? at('old', item.row.old ?? 0) : at('new', item.row.new);
+    case 'pair':
+      return item.new ? at('new', item.new.row.new ?? 0) : at('old', item.old?.row.old ?? 0);
     case 'fold':
       return at('new', item.fold.newFrom);
     case 'block':
@@ -52,6 +54,10 @@ function distance(item: PaneItem, reading: Reading): number {
     case 'row': {
       const n = side === 'old' ? item.row.old : item.row.new;
       return n === null ? Infinity : Math.abs(n - line);
+    }
+    case 'pair': {
+      const n = side === 'old' ? item.old?.row.old : item.new?.row.new;
+      return n === undefined || n === null ? Infinity : Math.abs(n - line);
     }
   }
 }
