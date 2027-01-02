@@ -3,11 +3,12 @@
   import type { ViewFile } from '$generated/api';
   import type { DocumentSource } from '../../documents/source';
   import { foldKey, type DiffMode } from '../diff';
-  import { drawPane, type PaneColors, type PaneFonts } from './pane-draw';
+  import { drawPane, stickyHead, type PaneColors, type PaneFonts } from './pane-draw';
   import { paneItems, type PaneFile, type PaneItem, type PaneLayout } from './pane-items';
   import { heightOf, type PaneMetrics } from './pane-metrics';
+  import { flingStep, releaseSpeed } from './pane-fling';
   import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
-  import { PaneViewport } from './pane-viewport';
+  import { PaneViewport, type PlacedItem } from './pane-viewport';
   import type { LineSelection } from '../types';
 
   let {
@@ -122,7 +123,8 @@
     if (!ctx) return;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const width = size.width - SCROLLBAR;
-    drawPane(ctx, viewport.visible(), { width, height: size.height }, metrics, colors(), fonts(), {
+    drawn = viewport.visible();
+    drawPane(ctx, drawn, { width, height: size.height }, metrics, colors(), fonts(), {
       picked: new Set(picked.map((row) => row.id)),
     });
     const { above, total } = viewport.scrolled();
@@ -137,8 +139,16 @@
       onat?.(path);
     }
     host?.setAttribute('data-place', `${viewport.place.id} ${Math.round(viewport.place.top)}`);
+    host?.setAttribute('data-above', String(Math.round(above)));
   }
   let reported: string | null = null;
+  let drawn: PlacedItem[] = [];
+
+  function seenAt(y: number): PlacedItem | null {
+    const head = stickyHead(drawn, metrics);
+    if (head && y < head.top + metrics.headHeight) return null;
+    return drawn.find((p) => y >= p.top && y < p.top + p.height) ?? viewport.at(y);
+  }
 
   function placePlus() {
     plus = null;
@@ -224,6 +234,7 @@
     if (!el) return;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      stopFling();
       const unit = e.deltaMode === 1 ? LINE_HEIGHT : e.deltaMode === 2 ? size.height : 1;
       scroll(e.deltaY * unit);
     };
@@ -244,6 +255,7 @@
     };
     if (!(e.key in by)) return;
     e.preventDefault();
+    stopFling();
     scroll(by[e.key]);
   }
 
@@ -294,9 +306,63 @@
     edgeFrame = requestAnimationFrame(edgeScroll);
   }
 
+  const TAP_SLOP = 8;
+  let touch: { startY: number; lastY: number; moves: { dy: number; at: number }[]; moved: boolean } | null = null;
+  let flingFrame = 0;
+
+  function stopFling() {
+    if (flingFrame) cancelAnimationFrame(flingFrame);
+    flingFrame = 0;
+  }
+
+  function fling(speed: number) {
+    let [v, last] = [speed, performance.now()];
+    const frame = (now: number) => {
+      const step = flingStep(v, now - last);
+      last = now;
+      if (!step) {
+        flingFrame = 0;
+        return;
+      }
+      v = step.v;
+      scroll(step.dy);
+      flingFrame = requestAnimationFrame(frame);
+    };
+    flingFrame = requestAnimationFrame(frame);
+  }
+
+  function touchDown(e: PointerEvent) {
+    const y = paneY(e);
+    canvas?.setPointerCapture(e.pointerId);
+    touch = { startY: y, lastY: y, moves: [{ dy: 0, at: e.timeStamp }], moved: false };
+  }
+
+  function touchMove(e: PointerEvent, t: NonNullable<typeof touch>) {
+    const y = paneY(e);
+    const dy = t.lastY - y;
+    t.lastY = y;
+    t.moved ||= Math.abs(y - t.startY) > TAP_SLOP;
+    if (!t.moved) return;
+    t.moves.push({ dy, at: e.timeStamp });
+    scroll(dy);
+  }
+
+  function touchUp(e: PointerEvent, t: NonNullable<typeof touch>) {
+    touch = null;
+    if (t.moved) return fling(releaseSpeed(t.moves, e.timeStamp));
+    const at = seenAt(t.startY);
+    if (at?.item.kind === 'fold') return openFold(at.item);
+    const started = at ? pickAt(at.item) : null;
+    if (!at || !started) return;
+    viewport.hold(at.item.id);
+    pick = started;
+  }
+
   function pressDown(e: PointerEvent) {
+    stopFling();
+    if (e.pointerType === 'touch') return touchDown(e);
     if (e.button !== 0) return;
-    const at = viewport.at(paneY(e));
+    const at = seenAt(paneY(e));
     if (at?.item.kind === 'fold') {
       e.preventDefault();
       openFold(at.item);
@@ -315,9 +381,10 @@
   }
 
   function pressMove(e: PointerEvent) {
+    if (touch) return touchMove(e, touch);
     pointerY = paneY(e);
     if (!pressing) {
-      const at = viewport.at(pointerY);
+      const at = seenAt(pointerY);
       hovered = at?.item.kind === 'row' ? at.item.id : null;
       return;
     }
@@ -325,7 +392,8 @@
     if ((pointerY < 0 || pointerY > size.height) && !edgeFrame) edgeFrame = requestAnimationFrame(edgeScroll);
   }
 
-  function pressUp() {
+  function pressUp(e: PointerEvent) {
+    if (touch) return touchUp(e, touch);
     if (!pressing) return;
     pressing = false;
     if (edgeFrame) cancelAnimationFrame(edgeFrame);
@@ -416,6 +484,7 @@
     position: absolute;
     inset: 0;
     display: block;
+    touch-action: none;
   }
   .canvas-plus {
     position: absolute;

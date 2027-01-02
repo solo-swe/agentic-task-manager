@@ -134,6 +134,47 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     });
   }
 
+  test('a second pick below and then above a scrolled one moves nothing', async ({ page, tasksServer }) => {
+    await openCanvas(page, tasksServer, longReview(3, 40));
+    const pane = page.locator('.canvas-pane');
+    const box = (await pane.boundingBox())!;
+    await page.mouse.move(box.x + 200, box.y + rowY(1));
+    await page.mouse.down();
+    await page.mouse.move(box.x + 200, box.y + rowY(2));
+    await page.mouse.up();
+    await expect(pane).toHaveAttribute('data-picked', 'new 1-2');
+    await page.mouse.wheel(0, 410);
+    await expect.poll(() => place(page)).not.toBe(`src/f000.rs#n1 ${HEAD}`);
+    await page.mouse.click(box.x + 200, box.y + 20);
+    await expect(pane).toHaveAttribute('data-picked', 'new 1-2');
+    for (const y of [box.height - 100, 60]) {
+      const before = await pane.getAttribute('data-above');
+      await page.mouse.click(box.x + 200, box.y + y);
+      await expect(pane).toHaveAttribute('data-picked', /^new (\d+)-\1$/);
+      expect(await pane.getAttribute('data-above')).toBe(before);
+    }
+  });
+
+  test('a press just after a wheel, before the pane is drawn again, picks the row it was drawn on', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openCanvas(page, tasksServer, longReview(3, 40));
+    const pane = page.locator('.canvas-pane');
+    await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+    await page.evaluate(async (y) => {
+      const el = document.querySelector<HTMLElement>('.canvas-pane')!;
+      const canvas = el.querySelector('canvas')!;
+      await new Promise(requestAnimationFrame);
+      const top = canvas.getBoundingClientRect().top;
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
+      const at = { clientX: 300, clientY: top + y, button: 0, pointerId: 1, bubbles: true, isPrimary: true };
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 }));
+      canvas.dispatchEvent(new PointerEvent('pointerup', at));
+    }, rowY(1));
+    await expect(pane).toHaveAttribute('data-picked', 'new 1-1');
+  });
+
   test('a fold above the line read opens upward, the line read staying where it is', async ({ page, tasksServer }) => {
     await openCanvas(page, tasksServer, [...changeAfterUnchanged(60), ...longReview(3, 40).slice(1)]);
     const FOLD = 24;
@@ -160,6 +201,59 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await expect.poll(() => place(page)).toBe('src/f005.rs#head 0');
   });
 
+  test('a long review scrolled to the end and back by the wheel never steps back, and by the keys lands at each end', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openCanvas(page, tasksServer, longReview(94, 40));
+    await expect
+      .poll(() => tasksServer.documentRequests.filter((r) => r.endsWith('@head1')).length)
+      .toBeGreaterThanOrEqual(94);
+    const run = (dy: number) =>
+      page.evaluate(async (by) => {
+        const pane = document.querySelector<HTMLElement>('.canvas-pane')!;
+        const order = (place: string) => {
+          const [, file, line] = /f(\d+)\.rs#(?:n|o)?(\d+|head|gap|pending|fold\d+)/.exec(place) ?? [];
+          const at = line === 'head' ? -1 : line === 'gap' ? 1e6 : Number.parseInt(line) || 0;
+          return Number(file) * 1e7 + at;
+        };
+        const frames: number[] = [];
+        const places: number[] = [];
+        let last = performance.now();
+        for (let i = 0; i < 200; i++) {
+          pane.dispatchEvent(new WheelEvent('wheel', { deltaY: by, bubbles: true, cancelable: true }));
+          await new Promise(requestAnimationFrame);
+          const now = performance.now();
+          frames.push(now - last);
+          last = now;
+          places.push(order(pane.dataset.place ?? ''));
+        }
+        const back = places.findIndex((p, i) => i > 0 && (by > 0 ? p < places[i - 1] : p > places[i - 1]));
+        frames.sort((a, b) => a - b);
+        return {
+          back,
+          place: pane.dataset.place,
+          median: frames[frames.length >> 1],
+          worst: frames.at(-1)!,
+        };
+      }, dy);
+    const down = await run(1000);
+    expect(down.back).toBe(-1);
+    expect(down.place).toMatch(/^src\/f093\.rs#/);
+    const up = await run(-1000);
+    expect(up.back).toBe(-1);
+    expect(up.place).toBe('src/f000.rs#head 0');
+    const frames = `down median ${down.median.toFixed(1)} ms, worst ${down.worst.toFixed(1)} ms; up median ${up.median.toFixed(1)} ms, worst ${up.worst.toFixed(1)} ms`;
+    test.info().annotations.push({ type: 'frames', description: frames });
+    console.log(`frames (${test.info().project.name}): ${frames}`);
+    const pane = page.locator('.canvas-pane');
+    await pane.focus();
+    await page.keyboard.press('End');
+    await expect.poll(() => place(page)).toMatch(/^src\/f093\.rs#/);
+    await page.keyboard.press('Home');
+    await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+  });
+
   test('a drag past the bottom edge scrolls and picks on to its file’s last line', async ({ page, tasksServer }) => {
     await openCanvas(page, tasksServer, longReview(3, 40));
     const pane = page.locator('.canvas-pane');
@@ -170,5 +264,56 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await expect(pane).toHaveAttribute('data-picked', 'new 1-43');
     await page.mouse.up();
     await expect.poll(() => place(page)).not.toBe(`src/f000.rs#n1 ${HEAD}`);
+  });
+
+  test.describe('by touch', () => {
+    test.use({ hasTouch: true });
+    test.skip(
+      ({ browserName }) => browserName !== 'chromium',
+      'real touches come through Chromium’s DevTools protocol',
+    );
+
+    async function touches(page: Page, points: { x: number; y: number }[]) {
+      const cdp = await page.context().newCDPSession(page);
+      const [first, ...rest] = points;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [first] });
+      for (const p of rest) {
+        await page.waitForTimeout(16);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [p] });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+
+    const above = async (page: Page) => Number(await page.locator('.canvas-pane').getAttribute('data-above'));
+
+    test('a flick scrolls on after the finger lifts, slowing to a stop', async ({ page, tasksServer }) => {
+      await openCanvas(page, tasksServer, longReview(30, 40));
+      const box = (await page.locator('.canvas-pane').boundingBox())!;
+      const x = box.x + 300;
+      const from = box.y + box.height - 100;
+      await touches(
+        page,
+        Array.from({ length: 7 }, (_, i) => ({ x, y: from - i * 50 })),
+      );
+      const lifted = await above(page);
+      let last = -1;
+      await expect
+        .poll(async () => {
+          const now = await above(page);
+          const still = now === last;
+          last = now;
+          return still;
+        })
+        .toBe(true);
+      expect(last).toBeGreaterThan(lifted + 100);
+      expect(await page.locator('.canvas-pane').getAttribute('data-picked')).toBeNull();
+    });
+
+    test('a tap picks the row under it', async ({ page, tasksServer }) => {
+      await openCanvas(page, tasksServer, longReview(3, 40));
+      const box = (await page.locator('.canvas-pane').boundingBox())!;
+      await touches(page, [{ x: box.x + 300, y: box.y + rowY(2) }]);
+      await expect(page.locator('.canvas-pane')).toHaveAttribute('data-picked', 'new 2-2');
+    });
   });
 });
