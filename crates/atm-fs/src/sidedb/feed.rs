@@ -27,7 +27,10 @@ static TAKEN_IN: LazyLock<Mutex<HashSet<SyncedDatabase>>> = LazyLock::new(Mutex:
 /// The databases of `repo`, the repository of the working copy at `root`, taken in from its remote when the clone is
 /// fresh, keeping no database yet: its first sync, before a [`manual`] handle reads database `name`, as no read syncs.
 /// A clone that keeps one is synced only when asked, as the sync would send what it holds. Once a process.
-pub fn take_in<R: Repository>(repo: &R, root: &Path, name: &str) {
+///
+/// # Errors
+/// The first sync failed: a database the remote holds may be missing from the clone for it.
+pub fn take_in<R: Repository>(repo: &R, root: &Path, name: &str) -> sidedb::Result<()> {
     let key = SyncedDatabase {
         root: root.to_owned(),
         name: name.to_owned(),
@@ -37,22 +40,25 @@ pub fn take_in<R: Repository>(repo: &R, root: &Path, name: &str) {
         .unwrap_or_else(PoisonError::into_inner)
         .contains(&key)
     {
-        return;
+        return Ok(());
     }
     let kept = {
         let _listing = phase("sidedb open: the kept databases listed");
-        repo.status().is_ok_and(|mut kept| kept.next().is_some())
+        repo.status()?.next().is_some()
     };
     if !kept {
         let _syncing = phase("sidedb open: the first sync");
-        if let Ok(reports) = repo.sync_with(&SyncOptions::new().now()) {
-            reports.for_each(drop);
+        for (database, report) in repo.sync_with(&SyncOptions::new().now())? {
+            if database == name {
+                report?;
+            }
         }
     }
     TAKEN_IN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(key);
+    Ok(())
 }
 
 /// The one handle of a database in this process that syncs on the database's schedule, on a thread of its own, while

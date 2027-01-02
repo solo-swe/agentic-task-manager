@@ -60,7 +60,7 @@ fn listed_in(store: &SidedbStore<InMemoryRepository>, order: TaskOrder) -> Vec<u
 
 fn numbers(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<u64> {
     store
-        .db()
+        .data()
         .unwrap()
         .items()
         .list(query)
@@ -87,7 +87,7 @@ fn sorted_in(store: &SidedbStore<InMemoryRepository>, order: TaskOrder) -> Vec<u
 }
 
 fn count(store: &SidedbStore<InMemoryRepository>, query: &Query) -> usize {
-    store.db().unwrap().items().count(query).unwrap()
+    store.data().unwrap().items().count(query).unwrap()
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn a_page_is_filtered_by_labels_and_components_elements_and_the_statuss_id_and_k
     );
     assert_eq!(count(&store, &task().eq(schema::STATUS_KIND, "todo")), 4);
     let by_kind = store
-        .db()
+        .data()
         .unwrap()
         .items()
         .count_by(&CountQuery::new(task(), schema::STATUS_KIND))
@@ -494,7 +494,7 @@ fn a_page_sidedb_cant_answer_exactly_is_none() {
         "the rest is answered"
     );
     assert!(answered(&store, &ranked()).is_some());
-    let db = store.db().unwrap();
+    let db = store.data().unwrap();
     let item = lazy::stored_id_of(db, &id(5)).unwrap().unwrap();
     let read = db.items().show(&[item]).unwrap().next().unwrap().unwrap();
     db.items()

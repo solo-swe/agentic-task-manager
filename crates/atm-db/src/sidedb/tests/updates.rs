@@ -96,7 +96,7 @@ fn a_batchs_writes_are_each_kept_as_they_come_and_read_back_at_once() {
 }
 
 fn rels_of(store: &SidedbStore<InMemoryRepository>, number: i64) -> Vec<String> {
-    let db = store.db().unwrap();
+    let db = store.data().unwrap();
     let found = db
         .items()
         .ids(&Query::kind(schema::TASK).eq("number", number))

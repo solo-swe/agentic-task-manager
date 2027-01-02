@@ -99,6 +99,13 @@ fn failed(e: &sidedb::Error) -> Error {
     }
 }
 
+fn nothing_to_take_in(e: &sidedb::Error) -> bool {
+    matches!(
+        e,
+        sidedb::Error::NoRemote { .. } | sidedb::Error::DatabaseNotShared(_)
+    )
+}
+
 fn in_one_batch<T>(db: &Database, work: impl FnOnce(&Database) -> Result<T>) -> Result<T> {
     atm_fs::sidedb::lines::in_one_batch(db, failed, work)
 }
@@ -119,6 +126,15 @@ impl CollectionItems {
     }
 }
 
+/// The store's database as opening it found it: open; not there yet; not in the clone, with why the remote couldn't
+/// tell whether it holds it; or there and not to be used, with why.
+enum KeptDatabase {
+    Open(Box<Database>),
+    Absent,
+    Unreached(String),
+    Unusable(String),
+}
+
 /// A project's task data of one collection (ADR-019) as items of one database in a sidedb repository (a clone's, or one
 /// in memory for tests): both collections in the one database, as links don't cross databases.
 pub struct SidedbStore<R: Repository> {
@@ -128,7 +144,7 @@ pub struct SidedbStore<R: Repository> {
     author: Option<Author>,
     interval: Option<SyncInterval>,
     config_problems: Vec<String>,
-    db: OnceCell<Option<Database>>,
+    db: OnceCell<KeptDatabase>,
 }
 
 impl<R: Repository> std::fmt::Debug for SidedbStore<R> {
@@ -198,8 +214,10 @@ impl<R: Repository> SidedbStore<R> {
     #[must_use]
     pub fn written_by(mut self, author: Option<&atm_common::Actor>) -> Self {
         self.author = author.map(|author| Author::new(author.to_string()));
-        if let (Some(author), Some(db)) = (&self.author, self.db.take().flatten()) {
-            self.db = OnceCell::from(Some(db.with_author(author.clone())));
+        if let (Some(author), Some(KeptDatabase::Open(db))) = (&self.author, self.db.take()) {
+            self.db = OnceCell::from(KeptDatabase::Open(Box::new(
+                (*db).with_author(author.clone()),
+            )));
         }
         self
     }
@@ -211,37 +229,71 @@ impl<R: Repository> SidedbStore<R> {
         self
     }
 
-    fn open_database(&self) -> Option<Database> {
-        if let Some(root) = &self.root {
-            feed::take_in(&self.repo, root, self.database.as_str());
-        }
-        let db = {
+    fn open_database(&self) -> KeptDatabase {
+        let taken = self.root.as_ref().map_or(Ok(()), |root| {
+            feed::take_in(&self.repo, root, self.database.as_str())
+        });
+        let opened = {
             let _t = phase("sidedb open: the database");
-            feed::manual(&self.repo, self.database.as_str()).ok()?
+            feed::manual(&self.repo, self.database.as_str())
+        };
+        let db = match opened {
+            Ok(db) => db,
+            Err(sidedb::Error::DatabaseNotFound(_)) => {
+                return match taken {
+                    Err(e) if !nothing_to_take_in(&e) => KeptDatabase::Unreached(self.unusable(
+                        "isn't in this clone, and its first sync from the remote failed",
+                        &e,
+                    )),
+                    _ => KeptDatabase::Absent,
+                };
+            }
+            Err(e @ sidedb::Error::Transport(_)) => {
+                return KeptDatabase::Unreached(
+                    self.unusable("isn't in this clone, and its remote can't be reached", &e),
+                );
+            }
+            Err(e) => return KeptDatabase::Unusable(self.unusable("can't be opened", &e)),
         };
         {
             let _t = phase("sidedb open: the schema upgraded");
-            let _ = schema::upgrade(&db);
+            if let Err(e) = schema::upgrade(&db) {
+                return KeptDatabase::Unusable(
+                    self.unusable("can't take this atm's schema, so it isn't read", &e),
+                );
+            }
         }
         let _t = phase("sidedb open: the schedule attached");
         SyncInterval::schedule(self.interval, &db);
-        Some(db)
+        KeptDatabase::Open(Box::new(match &self.author {
+            Some(author) => db.with_author(author.clone()),
+            None => db,
+        }))
     }
 
-    fn db(&self) -> Option<&Database> {
-        self.db
-            .get_or_init(|| {
-                let db = self.open_database()?;
-                Some(match &self.author {
-                    Some(author) => db.with_author(author.clone()),
-                    None => db,
-                })
-            })
-            .as_ref()
+    fn unusable(&self, why: &str, e: &sidedb::Error) -> String {
+        format!(
+            "the task data (sidedb database {}) {why}: {e}",
+            self.database.as_str()
+        )
+    }
+
+    fn kept(&self) -> &KeptDatabase {
+        self.db.get_or_init(|| self.open_database())
+    }
+
+    fn db(&self) -> Result<Option<&Database>> {
+        match self.kept() {
+            KeptDatabase::Open(db) => Ok(Some(&**db)),
+            KeptDatabase::Absent => Ok(None),
+            KeptDatabase::Unreached(why) | KeptDatabase::Unusable(why) => {
+                Err(Error::failed(why.clone()))
+            }
+        }
     }
 
     fn data(&self) -> Result<&Database> {
-        self.db().ok_or_else(|| self.no_data())
+        self.db()?.ok_or_else(|| self.no_data())
     }
 
     fn no_data(&self) -> Error {
@@ -255,8 +307,8 @@ impl<R: Repository> SidedbStore<R> {
         in_one_batch(self.data()?, |_| work())
     }
 
-    fn latest_cursor(&self) -> Option<Cursor> {
-        self.db()?.cursor().ok()
+    fn latest_cursor(&self) -> Result<Cursor> {
+        self.data()?.cursor().map_err(|e| failed(&e))
     }
 
     fn write_first(db: &Database, record: &ProjectRecord) -> Result<()> {
@@ -345,8 +397,14 @@ impl<R: Repository> SidedbStore<R> {
 impl<R: Repository> crate::Replica for SidedbStore<R> {
     fn sync(&self, urgency: SyncUrgency) -> Result<SyncOutcome> {
         let db = match urgency {
-            SyncUrgency::Now => self.db(),
-            SyncUrgency::WhenDue => self.db.get().and_then(Option::as_ref),
+            SyncUrgency::Now => self.db()?,
+            SyncUrgency::WhenDue => match self.db.get() {
+                Some(KeptDatabase::Open(db)) => Some(&**db),
+                Some(KeptDatabase::Unreached(why) | KeptDatabase::Unusable(why)) => {
+                    return Err(Error::failed(why.clone()));
+                }
+                Some(KeptDatabase::Absent) | None => None,
+            },
         };
         let Some(db) = db else {
             return Ok(SyncOutcome::NothingToSync(match urgency {
@@ -374,7 +432,7 @@ impl<R: Repository> crate::Replica for SidedbStore<R> {
     }
 
     fn sync_status(&self) -> Result<SyncStatus> {
-        let Some(db) = self.db() else {
+        let Some(db) = self.db()? else {
             return Ok(SyncStatus::of(None, None, WriteQueue::Empty));
         };
         let shown = db.status().map_err(|e| failed(&e))?;
@@ -635,7 +693,10 @@ impl<R: Repository> Store for SidedbStore<R> {
     }
 
     fn exists(&self) -> bool {
-        self.db().is_some()
+        matches!(
+            self.kept(),
+            KeptDatabase::Open(_) | KeptDatabase::Unusable(_)
+        )
     }
 
     fn create(&mut self, record: &ProjectRecord) -> Result<()> {
@@ -659,7 +720,7 @@ impl<R: Repository> Store for SidedbStore<R> {
             None => db,
         };
         Self::write_first(&db, record)?;
-        self.db = OnceCell::from(Some(db));
+        self.db = OnceCell::from(KeptDatabase::Open(Box::new(db)));
         Ok(())
     }
 
@@ -712,10 +773,8 @@ impl<R: Repository> Store for SidedbStore<R> {
 
     fn subscribe(&self, on_change: OnChange) -> Result<Subscription> {
         let name = self.database.as_str();
-        let Ok(db) = feed::manual(&self.repo, name) else {
-            return Err(self.no_data());
-        };
-        let start = self.latest_cursor();
+        let start = Some(self.latest_cursor()?);
+        let db = feed::manual(&self.repo, name).map_err(|e| failed(&e))?;
         let syncer = feed::syncer(
             &self.repo,
             self.root.as_deref(),

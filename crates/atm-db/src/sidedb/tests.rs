@@ -234,7 +234,7 @@ fn every_task_is_working_so_a_list_of_the_archive_is_empty() {
 }
 
 fn count(store: &SidedbStore<InMemoryRepository>, query: &Query) -> usize {
-    store.db().unwrap().items().count(query).unwrap()
+    store.data().unwrap().items().count(query).unwrap()
 }
 
 fn id(n: u8) -> atm_common::TaskId {
@@ -248,7 +248,7 @@ fn read_again(store: &SidedbStore<InMemoryRepository>) -> Value {
 fn authors(store: &SidedbStore<InMemoryRepository>) -> Vec<(Option<String>, Option<String>)> {
     let name = |author: Option<&Author>| author.map(|a| a.name.clone());
     let mut found = Vec::new();
-    for update in store.db().unwrap().changes(&ChangesQuery::new()).unwrap() {
+    for update in store.data().unwrap().changes(&ChangesQuery::new()).unwrap() {
         if let Update::Item { item, .. } = update.unwrap() {
             found.push((name(item.created_by()), name(item.last_updated_by())));
         }
@@ -382,7 +382,7 @@ fn a_record_is_kept_whole_as_items_and_read_back() {
 #[test]
 fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
     let store = store_of(&document());
-    let db = store.db().unwrap();
+    let db = store.data().unwrap();
     let ready = db
         .items()
         .ids(&Query::kind("task").eq("ready", true))
@@ -424,7 +424,7 @@ fn ready_tasks_and_a_sprints_counts_come_from_sidedb() {
 }
 
 fn keys_of(store: &SidedbStore<InMemoryRepository>, query: &Query) -> Vec<String> {
-    let db = store.db().unwrap();
+    let db = store.data().unwrap();
     let ids = db.items().ids(query).unwrap();
     let mut keys: Vec<String> = db
         .items()
@@ -495,7 +495,7 @@ fn a_tasks_events_are_derived_from_the_times_it_records() {
     tasks[0]["completed_at"] = json!("2026-12-22T09:00:00Z");
     tasks[2]["started_at"] = json!(5);
     let store = store_of(&document);
-    let db = store.db().unwrap();
+    let db = store.data().unwrap();
     let events: Vec<Event> = db
         .events()
         .list(&EventQuery::new())
@@ -831,7 +831,7 @@ fn a_database_at_the_page_version_gets_the_later_versions_on_its_chain() {
 #[test]
 fn a_change_writes_only_what_it_changed() {
     let mut store = store_of(&document());
-    let before = store.latest_cursor();
+    let before = store.latest_cursor().unwrap();
     change(&mut store, &mut |work| {
         let task = work
             .tasks()
@@ -844,9 +844,9 @@ fn a_change_writes_only_what_it_changed() {
         Ok(())
     })
     .unwrap();
-    let db = store.db().unwrap();
+    let db = store.data().unwrap();
     let changed: Vec<String> = db
-        .changes(&ChangesQuery::new().since(before.unwrap()))
+        .changes(&ChangesQuery::new().since(before))
         .unwrap()
         .filter_map(|u| match u.unwrap() {
             Update::Item { item, .. } => item.field("key").map(json_field).map(|k| k.to_string()),
@@ -868,7 +868,7 @@ fn a_change_writes_only_what_it_changed() {
         .count(&Query::kind("task").eq("ready", true))
         .unwrap();
     assert_eq!(ready, 1, "ATM-3, now its dependency is done");
-    assert_ne!(store.latest_cursor(), before, "the revision moved");
+    assert_ne!(store.latest_cursor().unwrap(), before, "the revision moved");
 }
 
 #[test]
@@ -882,7 +882,7 @@ fn a_renamed_status_label_touches_no_task() {
         Ok(())
     })
     .unwrap();
-    let db = store.db().unwrap();
+    let db = store.data().unwrap();
     let kinds: Vec<String> = db
         .changes(&ChangesQuery::new().since(before))
         .unwrap()
@@ -902,7 +902,7 @@ fn a_renamed_status_label_touches_no_task() {
 fn a_write_larger_than_one_import_keeps_every_task_and_every_link_across_its_imports() {
     let mut store = store_of(&document());
     let waiting = |store: &SidedbStore<sidedb::InMemoryRepository>| {
-        let db = store.db().unwrap();
+        let db = store.data().unwrap();
         db.items()
             .ids(&Query::kind("task").eq("waiting", true))
             .unwrap()
@@ -958,7 +958,7 @@ fn tasks_added_with_dependencies_on_each_other_and_removed() {
         .collect();
     assert_eq!(ids.len(), 4);
     assert!(working_task(&store, &id(3)).unwrap().is_none());
-    let db = store.db().unwrap();
+    let db = store.data().unwrap();
     let waiting = db
         .items()
         .ids(&Query::kind("task").eq("waiting", true))
@@ -984,13 +984,13 @@ fn the_cursor_moves_with_a_change() {
 #[test]
 fn a_change_that_fails_writes_nothing_and_one_moving_tasks_to_an_archive_is_refused() {
     let mut store = store_of(&document());
-    let before = store.latest_cursor();
+    let before = store.latest_cursor().unwrap();
     let failed = change(&mut store, &mut |work| {
         work.tasks().clear();
         Err(Error::failed("no"))
     });
     assert!(failed.is_err());
-    assert_eq!(store.latest_cursor(), before);
+    assert_eq!(store.latest_cursor().unwrap(), before);
     let archived = change(&mut store, &mut |work| {
         let task = work.tasks().remove(0);
         work.archive()?.tasks_mut().push(task);
@@ -1001,7 +1001,7 @@ fn a_change_that_fails_writes_nothing_and_one_moving_tasks_to_an_archive_is_refu
         archived.to_string().contains("needs no archive"),
         "{archived}"
     );
-    assert_eq!(store.latest_cursor(), before);
+    assert_eq!(store.latest_cursor().unwrap(), before);
     assert_eq!(tasks_of(&store).unwrap().len(), 3);
     assert_eq!(
         store.capabilities().archive,
@@ -1043,6 +1043,31 @@ fn a_store_without_its_database_has_no_data_until_created() {
     store.create(&ProjectRecord::new()).unwrap();
     assert!(store.create(&ProjectRecord::new()).is_err(), "created once");
     assert!(store.cursor().is_ok());
+}
+
+#[test]
+fn a_database_refusing_atms_schema_fails_every_use_saying_why_and_nothing_is_written() {
+    use sidedb::Repository as _;
+    let repo = InMemoryRepository::new();
+    let foreign = repo
+        .create_with(DEFAULT_DATABASE)
+        .schema(&sidedb::SchemaChange::first().kind("other", sidedb::KindSchema::new()))
+        .build()
+        .unwrap();
+    let before = foreign.cursor().unwrap();
+    let mut store = SidedbStore::of(repo, DatabaseName::or(None, DEFAULT_DATABASE), None);
+    let said = held_settings(&store).unwrap_err().to_string();
+    assert!(said.contains("can't take this atm's schema"), "{said}");
+    assert!(said.contains("sidedb database atm"), "{said}");
+    assert!(store.exists(), "there, though unusable");
+    assert!(store.create(&ProjectRecord::new()).is_err());
+    assert!(store.task_dao().is_err());
+    assert!(store.cursor().is_err());
+    assert!(store.subscribe(std::sync::Arc::new(|| {})).is_err());
+    assert!(store.sync(SyncUrgency::Now).is_err());
+    assert!(store.sync(SyncUrgency::WhenDue).is_err());
+    assert!(store.sync_status().is_err());
+    assert_eq!(foreign.cursor().unwrap(), before, "nothing written");
 }
 
 #[test]
@@ -1108,7 +1133,7 @@ fn the_settings_are_kept_until_anything_is_written_by_any_writer() {
     })
     .unwrap();
     assert_eq!(next(&store), Some(5), "after its own write");
-    let db = store.db().unwrap();
+    let db = store.data().unwrap();
     let project = db
         .items()
         .ids(&Query::kind(schema::PROJECT))
@@ -1172,7 +1197,7 @@ fn sync(store: &mut SidedbStore<InMemoryRepository>) {
 fn clashes(store: &SidedbStore<InMemoryRepository>, since: Cursor) -> Vec<String> {
     let mut found = Vec::new();
     for update in store
-        .db()
+        .data()
         .unwrap()
         .changes(&ChangesQuery::new().since(since))
         .unwrap()
@@ -1611,7 +1636,7 @@ fn the_store_holds_both_collections_of_its_database() {
         "its conversation and notes kept"
     );
     let (items, tasks_settings) =
-        lazy::settings_items(here.db().unwrap(), Collection::Inbox).unwrap();
+        lazy::settings_items(here.data().unwrap(), Collection::Inbox).unwrap();
     let inbox = lazy::settings_of(&items, &tasks_settings, Collection::Inbox, items.record());
     assert_eq!(
         serde_json::to_value(inbox.info()).unwrap(),
@@ -1658,7 +1683,7 @@ fn a_tasks_from_links_to_its_inbox_item_and_a_sprint_counts_only_tasks() {
         Ok(())
     })
     .unwrap();
-    let db = tasks.db().unwrap();
+    let db = tasks.data().unwrap();
     let item = lazy::stored_id_of(db, &item_id())
         .unwrap()
         .expect("the item, seen by the tasks' store");
