@@ -37,20 +37,27 @@ pub fn keeps<R: Repository>(repo: &R, name: &str) -> sidedb::Result<bool> {
     Ok(false)
 }
 
-/// The first sync of `repo` for database `name`, which its clone doesn't keep yet: the databases its remote shares
-/// taken in, before anything reads it, as no read syncs. Every database is synced; the failure is `name`'s.
+/// The first sync of database `name`, which the clone of `repo` doesn't keep yet: that database alone taken in from the
+/// remote on a handle of its own, before anything reads it, as no read syncs; a handle opened after it reads what came.
+/// Nothing the clone holds of its other databases is sent. One the remote doesn't share, or a clone with no remote,
+/// has nothing to take in: it is left to be made.
 ///
 /// # Errors
-/// The sync couldn't start, or `name`'s failed.
+/// The database can't be opened, or its sync failed.
 pub fn take_in<R: Repository>(repo: &R, name: &str) -> sidedb::Result<()> {
     let _syncing = phase("sidedb open: the first sync");
-    let mut failure = None;
-    for (database, report) in repo.sync_with(&SyncOptions::new().now())? {
-        if let (true, Err(e)) = (database == name, report) {
-            failure = Some(e);
-        }
+    let taken = match manual(repo, name) {
+        Ok(db) => db.sync_with(&SyncOptions::new().now()).map(drop),
+        Err(e) => Err(e),
+    };
+    match taken {
+        Err(
+            sidedb::Error::DatabaseNotFound(_)
+            | sidedb::Error::NoRemote { .. }
+            | sidedb::Error::DatabaseNotShared(_),
+        ) => Ok(()),
+        other => other,
     }
-    failure.map_or(Ok(()), Err)
 }
 
 /// The one handle of a database in this process that syncs on the database's schedule, on a thread of its own, while

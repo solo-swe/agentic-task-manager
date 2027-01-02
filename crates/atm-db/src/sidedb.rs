@@ -99,13 +99,6 @@ fn failed(e: &sidedb::Error) -> Error {
     }
 }
 
-fn nothing_to_take_in(e: &sidedb::Error) -> bool {
-    matches!(
-        e,
-        sidedb::Error::NoRemote { .. } | sidedb::Error::DatabaseNotShared(_)
-    )
-}
-
 fn in_one_batch<T>(db: &Database, work: impl FnOnce(&Database) -> Result<T>) -> Result<T> {
     atm_fs::sidedb::lines::in_one_batch(db, failed, work)
 }
@@ -231,16 +224,18 @@ impl<R: Repository> SidedbStore<R> {
 
     fn open_database(&self) -> StoreDatabase {
         let name = self.database.as_str();
-        let taken = if self.root.is_some() && !feed::keeps(&self.repo, name).unwrap_or(false) {
-            feed::take_in(&self.repo, name).or_else(|e| {
-                if nothing_to_take_in(&e) {
-                    Ok(())
-                } else {
-                    Err(e)
-                }
-            })
-        } else {
-            Ok(())
+        let kept = match self.root {
+            Some(_) => feed::keeps(&self.repo, name),
+            None => Ok(true),
+        };
+        let taken = match kept {
+            Ok(true) => Ok(()),
+            Ok(false) => feed::take_in(&self.repo, name),
+            Err(e) => {
+                return StoreDatabase::Unusable(
+                    self.reason("can't be found among this clone's databases", &e),
+                );
+            }
         };
         let first_sync_failed = "isn't in this clone yet, and its first sync from the remote failed";
         let opened = {
