@@ -25,45 +25,68 @@ export function measuredWidths(measure: (cluster: string) => number): (cluster: 
   };
 }
 
-const PLAIN = /^[\x20-\x7e]*$/;
+const PLAIN = /^[\x20-\x7e\t]*$/;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/** Room for the sums of widths that aren't whole pixels, so a row of full columns doesn't tip over */
+const SLACK = 0.01;
 
-function plainRows(text: string, metrics: PaneMetrics): string[] {
-  let expanded = '';
-  for (const ch of text)
-    expanded += ch === '\t' ? ' '.repeat(metrics.tabSize - (expanded.length % metrics.tabSize)) : ch;
-  if (!metrics.wrap) return [expanded];
-  const perRow = Math.max(1, Math.floor(metrics.textWidth / metrics.charWidth));
-  const rows: string[] = [];
-  for (let at = 0; at < expanded.length; at += perRow) rows.push(expanded.slice(at, at + perRow));
-  return rows.length ? rows : [''];
+/** One thing drawn on a row: a grapheme, or one space of a tab; where it is in the line's text, and on the row */
+export interface PaneCell {
+  text: string;
+  from: number;
+  to: number;
+  x: number;
+  width: number;
 }
 
-/** A line as drawn, row by row: its tabs expanded to spaces, cut between graphemes wherever the next would pass the
- * text's width (one row, whole, unwrapped); the one place a line is cut, for its height and its drawing alike */
-export function rowsOfText(text: string, metrics: PaneMetrics): string[] {
-  if (PLAIN.test(text.replaceAll('\t', ' '))) return plainRows(text, metrics);
-  const rows: string[] = [];
-  let [row, width, line] = ['', 0, 0];
-  for (const { segment } of graphemes.segment(text)) {
-    const column = Math.round(line / metrics.charWidth);
-    const cluster = segment === '\t' ? ' '.repeat(metrics.tabSize - (column % metrics.tabSize)) : segment;
-    const w = segment === '\t' ? cluster.length * metrics.charWidth : metrics.widthOf(cluster);
-    if (metrics.wrap && row && width + w > metrics.textWidth) {
-      rows.push(row);
-      [row, width] = ['', 0];
+/** A visual row of a line: what it draws, and its cells */
+export interface PaneRow {
+  text: string;
+  cells: PaneCell[];
+}
+
+function* clusters(text: string): Generator<{ segment: string; index: number }> {
+  if (PLAIN.test(text)) for (let i = 0; i < text.length; i++) yield { segment: text[i], index: i };
+  else yield* graphemes.segment(text);
+}
+
+function cut(text: string, metrics: PaneMetrics, cell: (row: number, c: PaneCell) => void): number {
+  let [row, x, column] = [0, 0, 0];
+  for (const { segment, index } of clusters(text)) {
+    const spaces = segment === '\t' ? metrics.tabSize - (column % metrics.tabSize) : 0;
+    const parts = spaces ? Array<string>(spaces).fill(' ') : [segment];
+    for (const part of parts) {
+      const width = spaces || PLAIN.test(part) ? metrics.charWidth : metrics.widthOf(part);
+      if (metrics.wrap && x > 0 && x + width > metrics.textWidth + SLACK) [row, x] = [row + 1, 0];
+      cell(row, { text: part, from: index, to: index + segment.length, x, width });
+      x += width;
+      column += Math.max(1, Math.round(width / metrics.charWidth));
     }
-    row += cluster;
-    width += w;
-    line += w;
   }
-  rows.push(row);
+  return row + 1;
+}
+
+/** A line as drawn, row by row, each with its cells: its tabs spaces to the next stop, cut between graphemes wherever
+ * the next would pass the text's width (one row, whole, unwrapped); the one place a line is cut, for its height,
+ * its drawing and what a press or a selection finds in it */
+export function lineLayout(text: string, metrics: PaneMetrics): PaneRow[] {
+  const rows: PaneRow[] = [{ text: '', cells: [] }];
+  cut(text, metrics, (row, c) => {
+    rows[row] ??= { text: '', cells: [] };
+    rows[row].text += c.text;
+    rows[row].cells.push(c);
+  });
   return rows;
 }
 
-/** How many visual rows a line takes in the pane: one unwrapped, else as many as `rowsOfText` cuts it into */
+/** A line as drawn, row by row (`lineLayout`'s rows' text) */
+export function rowsOfText(text: string, metrics: PaneMetrics): string[] {
+  return lineLayout(text, metrics).map((row) => row.text);
+}
+
+/** How many visual rows a line takes in the pane: one unwrapped, else as many as `lineLayout` cuts it into */
 export function visualRows(text: string, metrics: PaneMetrics): number {
-  return metrics.wrap ? rowsOfText(text, metrics).length : 1;
+  return metrics.wrap ? cut(text, metrics, () => {}) : 1;
 }
 
 /** An item's height, from the metrics alone */

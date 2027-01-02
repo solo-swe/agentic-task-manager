@@ -8,6 +8,7 @@
   import { heightOf, measuredWidths, type PaneMetrics } from './pane-metrics';
   import { flingStep, releaseSpeed } from './pane-fling';
   import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
+  import { offsetAt, pointNear, selectedSpans, selectedText, type TextPoint, type TextSelection } from './pane-select';
   import { PaneViewport, type PlacedItem } from './pane-viewport';
   import type { LineSelection } from '../types';
 
@@ -49,6 +50,7 @@
   let texts = $state.raw(new Map<string, string | null>());
   let thumb = $state({ top: 0, height: 0, shown: false });
   let pick = $state.raw<PanePick | null>(null);
+  let selection = $state.raw<TextSelection | null>(null);
   let open = $state.raw<ReadonlyMap<string, ReadonlySet<number>>>(new Map());
   let hovered = $state.raw<string | null>(null);
   let plus = $state.raw<{ id: string; top: number; height: number } | null>(null);
@@ -79,7 +81,7 @@
   const heights = $derived(items.map((item) => heightOf(item, metrics)));
   const pending = $derived(items.filter((item) => item.kind === 'pending').length);
   const picked = $derived(pickedRows(items, pick));
-  const selection = $derived(selectionOf(picked));
+  const lines = $derived(selectionOf(picked));
 
   const viewport = new PaneViewport([], [], 0);
 
@@ -130,6 +132,7 @@
     drawn = viewport.visible();
     drawPane(ctx, drawn, { width, height: size.height }, metrics, colors(), fonts(), {
       picked: new Set(picked.map((row) => row.id)),
+      selected: (row) => selectedSpans(items, selection, row, metrics),
     });
     const { above, total } = viewport.scrolled();
     const shown = total > size.height;
@@ -145,6 +148,7 @@
     host?.setAttribute('data-place', `${viewport.place.id} ${Math.round(viewport.place.top)}`);
     host?.setAttribute('data-above', String(Math.round(above)));
     host?.setAttribute('data-pending', String(pending));
+    host?.setAttribute('data-gutter', String(metrics.gutterWidth));
   }
   let reported: string | null = null;
   let drawn: PlacedItem[] = [];
@@ -167,6 +171,7 @@
   $effect(() => {
     void picked;
     void hovered;
+    void selection;
     schedule();
   });
 
@@ -258,10 +263,21 @@
       End: viewport.total,
       Home: -viewport.total,
     };
+    if (e.key === 'Escape' && selection) {
+      selection = null;
+      return;
+    }
     if (!(e.key in by)) return;
     e.preventDefault();
     stopFling();
     scroll(by[e.key]);
+  }
+
+  function oncopy(e: ClipboardEvent) {
+    const text = selectedText(items, selection);
+    if (!text || !e.clipboardData) return;
+    e.clipboardData.setData('text/plain', text);
+    e.preventDefault();
   }
 
   let dragging: { y: number } | null = null;
@@ -287,18 +303,31 @@
     scroll(y < thumb.top ? -size.height * 0.9 : size.height * 0.9);
   }
 
-  let pressing = false;
+  let pressing: 'lines' | 'text' | null = null;
   let pointerY = 0;
+  let pointerX = 0;
   let edgeFrame = 0;
 
   function paneY(e: PointerEvent): number {
     return e.clientY - (canvas?.getBoundingClientRect().top ?? 0);
   }
 
+  function paneX(e: PointerEvent): number {
+    return e.clientX - (canvas?.getBoundingClientRect().left ?? 0);
+  }
+
+  function pointAt(x: number, at: PlacedItem, y: number): TextPoint | null {
+    if (at.item.kind !== 'row') return pointNear(items, items.indexOf(at.item));
+    return { id: at.item.id, offset: offsetAt(at.item.row.text, x - metrics.gutterWidth, y - at.top, metrics) };
+  }
+
   function reachTo(y: number) {
-    const p = pick;
-    const at = viewport.at(Math.min(Math.max(y, 0), size.height - 1));
-    if (p && at) pick = reach(items, p, at.item.id);
+    const clamped = Math.min(Math.max(y, 0), size.height - 1);
+    const at = viewport.at(clamped);
+    if (!at) return;
+    if (pressing === 'lines' && pick) pick = reach(items, pick, at.item.id);
+    const focus = pressing === 'text' && selection ? pointAt(pointerX, at, clamped) : null;
+    if (focus && selection) selection = { ...selection, focus };
   }
 
   function edgeScroll() {
@@ -373,24 +402,37 @@
       openFold(at.item);
       return;
     }
-    const started = at ? pickAt(at.item) : null;
-    if (!at || !started) return;
+    if (!at) return;
+    [pointerX, pointerY] = [paneX(e), paneY(e)];
+    if (pointerX >= metrics.gutterWidth) return selectFrom(e, at);
+    const started = pickAt(at.item);
+    if (!started) return;
     e.preventDefault();
     host?.focus({ preventScroll: true });
     canvas?.setPointerCapture(e.pointerId);
     viewport.hold(at.item.id);
     pick = e.shiftKey && pick?.path === started.path ? reach(items, pick, started.focus) : started;
-    pressing = true;
-    pointerY = paneY(e);
+    pressing = 'lines';
     schedule();
+  }
+
+  function selectFrom(e: PointerEvent, at: PlacedItem) {
+    const point = pointAt(pointerX, at, pointerY);
+    if (!point) return;
+    e.preventDefault();
+    host?.focus({ preventScroll: true });
+    canvas?.setPointerCapture(e.pointerId);
+    selection = e.shiftKey && selection ? { ...selection, focus: point } : { anchor: point, focus: point };
+    pressing = 'text';
   }
 
   function pressMove(e: PointerEvent) {
     if (touch) return touchMove(e, touch);
-    pointerY = paneY(e);
+    [pointerX, pointerY] = [paneX(e), paneY(e)];
     if (!pressing) {
       const at = seenAt(pointerY);
       hovered = at?.item.kind === 'row' ? at.item.id : null;
+      if (canvas) canvas.style.cursor = at?.item.kind === 'row' && pointerX >= metrics.gutterWidth ? 'text' : '';
       return;
     }
     reachTo(pointerY);
@@ -400,7 +442,7 @@
   function pressUp(e: PointerEvent) {
     if (touch) return touchUp(e, touch);
     if (!pressing) return;
-    pressing = false;
+    pressing = null;
     if (edgeFrame) cancelAnimationFrame(edgeFrame);
     edgeFrame = 0;
     schedule();
@@ -438,8 +480,9 @@
   tabindex="0"
   role="region"
   aria-label="Diffs"
-  data-picked={selection ? `${selection.side} ${selection.lines[0]}-${selection.lines[1]}` : undefined}
+  data-picked={lines ? `${lines.side} ${lines.lines[0]}-${lines.lines[1]}` : undefined}
   {onkeydown}
+  {oncopy}
 >
   <canvas
     bind:this={canvas}

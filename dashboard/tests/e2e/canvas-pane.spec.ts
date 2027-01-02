@@ -38,6 +38,31 @@ function changeAfterUnchanged(unchanged: number) {
   return [{ path, patch, text: lines.join('\n') + '\n' }];
 }
 
+function added(path: string, lines: string[]) {
+  const patch =
+    `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -0,0 +1,${lines.length} @@\n` +
+    lines.map((l) => `+${l}`).join('\n') +
+    '\n';
+  return { path, patch, text: lines.join('\n') + '\n' };
+}
+
+const TEXT_A = ['fn main() {', '\tlet x = 1;', `let long = "${'y'.repeat(150)}";`, '}'];
+const TEXT_B = ['alpha', 'beta'];
+const twoFiles = () => [added('src/a.rs', TEXT_A), added('src/b.rs', TEXT_B)];
+
+async function copied(page: Page): Promise<string> {
+  await page.evaluate(() => {
+    window.addEventListener(
+      'copy',
+      (e) => document.body.setAttribute('data-copied', e.clipboardData?.getData('text/plain') ?? ''),
+      { once: true },
+    );
+  });
+  await page.keyboard.press('ControlOrMeta+C');
+  await expect(page.locator('body')).toHaveAttribute('data-copied', /./s);
+  return (await page.locator('body').getAttribute('data-copied')) ?? '';
+}
+
 async function openCanvas(
   page: Page,
   tasksServer: TasksServer,
@@ -123,7 +148,7 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       await loaded(page);
       await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
       const box = (await page.locator('.canvas-pane').boundingBox())!;
-      await page.mouse.click(box.x + 200, box.y + rowY(5));
+      await page.mouse.click(box.x + 40, box.y + rowY(5));
       await expect(page.locator('.canvas-pane')).toHaveAttribute('data-picked', wrap ? 'new 4-4' : 'new 5-5');
       await page.screenshot({ path: test.info().outputPath('wrapped.png') });
     });
@@ -138,9 +163,9 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       await loaded(page);
       const pane = page.locator('.canvas-pane');
       const box = (await pane.boundingBox())!;
-      await page.mouse.move(box.x + 200, box.y + rowY(1));
+      await page.mouse.move(box.x + 40, box.y + rowY(1));
       await page.mouse.down();
-      await page.mouse.move(box.x + 200, box.y + rowY(4), { steps: 4 });
+      await page.mouse.move(box.x + 40, box.y + rowY(4), { steps: 4 });
       await page.mouse.up();
       await expect(pane).toHaveAttribute('data-picked', 'new 1-4');
       await expect.poll(() => place(page)).toBe(`src/f000.rs#n1 ${HEAD}`);
@@ -156,18 +181,18 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await loaded(page);
     const pane = page.locator('.canvas-pane');
     const box = (await pane.boundingBox())!;
-    await page.mouse.move(box.x + 200, box.y + rowY(1));
+    await page.mouse.move(box.x + 40, box.y + rowY(1));
     await page.mouse.down();
-    await page.mouse.move(box.x + 200, box.y + rowY(2));
+    await page.mouse.move(box.x + 40, box.y + rowY(2));
     await page.mouse.up();
     await expect(pane).toHaveAttribute('data-picked', 'new 1-2');
     await page.mouse.wheel(0, 410);
     await expect.poll(() => place(page)).not.toBe(`src/f000.rs#n1 ${HEAD}`);
-    await page.mouse.click(box.x + 200, box.y + 20);
+    await page.mouse.click(box.x + 40, box.y + 20);
     await expect(pane).toHaveAttribute('data-picked', 'new 1-2');
     for (const y of [box.height - 100, 60]) {
       const before = await pane.getAttribute('data-above');
-      await page.mouse.click(box.x + 200, box.y + y);
+      await page.mouse.click(box.x + 40, box.y + y);
       await expect(pane).toHaveAttribute('data-picked', /^new (\d+)-\1$/);
       expect(await pane.getAttribute('data-above')).toBe(before);
     }
@@ -187,7 +212,14 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       await new Promise(requestAnimationFrame);
       const top = canvas.getBoundingClientRect().top;
       el.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
-      const at = { clientX: 300, clientY: top + y, button: 0, pointerId: 1, bubbles: true, isPrimary: true };
+      const at = {
+        clientX: canvas.getBoundingClientRect().left + 40,
+        clientY: top + y,
+        button: 0,
+        pointerId: 1,
+        bubbles: true,
+        isPrimary: true,
+      };
       canvas.dispatchEvent(new PointerEvent('pointerdown', { ...at, buttons: 1 }));
       canvas.dispatchEvent(new PointerEvent('pointerup', at));
     }, rowY(1));
@@ -200,10 +232,83 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await loaded(page);
     await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
     const box = (await page.locator('.canvas-pane').boundingBox())!;
-    await page.mouse.click(box.x + 200, box.y + HEAD + FOLD / 2);
+    await page.mouse.click(box.x + 40, box.y + HEAD + FOLD / 2);
     await expect.poll(() => place(page)).toBe(`src/f000.rs#n61 ${HEAD + FOLD}`);
     await page.mouse.wheel(0, -ROW * 3);
     await expect.poll(() => place(page)).toBe('src/f000.rs#n55 0');
+  });
+
+  test.describe('text', () => {
+    const gutter = async (page: Page) => Number(await page.locator('.canvas-pane').getAttribute('data-gutter'));
+
+    test('dragged over two files copies their lines as the files have them, tabs kept, heads left out', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, twoFiles());
+      await loaded(page);
+      const box = (await page.locator('.canvas-pane').boundingBox())!;
+      await page.mouse.move(box.x + (await gutter(page)) + 1, box.y + rowY(1));
+      await page.mouse.down();
+      const bFirst = HEAD + TEXT_A.length * ROW + 16 + HEAD + ROW / 2;
+      await page.mouse.move(box.x + box.width - 30, box.y + bFirst, { steps: 5 });
+      await page.mouse.up();
+      expect(await copied(page)).toBe([...TEXT_A, TEXT_B[0]].join('\n'));
+    });
+
+    test('wrapped, all of it copied has no line break inside a wrapped line', async ({ page, tasksServer }) => {
+      await openCanvas(page, tasksServer, twoFiles(), true);
+      await loaded(page);
+      const box = (await page.locator('.canvas-pane').boundingBox())!;
+      await page.mouse.move(box.x + 300, box.y + HEAD / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + box.height + 40, { steps: 5 });
+      await page.mouse.up();
+      expect(await copied(page)).toBe([...TEXT_A, ...TEXT_B].join('\n'));
+      await page.screenshot({ path: test.info().outputPath('selected.png') });
+    });
+
+    test('dragged past the edge over more than two screens copies the review’s text from where it began', async ({
+      page,
+      tasksServer,
+    }) => {
+      const files = longReview(3, 40);
+      await openCanvas(page, tasksServer, files);
+      await loaded(page);
+      const box = (await page.locator('.canvas-pane').boundingBox())!;
+      await page.mouse.move(box.x + (await gutter(page)) + 1, box.y + rowY(1));
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + box.height + 80, { steps: 4 });
+      await expect
+        .poll(async () => Number(await page.locator('.canvas-pane').getAttribute('data-above')))
+        .toBeGreaterThan(box.height * 2);
+      await page.mouse.move(box.x + 300, box.y + box.height / 2, { steps: 2 });
+      await page.mouse.up();
+      const text = await copied(page);
+      const review = files.map((f) => f.text.replace(/\n$/, '')).join('\n');
+      expect(text.split('\n').length).toBeGreaterThan(Math.ceil((box.height * 2) / ROW));
+      expect(review.startsWith(text)).toBe(true);
+    });
+
+    test('Escape clears it, and there is nothing to copy', async ({ page, tasksServer }) => {
+      await openCanvas(page, tasksServer, twoFiles());
+      await loaded(page);
+      const box = (await page.locator('.canvas-pane').boundingBox())!;
+      await page.mouse.move(box.x + (await gutter(page)) + 1, box.y + rowY(1));
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 30, box.y + rowY(1), { steps: 3 });
+      await page.mouse.up();
+      expect(await copied(page)).toBe(TEXT_A[0]);
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => document.body.removeAttribute('data-copied'));
+      await page.evaluate(() => {
+        window.addEventListener('copy', (e) => document.body.setAttribute('data-copied', String(e.defaultPrevented)), {
+          once: true,
+        });
+      });
+      await page.keyboard.press('ControlOrMeta+C');
+      await expect(page.locator('body')).toHaveAttribute('data-copied', 'false');
+    });
   });
 
   test('opened at a file’s address shows that file at the top', async ({ page, tasksServer }) => {
@@ -283,9 +388,9 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     await openCanvas(page, tasksServer, longReview(3, 40));
     const pane = page.locator('.canvas-pane');
     const box = (await pane.boundingBox())!;
-    await page.mouse.move(box.x + 200, box.y + rowY(1));
+    await page.mouse.move(box.x + 40, box.y + rowY(1));
     await page.mouse.down();
-    await page.mouse.move(box.x + 200, box.y + box.height + 60, { steps: 4 });
+    await page.mouse.move(box.x + 40, box.y + box.height + 60, { steps: 4 });
     await expect(pane).toHaveAttribute('data-picked', 'new 1-43');
     await page.mouse.up();
     await expect.poll(() => place(page)).not.toBe(`src/f000.rs#n1 ${HEAD}`);

@@ -1,5 +1,6 @@
 import type { PaneItem } from './pane-items';
 import { rowsOfText, type PaneMetrics } from './pane-metrics';
+import type { SelectedSpan } from './pane-select';
 import type { PlacedItem } from './pane-viewport';
 
 /** The theme's colors the pane draws with, read from the page's tokens */
@@ -21,9 +22,10 @@ export interface PaneFonts {
   head: string;
 }
 
-/** What is drawn on top of the rows: the lines picked, by item id */
+/** What is drawn on top of the rows: the lines picked, by item id, and the text selected on a row */
 export interface PaneMarks {
   picked: ReadonlySet<string>;
+  selected: (row: Extract<PaneItem, { kind: 'row' }>) => readonly SelectedSpan[];
 }
 
 type Painter = Pick<
@@ -44,6 +46,7 @@ type Painter = Pick<
 
 const TINT = 0.16;
 const PICKED = 0.14;
+const SELECTED = 0.35;
 const PAD = 8;
 
 function tint(ctx: Painter, color: string, alpha: number, x: number, y: number, w: number, h: number) {
@@ -73,6 +76,8 @@ function drawRow(
     ctx.fillStyle = c.accent;
     ctx.fillRect(0, top, 3, height);
   }
+  for (const span of marks.selected(item))
+    tint(ctx, c.accent, SELECTED, m.gutterWidth + span.x, top + span.row * m.lineHeight, span.width, m.lineHeight);
   const middle = top + m.lineHeight / 2;
   ctx.font = fonts.code;
   ctx.textBaseline = 'middle';
