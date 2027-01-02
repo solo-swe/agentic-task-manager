@@ -100,7 +100,8 @@ it holds, the rest goes on; if it doesn't, the canvas is the fallback, with the 
 
 What counts as holding, set before it is built:
 - every case above holds in both engines, the rare ones 1,000 of 1,000 in WebKit at 16 workers;
-- no frame over 33 ms on the long review, scrolled to the end and back, in either engine;
+- no frame over 33 ms on the long review, scrolled to the end and back, in either engine, measured alone on one
+  worker as the `timed` project runs (with 6 workers even the canvas has frames of 42 to 68 ms in WebKit);
 - a selection copied across two screens equals the text;
 - the browser's own scroll, turned into `scrollBy`, is never seen: its `scroll` event comes after the browser has
   scrolled, so a selection dragged past the edge is checked frame by frame for a frame drawn with both.
