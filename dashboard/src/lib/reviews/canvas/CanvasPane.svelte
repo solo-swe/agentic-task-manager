@@ -23,7 +23,11 @@
     type TextSelection,
   } from './pane-select';
   import { PaneViewport, type PlacedItem } from './pane-viewport';
-  import type { LineSelection } from '../types';
+  import type { Chain, LineSelection } from '../types';
+  import { hasItems, lineItems, type FileAnnotator, type LineItems } from '../annotations';
+  import LineMarks from '../LineMarks.svelte';
+  import ThreadMark from '../ThreadMark.svelte';
+  import { chainRows, foldsOverThreads, threadPlaces } from './pane-threads';
 
   let {
     files,
@@ -35,7 +39,15 @@
     onstart,
     onat,
     onfound,
+    chainsOf,
+    you = '',
+    onthread,
+    annotators = null,
   }: {
+    chainsOf?: (file: ViewFile) => Chain[];
+    you?: string;
+    onthread?: (chain: Chain) => void;
+    annotators?: ReadonlyMap<string, FileAnnotator> | null;
     files: readonly ViewFile[];
     sideOf: (revision: string | null) => DocumentSource | null;
     mode: DiffMode;
@@ -118,14 +130,18 @@
       };
     }),
   );
+  const MARKS_ROOM = 96;
+  const marksWidth = $derived(annotators ? MARKS_ROOM : 0);
+  const gutterWidth = $derived(Math.round((charWidth || FONT_SIZE * 0.6) * 12 + 16) + marksWidth);
   const metrics = $derived<PaneMetrics>({
     lineHeight: LINE_HEIGHT,
     charWidth: charWidth || FONT_SIZE * 0.6,
     headHeight: 36,
     foldHeight: 24,
     gapHeight: 16,
-    gutterWidth: Math.round((charWidth || FONT_SIZE * 0.6) * 12 + 16),
-    textWidth: Math.max(1, size.width - SCROLLBAR - Math.round((charWidth || FONT_SIZE * 0.6) * 12 + 16) - 8),
+    gutterWidth,
+    marksWidth,
+    textWidth: Math.max(1, size.width - SCROLLBAR - gutterWidth - 8),
     wrap,
     tabSize: 4,
     widthOf,
@@ -133,6 +149,53 @@
   const items = $derived(paneItems(paneFiles, layout, open));
   const heights = $derived(items.map((item) => measured.get(item.id) ?? heightOf(item, metrics)));
   const fileOf = $derived(new Map(files.map((f) => [f.path, f])));
+
+  const chainsByPath = $derived(new Map(files.map((f) => [f.path, chainsOf?.(f) ?? []])));
+  const threads = $derived(threadPlaces(items, chainsByPath));
+  let pointedChain = $state<string | null>(null);
+  let keptChain = $state<string | null>(null);
+  const shownChain = $derived.by(() => {
+    const id = pointedChain ?? keptChain;
+    return id === null ? null : ([...chainsByPath.values()].flat().find((c) => c.id === id) ?? null);
+  });
+  const markedRows = $derived(chainRows(items, shownChain));
+  let threadMarks = $state.raw<readonly { id: string; top: number; chains: readonly Chain[] }[]>([]);
+
+  $effect.pre(() => {
+    const more = foldsOverThreads(items, chainsByPath);
+    if (!more.size) return;
+    untrack(() => {
+      open = new Map([
+        ...open,
+        ...[...more].map(([path, keys]) => [path, new Set([...(open.get(path) ?? []), ...keys])] as const),
+      ]);
+    });
+  });
+
+  const ANNOTATE_AFTER_MS = 200;
+  let behind = $state.raw<{ id: string; line: number; items: LineItems } | null>(null);
+  let behindTop = $state<number | null>(null);
+  let listing = $state(false);
+  $effect(() => {
+    const id = hovered;
+    if (id === null || !annotators) return;
+    const at = indexOf.get(id);
+    const item = at === undefined ? null : items[at];
+    const annotator = item ? annotators.get(item.path) : undefined;
+    const line = item?.kind === 'row' ? item.row.new : null;
+    if (!annotator || line === null || untrack(() => behind)?.id === id) return;
+    const timer = setTimeout(async () => {
+      const annotations = await annotator.load(line);
+      if (hovered !== id) return;
+      const found = annotations ? lineItems(annotations, line) : null;
+      behind = found && hasItems(found) ? { id, line, items: found } : null;
+    }, ANNOTATE_AFTER_MS);
+    return () => clearTimeout(timer);
+  });
+  $effect(() => {
+    if (!annotators) behind = null;
+  });
+  const showsBehind = $derived(!!behind && behindTop !== null && (hovered === behind.id || listing));
 
   let drawnPaths = $state.raw<readonly string[]>([]);
   let coloring = $state.raw<{ file: ViewFile; key: string; now: string; was: string | null } | null>(null);
@@ -414,6 +477,8 @@
     drawPane(ctx, drawn, { width, height: size.height }, metrics, colors(), fonts(), {
       picked: pickedIds,
       cursor: cursorShown ? cursor : null,
+      anchored: threads.anchored,
+      marked: markedRows,
       selected: (row) => selectedSpans(items, selection, row, metrics),
       found: (row) =>
         (foundOn[row.id] ?? []).flatMap((m) =>
@@ -427,6 +492,7 @@
     const top = shown ? (above / (total - size.height)) * (size.height - height) : 0;
     thumb = { top, height, shown };
     placePlus();
+    placeThreadMarks();
     const path = viewport.at(0)?.item.path;
     if (path && path !== reported) {
       reported = path;
@@ -469,10 +535,29 @@
     return drawn.find((p) => y >= p.top && y < p.top + p.height) ?? viewport.at(y);
   }
 
+  function placeThreadMarks() {
+    const sticky = stickyHead(drawn, metrics);
+    const below = sticky ? sticky.top + metrics.headHeight : 0;
+    const next = drawn.flatMap((p) => {
+      const chains = threads.starts.get(p.item.id);
+      return chains && !pickedIds.has(p.item.id) && p.top + LINE_HEIGHT / 2 > below
+        ? [{ id: p.item.id, top: p.top + LINE_HEIGHT / 2, chains }]
+        : [];
+    });
+    const same =
+      next.length === threadMarks.length &&
+      next.every(
+        (m, i) => m.id === threadMarks[i].id && m.top === threadMarks[i].top && m.chains === threadMarks[i].chains,
+      );
+    if (!same) threadMarks = next;
+    const top = behind ? viewport.topOf(behind.id) : null;
+    behindTop = top === null ? null : top + LINE_HEIGHT / 2;
+  }
+
   function placePlus() {
     plus = null;
     const id = pressing ? null : (picked.at(-1)?.id ?? hovered);
-    if (!id) return;
+    if (!id || (threads.starts.has(id) && !pickedIds.has(id))) return;
     const top = viewport.topOf(id);
     const height = heights[items.findIndex((item) => item.id === id)];
     if (top !== null && top + height > 0 && top < size.height) plus = { id, top, height };
@@ -487,6 +572,9 @@
     void colored;
     void cursor;
     void cursorShown;
+    void threads;
+    void markedRows;
+    void behind;
     schedule();
   });
 
@@ -828,7 +916,7 @@
   }
 
   function pressLeave(e: PointerEvent) {
-    if (!pressing && !(e.relatedTarget as HTMLElement | null)?.closest('.canvas-plus')) hovered = null;
+    if (!pressing && !(e.relatedTarget as HTMLElement | null)?.closest('.canvas-plus, .canvas-marks')) hovered = null;
   }
 
   function startHere() {
@@ -926,6 +1014,37 @@
       {/each}
     </div>
   {/if}
+  {#if threadMarks.length || showsBehind}
+    <div class="canvas-marks" style:right="{SCROLLBAR}px">
+      {#each threadMarks as m (m.id)}
+        <div class="canvas-thread-marks" style:top="{m.top}px">
+          {#each m.chains as chain (chain.id)}
+            <ThreadMark
+              {chain}
+              {you}
+              selected={shownChain?.id === chain.id}
+              onopen={() => {
+                keptChain = chain.id;
+                onthread?.(chain);
+              }}
+              onselect={(on) => (pointedChain = on ? chain.id : pointedChain === chain.id ? null : pointedChain)}
+            />
+          {/each}
+        </div>
+      {/each}
+      {#if behind && showsBehind && behindTop !== null}
+        {@const shown = behind}
+        <LineMarks
+          items={shown.items}
+          line={shown.line}
+          left="{gutterWidth - marksWidth + 2}px"
+          top="{behindTop}px"
+          onopen={(target) => annotators?.get(items[indexOf.get(shown.id) ?? -1]?.path ?? '')?.open(target)}
+          onlist={(open) => (listing = open)}
+        />
+      {/if}
+    </div>
+  {/if}
   {#if plus && onstart}
     <button
       class="canvas-plus"
@@ -996,6 +1115,23 @@
     position: absolute;
     display: flow-root;
     pointer-events: auto;
+  }
+  .canvas-marks {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .canvas-thread-marks {
+    position: absolute;
+    left: var(--space-1);
+    display: flex;
+    translate: 0 -50%;
+  }
+  .canvas-thread-marks :global(.thread-mark + .thread-mark) {
+    margin-left: calc(var(--space-6) * -1);
   }
   .canvas-plus {
     position: absolute;

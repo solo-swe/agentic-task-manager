@@ -8,6 +8,8 @@ export interface PaneMetrics {
   foldHeight: number;
   gapHeight: number;
   gutterWidth: number;
+  /** The room at the gutter's right for what is behind a line (Annotations' buttons), in the gutter's width */
+  marksWidth?: number;
   textWidth: number;
   wrap: boolean;
   tabSize: number;

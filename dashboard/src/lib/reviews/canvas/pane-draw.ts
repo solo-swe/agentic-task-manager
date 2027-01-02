@@ -29,6 +29,9 @@ export interface PaneFonts {
 export interface PaneMarks {
   picked: ReadonlySet<string>;
   cursor: string | null;
+  /** The rows a thread is on, and those of the thread pointed at */
+  anchored: ReadonlySet<string>;
+  marked: ReadonlySet<string>;
   selected: (row: Extract<PaneItem, { kind: 'row' }>) => readonly SelectedSpan[];
   found: (row: Extract<PaneItem, { kind: 'row' }>) => readonly { span: SelectedSpan; current: boolean }[];
   colors: (row: Extract<PaneItem, { kind: 'row' }>) => readonly ColorRun[] | null;
@@ -55,6 +58,9 @@ const PICKED = 0.14;
 const SELECTED = 0.35;
 const FOUND = 0.3;
 const FOUND_CURRENT = 0.75;
+const ANCHORED = 0.1;
+const ANCHORED_EDGE = 0.7;
+const MARKED = 0.22;
 const PAD = 8;
 
 function tint(ctx: Painter, color: string, alpha: number, x: number, y: number, w: number, h: number) {
@@ -79,6 +85,14 @@ function drawRow(
   const { row } = item;
   if (row.kind === 'added') tint(ctx, c.added, TINT, 0, top, width, height);
   if (row.kind === 'removed') tint(ctx, c.removed, TINT, 0, top, width, height);
+  if (marks.marked.has(item.id)) {
+    tint(ctx, c.found, MARKED, 0, top, width, height);
+    ctx.fillStyle = c.found;
+    ctx.fillRect(0, top, 3, height);
+  } else if (marks.anchored.has(item.id)) {
+    tint(ctx, c.found, ANCHORED, 0, top, width, height);
+    tint(ctx, c.found, ANCHORED_EDGE, 0, top, 2, height);
+  }
   if (marks.picked.has(item.id)) {
     tint(ctx, c.accent, PICKED, 0, top, width, height);
     ctx.fillStyle = c.accent;
@@ -95,7 +109,7 @@ function drawRow(
   ctx.textBaseline = 'middle';
   ctx.fillStyle = c.muted;
   ctx.textAlign = 'right';
-  const column = (m.gutterWidth - PAD) / 2;
+  const column = (m.gutterWidth - (m.marksWidth ?? 0) - PAD) / 2;
   if (row.old !== null) ctx.fillText(String(row.old), column, middle);
   if (row.new !== null) ctx.fillText(String(row.new), column * 2, middle);
   ctx.textAlign = 'left';

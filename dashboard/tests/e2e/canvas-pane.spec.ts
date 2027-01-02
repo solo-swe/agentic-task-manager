@@ -71,16 +71,17 @@ async function openCanvas(
   query = '',
   view: 'source' | 'rendered' = 'source',
   canvas = true,
+  { chains = [], annotate = false }: { chains?: unknown[]; annotate?: boolean } = {},
 ) {
   await page.addInitScript(
-    ([wrapped, shown, drawn]) => {
+    ([wrapped, shown, drawn, annotated]) => {
       localStorage.setItem(
         'atm-review-layout',
-        JSON.stringify({ canvas: drawn, mode: 'unified', wrap: wrapped, view: shown }),
+        JSON.stringify({ canvas: drawn, mode: 'unified', wrap: wrapped, view: shown, annotate: annotated }),
       );
       sessionStorage.setItem('atm-review-sidebars:r2', '[]');
     },
-    [wrap, view, canvas] as const,
+    [wrap, view, canvas, annotate] as const,
   );
   tasksServer.setReviews({
     reviews: [{ review: header, branch: 'dev/1', chains: 0, open: 0, needs_you: true }],
@@ -91,7 +92,7 @@ async function openCanvas(
     summary: 'Many files.',
     branch: 'dev/1',
     rounds: [{ number: 1, kind: { kind: 'range', base: 'base1', head: 'head1' }, files: [], by: 'claude:a', at: '' }],
-    chains: [],
+    chains,
     view: {
       round: 1,
       against: null,
@@ -443,6 +444,99 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       await page.screenshot({ path: test.info().outputPath('cursor.png') });
       await page.keyboard.press('Enter');
       await expect(page.locator('#review-threads .new-thread')).toBeVisible();
+    });
+  });
+
+  test.describe('threads', () => {
+    const thread = (id: string, path: string, lines: [number, number]) => ({
+      id,
+      anchor: { round: 1, path, side: 'new', lines, quote: null },
+      comments: [
+        { id: `c-${id}`, author: 'Ana', at: '2026-11-17T10:00:00Z', body: 'Why?', resolved: false, replies: [] },
+      ],
+      placed: lines,
+      drifted: null,
+      in_view: true,
+    });
+    const pixelAt = (page: Page, x: number, y: number) =>
+      page.evaluate(
+        ([px, py]) => {
+          const canvas = document.querySelector<HTMLCanvasElement>('.canvas-pane canvas')!;
+          const ratio = canvas.width / canvas.getBoundingClientRect().width;
+          return [
+            ...canvas
+              .getContext('2d')!
+              .getImageData(px * ratio, py * ratio, 1, 1)
+              .data.slice(0, 3),
+          ];
+        },
+        [x, y] as const,
+      );
+    const EMPTY_X = 600;
+
+    test('a thread’s mark sits at its first line, its lines are tinted, pointing at it marks them, a click shows it', async ({
+      page,
+      tasksServer,
+    }) => {
+      await openCanvas(page, tasksServer, longReview(3, 40), false, '', 'source', true, {
+        chains: [thread('t1', 'src/f000.rs', [5, 7])],
+      });
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      const box = (await pane.boundingBox())!;
+      const mark = pane.locator('.canvas-thread-marks .thread-mark[data-chain="t1"]');
+      await expect(mark).toBeVisible();
+      const at = (await mark.boundingBox())!;
+      expect(Math.abs(at.y + at.height / 2 - (box.y + rowY(5)))).toBeLessThan(3);
+      const [onThread, off] = [await pixelAt(page, EMPTY_X, rowY(6)), await pixelAt(page, EMPTY_X, rowY(8))];
+      expect(onThread).not.toEqual(off);
+      await mark.hover();
+      await expect.poll(() => pixelAt(page, EMPTY_X, rowY(6))).not.toEqual(onThread);
+      expect(await pixelAt(page, EMPTY_X, rowY(8))).toEqual(off);
+      await page.screenshot({ path: test.info().outputPath('thread.png') });
+      await mark.click();
+      await expect(page.locator('#review-threads .chain[data-chain="t1"]')).toBeVisible();
+    });
+
+    test('a thread in a fold opens it, the line read staying where it is', async ({ page, tasksServer }) => {
+      await openCanvas(page, tasksServer, changeAfterUnchanged(60), false, '', 'source', true, {
+        chains: [thread('t2', 'src/f000.rs', [20, 20])],
+      });
+      await loaded(page);
+      await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+      await expect(page.locator('.canvas-lines [data-line="src/f000.rs#fold1"]')).not.toBeAttached();
+      const pane = page.locator('.canvas-pane');
+      const mark = pane.locator('.thread-mark[data-chain="t2"]');
+      await expect(mark).toBeVisible();
+      const box = (await pane.boundingBox())!;
+      const at = (await mark.boundingBox())!;
+      expect(Math.abs(at.y + at.height / 2 - (box.y + rowY(20)))).toBeLessThan(3);
+    });
+
+    test('with Annotations on, a line pointed at shows what is behind it beside its number', async ({
+      page,
+      tasksServer,
+    }) => {
+      tasksServer.setLineAnnotations('src/f000.rs', 'head1', 5, {
+        lines: [{ line: 5, owner: { Task: 'T-001' }, history: [], reviews: [], chains: [] }],
+        tasks: [{ key: 'T-001', name: 'Set up the project' }],
+        reviews: [],
+        comments: [],
+      });
+      await openCanvas(page, tasksServer, longReview(3, 40), false, '', 'source', true, { annotate: true });
+      await loaded(page);
+      const pane = page.locator('.canvas-pane');
+      const box = (await pane.boundingBox())!;
+      await page.mouse.move(box.x + EMPTY_X, box.y + rowY(5));
+      const task = pane.locator('.line-marks').getByRole('button', { name: 'Open T-001' });
+      await expect(task).toBeVisible();
+      expect(tasksServer.annotationRequests).toContain('src/f000.rs@head1:5');
+      const at = (await task.boundingBox())!;
+      const gutter = Number(await pane.getAttribute('data-gutter'));
+      expect(at.x + at.width).toBeLessThanOrEqual(box.x + gutter);
+      expect(Math.abs(at.y + at.height / 2 - (box.y + rowY(5)))).toBeLessThan(3);
+      await page.mouse.move(box.x + EMPTY_X, box.y + rowY(12));
+      await expect(task).not.toBeAttached();
     });
   });
 

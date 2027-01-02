@@ -1154,6 +1154,10 @@
             onstart={(path, at) => void startThread(path, at)}
             onat={(path) => (atFile = path)}
             onfound={(count, at) => (canvasFound = { count, at })}
+            chainsOf={(f) => chainsOf(allChains, f)}
+            you={page.you}
+            onthread={(chain) => void openThread(chain)}
+            {annotators}
           />
         </div>
       {:else}
