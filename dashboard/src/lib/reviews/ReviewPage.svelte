@@ -495,7 +495,15 @@
     const off = card.getBoundingClientRect().top - el.getBoundingClientRect().top - at;
     if (Math.abs(off) >= 1) el.scrollTop += off;
   }
+  let canvasView = $state<ReturnType<typeof CanvasPane>>();
   async function showFile(path: string, address = true, comment: string | null = null, at = 0) {
+    if (canvasPane) {
+      canvasView?.showFile(path, at);
+      atFile = chosen = path;
+      writing?.();
+      if (address) writing = whenIdle(() => (comment ? onfile(path, comment) : onfile(path)));
+      return;
+    }
     opened = true;
     holdNearCards();
     wanted = path;
@@ -1106,7 +1114,16 @@
         {#if !threadsOpen}{@render threadsToggle()}{/if}
       </div>
       {#if canvasPane}
-        <CanvasPane {files} {sideOf} {mode} {wrap} {onwant} onstart={(path, at) => void startThread(path, at)} />
+        <CanvasPane
+          bind:this={canvasView}
+          {files}
+          {sideOf}
+          {mode}
+          {wrap}
+          {onwant}
+          onstart={(path, at) => void startThread(path, at)}
+          onat={(path) => (atFile = path)}
+        />
       {:else}
         <div class="review-diffs" bind:this={list} {onscroll} style:--diff-zoom={zoom === 100 ? null : zoom / 100}>
           {#if finding}

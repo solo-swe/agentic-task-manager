@@ -28,6 +28,16 @@ function longReview(count: number, added: number) {
   });
 }
 
+function changeAfterUnchanged(unchanged: number) {
+  const path = 'src/f000.rs';
+  const lines = Array.from({ length: unchanged + 6 }, (_, i) => `line ${i + 1}`);
+  const at = unchanged + 1;
+  const patch =
+    `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -${at},3 +${at},3 @@\n` +
+    ` line ${at}\n-old ${at + 1}\n+line ${at + 1}\n line ${at + 2}\n`;
+  return [{ path, patch, text: lines.join('\n') + '\n' }];
+}
+
 async function openCanvas(page: Page, tasksServer: TasksServer, files: ReturnType<typeof longReview>, wrap = false) {
   await page.addInitScript(
     ([wrapped]) => {
@@ -123,6 +133,32 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
       await page.screenshot({ path: test.info().outputPath('picked.png') });
     });
   }
+
+  test('a fold above the line read opens upward, the line read staying where it is', async ({ page, tasksServer }) => {
+    await openCanvas(page, tasksServer, [...changeAfterUnchanged(60), ...longReview(3, 40).slice(1)]);
+    const FOLD = 24;
+    await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+    const box = (await page.locator('.canvas-pane').boundingBox())!;
+    await page.mouse.click(box.x + 200, box.y + HEAD + FOLD / 2);
+    await expect.poll(() => place(page)).toBe(`src/f000.rs#n61 ${HEAD + FOLD}`);
+    await page.mouse.wheel(0, -ROW * 3);
+    await expect.poll(() => place(page)).toBe('src/f000.rs#n55 0');
+  });
+
+  test('a jump to a file puts its head at the top, and the files coming above it move it not', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openCanvas(page, tasksServer, longReview(30, 40));
+    await page.locator('.review-files li', { hasText: 'f020.rs' }).click();
+    await expect.poll(() => place(page)).toBe('src/f020.rs#head 0');
+    await expect
+      .poll(() => tasksServer.documentRequests.filter((r) => r.endsWith('@head1')).length)
+      .toBeGreaterThanOrEqual(30);
+    await expect.poll(() => place(page)).toBe('src/f020.rs#head 0');
+    await page.locator('.review-files li', { hasText: 'f005.rs' }).click();
+    await expect.poll(() => place(page)).toBe('src/f005.rs#head 0');
+  });
 
   test('a drag past the bottom edge scrolls and picks on to its file’s last line', async ({ page, tasksServer }) => {
     await openCanvas(page, tasksServer, longReview(3, 40));

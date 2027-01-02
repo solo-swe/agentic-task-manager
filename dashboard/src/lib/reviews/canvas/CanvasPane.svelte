@@ -2,9 +2,9 @@
   import { untrack } from 'svelte';
   import type { ViewFile } from '$generated/api';
   import type { DocumentSource } from '../../documents/source';
-  import type { DiffMode } from '../diff';
+  import { foldKey, type DiffMode } from '../diff';
   import { drawPane, type PaneColors, type PaneFonts } from './pane-draw';
-  import { paneItems, type PaneFile, type PaneLayout } from './pane-items';
+  import { paneItems, type PaneFile, type PaneItem, type PaneLayout } from './pane-items';
   import { heightOf, type PaneMetrics } from './pane-metrics';
   import { pickAt, pickedRows, reach, selectionOf, type PanePick } from './pane-pick';
   import { PaneViewport } from './pane-viewport';
@@ -17,6 +17,7 @@
     wrap,
     onwant,
     onstart,
+    onat,
   }: {
     files: readonly ViewFile[];
     sideOf: (revision: string | null) => DocumentSource | null;
@@ -24,7 +25,14 @@
     wrap: boolean;
     onwant?: (files: ViewFile[]) => void;
     onstart?: (path: string, at: LineSelection | null) => void;
+    onat?: (path: string) => void;
   } = $props();
+
+  /** The file's head shown `at` below the pane's top */
+  export function showFile(path: string, at = 0) {
+    viewport.show(`${path}#head`, at);
+    schedule();
+  }
 
   const LOAD_AT_ONCE = 6;
   const FONT_SIZE = 12;
@@ -38,6 +46,7 @@
   let texts = $state.raw(new Map<string, string | null>());
   let thumb = $state({ top: 0, height: 0, shown: false });
   let pick = $state.raw<PanePick | null>(null);
+  let open = $state.raw<ReadonlyMap<string, ReadonlySet<number>>>(new Map());
   let hovered = $state.raw<string | null>(null);
   let plus = $state.raw<{ id: string; top: number; height: number } | null>(null);
 
@@ -62,7 +71,7 @@
     wrap,
     tabSize: 4,
   });
-  const items = $derived(paneItems(paneFiles, layout));
+  const items = $derived(paneItems(paneFiles, layout, open));
   const heights = $derived(items.map((item) => heightOf(item, metrics)));
   const picked = $derived(pickedRows(items, pick));
   const selection = $derived(selectionOf(picked));
@@ -122,8 +131,14 @@
     const top = shown ? (above / (total - size.height)) * (size.height - height) : 0;
     thumb = { top, height, shown };
     placePlus();
+    const path = viewport.at(0)?.item.path;
+    if (path && path !== reported) {
+      reported = path;
+      onat?.(path);
+    }
     host?.setAttribute('data-place', `${viewport.place.id} ${Math.round(viewport.place.top)}`);
   }
+  let reported: string | null = null;
 
   function placePlus() {
     plus = null;
@@ -282,6 +297,11 @@
   function pressDown(e: PointerEvent) {
     if (e.button !== 0) return;
     const at = viewport.at(paneY(e));
+    if (at?.item.kind === 'fold') {
+      e.preventDefault();
+      openFold(at.item);
+      return;
+    }
     const started = at ? pickAt(at.item) : null;
     if (!at || !started) return;
     e.preventDefault();
@@ -323,6 +343,12 @@
     const rows = picked.some((row) => row.id === p.id) ? picked : pickedRows(items, pickOf(p.id));
     const path = rows[0]?.path;
     if (path) onstart?.(path, selectionOf(rows));
+  }
+
+  function openFold(item: Extract<PaneItem, { kind: 'fold' }>) {
+    viewport.holdAfter(item.id);
+    const keys = new Set([...(open.get(item.path) ?? []), foldKey(item.fold)]);
+    open = new Map([...open, [item.path, keys]]);
   }
 
   function pickOf(id: string): PanePick | null {

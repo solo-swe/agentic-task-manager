@@ -88,6 +88,16 @@ export class PaneViewport {
     if (top !== null) this.current = { id, top };
   }
 
+  /** The item after `id` made the place while any of it is in the pane, so what `id` becomes grows upward; else `id`
+   * itself, so it grows downward */
+  holdAfter(id: string) {
+    const i = this.indexOf.get(id);
+    if (i === undefined) return;
+    const next = this.items[i + 1];
+    const top = next ? this.topAt(i + 1) : null;
+    this.hold(next && top !== null && top < this.paneHeight ? next.id : id);
+  }
+
   topOf(id: string): number | null {
     const i = this.indexOf.get(id);
     return i === undefined ? null : this.topAt(i);

@@ -33,6 +33,29 @@ describe('the pane items', () => {
     expect(items.flatMap((i) => (i.kind === 'row' ? [i.row.text] : []))).toEqual(['one', 'TWO', 'three']);
   });
 
+  describe('a file with unchanged lines around its change', () => {
+    const long = {
+      ...loaded,
+      patch: '--- a/a.rs\n+++ b/a.rs\n@@ -5,3 +5,3 @@\n e\n-f\n+F\n g\n',
+      text: 'a\nb\nc\nd\ne\nF\ng\nh\n',
+    };
+    const kinds = (items: ReturnType<typeof paneItems>) =>
+      items.map((i) => (i.kind === 'row' ? i.row.text : i.kind === 'fold' ? `fold${i.fold.count}` : i.kind));
+
+    test('should fold them', () => {
+      expect(kinds(paneItems([long], 'unified'))).toEqual(['head', 'fold4', 'e', 'f', 'F', 'g', 'fold1', 'gap']);
+    });
+
+    test('with a fold open should show its lines, the other folds staying', () => {
+      const items = paneItems([long], 'unified', new Map([['a.rs', new Set([1])]]));
+      expect(kinds(items)).toEqual(['head', 'a', 'b', 'c', 'd', 'e', 'f', 'F', 'g', 'fold1', 'gap']);
+    });
+
+    test('with another file’s fold open should keep its own folded', () => {
+      expect(kinds(paneItems([long], 'unified', new Map([['b.rs', new Set([1])]])))[1]).toBe('fold4');
+    });
+  });
+
   test('ids should stay the same when the file comes, and differ between a line removed and the one added there', () => {
     const before = paneItems([{ ...loaded, text: null, loaded: false }], 'unified').map((i) => i.id);
     const after = paneItems([loaded], 'unified').map((i) => i.id);

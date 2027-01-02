@@ -118,6 +118,35 @@ describe('a pane viewport', () => {
     });
   });
 
+  describe('an item held from the one before it', () => {
+    test('with the next item in the pane should keep the next item where it is as the one before grows', () => {
+      const v = viewport([50, 50, 50, 50, 50, 50], 120);
+      v.scrollBy(50);
+      v.holdAfter('i1');
+      v.setHeight('i1', 250);
+      expect([v.place.id, v.topOf('i2')]).toEqual(['i2', 50]);
+    });
+
+    test('with the next item below the pane should keep the item itself, growing downward', () => {
+      const v = viewport([50, 50, 50, 50, 50, 50], 120);
+      v.holdAfter('i2');
+      v.setHeight('i2', 250);
+      expect([v.place.id, v.topOf('i2')]).toEqual(['i2', 100]);
+    });
+
+    test('as the last item should keep the item itself', () => {
+      const v = viewport([50, 50, 50], 300);
+      v.holdAfter('i2');
+      expect(v.place.id).toBe('i2');
+    });
+
+    test('that is not there should keep the place', () => {
+      const v = viewport([50, 50, 50]);
+      v.holdAfter('gone');
+      expect(v.place).toEqual({ id: 'i0', top: 0 });
+    });
+  });
+
   describe('the item at a height', () => {
     test.each([
       ['inside an item', 60, 'i1', 50],

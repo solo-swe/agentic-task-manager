@@ -28,8 +28,12 @@ function patchLines(patch: string | null, changed: number): number {
 }
 
 /** Every item of the pane: each file's head, its rows and folds once it has come (until then one item standing for
- * its lines), and a gap after it */
-export function paneItems(files: readonly PaneFile[], layout: PaneLayout): PaneItem[] {
+ * its lines), and a gap after it; a fold `open` holds, by its file and its key, is its lines */
+export function paneItems(
+  files: readonly PaneFile[],
+  layout: PaneLayout,
+  open: ReadonlyMap<string, ReadonlySet<number>> = new Map(),
+): PaneItem[] {
   return files.flatMap((file): PaneItem[] => {
     const head: PaneItem = { kind: 'head', id: `${file.path}#head`, path: file.path };
     const gap: PaneItem = { kind: 'gap', id: `${file.path}#gap`, path: file.path };
@@ -38,7 +42,8 @@ export function paneItems(files: readonly PaneFile[], layout: PaneLayout): PaneI
       return [head, { kind: 'pending', id: `${file.path}#pending`, path: file.path, lines }, gap];
     }
     const hunks = parseHunks(file.patch);
-    const blocks = layout === 'final' ? finalBlocks(hunks, file.text) : unifiedBlocks(hunks, file.text);
+    const blocks =
+      layout === 'final' ? finalBlocks(hunks, file.text) : unifiedBlocks(hunks, file.text, open.get(file.path));
     const body = blocks.flatMap((block): PaneItem[] =>
       block.type === 'fold'
         ? [{ kind: 'fold', id: `${file.path}#fold${block.fold.newFrom}`, path: file.path, fold: block.fold }]
