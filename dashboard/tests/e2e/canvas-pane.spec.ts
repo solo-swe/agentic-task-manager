@@ -364,6 +364,59 @@ test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
     });
   });
 
+  test.describe('highlighting', () => {
+    const rgb = (css: string) => (css.match(/\d+/g) ?? []).slice(0, 3).map(Number);
+
+    test('draws a keyword in today’s color for it, the plain text in its own', async ({ page, tasksServer }) => {
+      const files = longReview(3, 40);
+      await openCanvas(page, tasksServer, files, false, '', 'source', false);
+      const keyword = page.locator('.review-file-card').first().locator('code span', { hasText: /^let$/ }).first();
+      await expect(keyword).toBeVisible();
+      const today = rgb(await keyword.evaluate((el) => getComputedStyle(el).color));
+      const plain = rgb(
+        await page
+          .locator('.canvas-pane, body')
+          .first()
+          .evaluate(() => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--text)';
+            document.body.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
+          }),
+      );
+      const far = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+      expect(far(today, plain)).toBeGreaterThan(40);
+
+      await openCanvas(page, tasksServer, files);
+      await loaded(page);
+      await expect(page.locator('.canvas-pane')).toHaveAttribute('data-colored', /^[1-9]/);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const gutter = Number(await page.locator('.canvas-pane').getAttribute('data-gutter'));
+      const nearest = await page.evaluate(
+        ([x, y, want]) => {
+          const canvas = document.querySelector<HTMLCanvasElement>('.canvas-pane canvas')!;
+          const ratio = canvas.width / canvas.getBoundingClientRect().width;
+          const ctx = canvas.getContext('2d')!;
+          const data = ctx.getImageData(x * ratio, (y - 8) * ratio, 20 * ratio, 16 * ratio).data;
+          let best = Infinity;
+          for (let i = 0; i < data.length; i += 4) {
+            const d = Math.max(...[0, 1, 2].map((k) => Math.abs(data[i + k] - want[k])));
+            best = Math.min(best, d);
+          }
+          return best;
+        },
+        [gutter, rowY(4), today] as const,
+      );
+      await page.screenshot({ path: test.info().outputPath('colored.png') });
+      expect(nearest).toBeLessThan(30);
+      await page.locator('.canvas-pane').focus();
+      await page.keyboard.press('End');
+      await expect(page.locator('.canvas-pane')).toHaveAttribute('data-colored', /^([2-9]|\d\d)/);
+    });
+  });
+
   test.describe('rendered', () => {
     const TALL =
       '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><rect width="400" height="600" fill="#888"/></svg>';

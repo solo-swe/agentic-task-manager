@@ -1,5 +1,6 @@
 import type { PaneItem } from './pane-items';
-import { rowsOfText, type PaneMetrics } from './pane-metrics';
+import { colorAt, type ColorRun } from './pane-colors';
+import { lineLayout, type PaneMetrics } from './pane-metrics';
 import type { SelectedSpan } from './pane-select';
 import type { PlacedItem } from './pane-viewport';
 
@@ -28,6 +29,7 @@ export interface PaneMarks {
   picked: ReadonlySet<string>;
   selected: (row: Extract<PaneItem, { kind: 'row' }>) => readonly SelectedSpan[];
   found: (row: Extract<PaneItem, { kind: 'row' }>) => readonly { span: SelectedSpan; current: boolean }[];
+  colors: (row: Extract<PaneItem, { kind: 'row' }>) => readonly ColorRun[] | null;
 }
 
 type Painter = Pick<
@@ -95,8 +97,31 @@ function drawRow(
   if (row.old !== null) ctx.fillText(String(row.old), column, middle);
   if (row.new !== null) ctx.fillText(String(row.new), column * 2, middle);
   ctx.textAlign = 'left';
-  ctx.fillStyle = c.text;
-  rowsOfText(row.text, m).forEach((text, k) => ctx.fillText(text, m.gutterWidth, middle + k * m.lineHeight));
+  const runs = marks.colors(item);
+  lineLayout(row.text, m).forEach((r, k) => {
+    const y = middle + k * m.lineHeight;
+    if (!runs) {
+      ctx.fillStyle = c.text;
+      ctx.fillText(r.text, m.gutterWidth, y);
+      return;
+    }
+    const colorOf = (i: number) => colorAt(runs, r.cells[i].from) ?? c.text;
+    for (let start = 0; start < r.cells.length;) {
+      const color = colorOf(start);
+      let end = start + 1;
+      while (end < r.cells.length && colorOf(end) === color) end++;
+      ctx.fillStyle = color;
+      ctx.fillText(
+        r.cells
+          .slice(start, end)
+          .map((cell) => cell.text)
+          .join(''),
+        m.gutterWidth + r.cells[start].x,
+        y,
+      );
+      start = end;
+    }
+  });
 }
 
 function drawHead(

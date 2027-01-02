@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { ViewFile } from '$generated/api';
+  import type { ProjectDocument, ViewFile } from '$generated/api';
   import type { DocumentSource } from '../../documents/source';
-  import { foldKey, type DiffMode } from '../diff';
+  import { fenced, foldKey, type DiffMode } from '../diff';
+  import { runsOfLines, type ColorRun } from './pane-colors';
   import { drawPane, stickyHead, type PaneColors, type PaneFonts } from './pane-draw';
   import { paneItems, type PaneBlock, type PaneFile, type PaneItem, type PaneLayout } from './pane-items';
   import { completeRequest, loadCompmd, processText, topBlocks } from '../../compmd';
@@ -86,6 +87,8 @@
   let charWidth = $state(0);
   let widthOf = $state.raw((cluster: string) => [...cluster].length * (charWidth || FONT_SIZE * 0.6));
   let texts = $state.raw(new Map<string, string | null>());
+  let docs = $state.raw(new Map<string, ProjectDocument>());
+  let colored = $state.raw(new Map<string, { now: ColorRun[][]; was: ColorRun[][] }>());
   let thumb = $state({ top: 0, height: 0, shown: false });
   let pick = $state.raw<PanePick | null>(null);
   let selection = $state.raw<TextSelection | null>(null);
@@ -129,6 +132,117 @@
   const items = $derived(paneItems(paneFiles, layout, open));
   const heights = $derived(items.map((item) => measured.get(item.id) ?? heightOf(item, metrics)));
   const fileOf = $derived(new Map(files.map((f) => [f.path, f])));
+
+  let drawnPaths = $state.raw<readonly string[]>([]);
+  let coloring = $state.raw<{ file: ViewFile; key: string; now: string; was: string | null } | null>(null);
+  let took: { now?: ColorRun[][]; was?: ColorRun[][] } = {};
+  const removedOf = $derived.by(() => {
+    const at: Record<string, { index: number; path: string }> = {};
+    const count: Record<string, number> = {};
+    for (const item of items)
+      if (item.kind === 'row' && item.row.kind === 'removed')
+        at[item.id] = { index: (count[item.path] = (count[item.path] ?? -1) + 1), path: item.path };
+    return at;
+  });
+
+  const STILL_MS = 200;
+  let scrolling = $state(false);
+  let stillTimer = 0;
+  function scrolled() {
+    scrolling = true;
+    clearTimeout(stillTimer);
+    stillTimer = window.setTimeout(() => (scrolling = false), STILL_MS);
+  }
+
+  $effect(() => {
+    if (coloring || scrolling) return;
+    const next = files.find((f) => {
+      const key = textKey(f);
+      return drawnPaths.includes(f.path) && !colored.has(key) && docs.get(key)?.kind === 'code' && !f.binary;
+    });
+    if (!next) return;
+    const key = textKey(next);
+    const doc = docs.get(key)!;
+    const removed = items.flatMap((i) =>
+      i.path === next.path && i.kind === 'row' && i.row.kind === 'removed' ? [i.row.text] : [],
+    );
+    took = removed.length ? {} : { was: [] };
+    const lines = (doc.text ?? '').replace(/\n$/, '').split('\n');
+    coloring = {
+      file: next,
+      key,
+      now: fenced(lines, doc.language),
+      was: removed.length ? fenced(removed, doc.language) : null,
+    };
+    const giveUp = setTimeout(() => finishColoring(key, true), 3000);
+    return () => clearTimeout(giveUp);
+  });
+
+  function codeRuns(host: HTMLElement): ColorRun[][] {
+    const code = host.querySelector('pre code');
+    if (!code) return [];
+    const computed = new WeakMap<Element, string>();
+    const colorOf = (el: Element): string => {
+      let color = computed.get(el);
+      if (color === undefined) computed.set(el, (color = getComputedStyle(el).color));
+      return color;
+    };
+    const piecesOf = (root: Element) => {
+      const pieces: { text: string; color: string }[] = [];
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode())
+        pieces.push({ text: node.textContent ?? '', color: colorOf(node.parentElement ?? root) });
+      return pieces;
+    };
+    const lines = [...code.querySelectorAll(':scope > .compmd-line')];
+    return lines.length
+      ? lines.map((line) => runsOfLines(piecesOf(line).map((p) => ({ ...p, text: p.text.replace(/\n/g, '') })))[0])
+      : runsOfLines(piecesOf(code));
+  }
+
+  function tookColors(which: 'now' | 'was', host: HTMLElement) {
+    const job = coloring;
+    if (!job) return;
+    const colorful = (runs: ColorRun[][]) => new Set(runs.flat().map((r) => r.color)).size > 1;
+    const take = (runs: ColorRun[][]) => {
+      if (coloring !== job) return;
+      took = { ...took, [which]: runs };
+      if (took.now && took.was) finishColoring(job.key, false);
+    };
+    const first = codeRuns(host);
+    if (colorful(first)) return take(first);
+    let checking = 0;
+    const watch = new MutationObserver(() => {
+      checking ||= requestAnimationFrame(() => {
+        checking = 0;
+        const runs = codeRuns(host);
+        if (!colorful(runs)) return;
+        watch.disconnect();
+        clearTimeout(enough);
+        take(runs);
+      });
+    });
+    watch.observe(host, { subtree: true, childList: true, attributes: true, characterData: true });
+    const enough = setTimeout(() => {
+      watch.disconnect();
+      take(codeRuns(host));
+    }, 1500);
+  }
+
+  function finishColoring(key: string, gaveUp: boolean) {
+    if (coloring?.key !== key) return;
+    const runs = gaveUp ? { now: [], was: [] } : { now: took.now ?? [], was: took.was ?? [] };
+    colored = new Map([...colored, [key, runs]]);
+    coloring = null;
+  }
+
+  function colorsOf(row: Extract<PaneItem, { kind: 'row' }>): ColorRun[] | null {
+    const file = fileOf.get(row.path);
+    const runs = file ? colored.get(textKey(file)) : undefined;
+    if (!runs || (!runs.now.length && !runs.was.length)) return null;
+    if (row.row.kind === 'removed') return runs.was[removedOf[row.id]?.index ?? -1] ?? null;
+    return row.row.new === null ? null : (runs.now[row.row.new - 1] ?? null);
+  }
 
   function measureBlock(id: string, height: number) {
     if (height > 0 && measured.get(id) !== height) measured = new Map([...measured, [id, height]]);
@@ -278,6 +392,7 @@
     const width = size.width - SCROLLBAR;
     drawn = viewport.visible();
     placeBlocks();
+    notePaths();
     drawPane(ctx, drawn, { width, height: size.height }, metrics, colors(), fonts(), {
       picked: new Set(picked.map((row) => row.id)),
       selected: (row) => selectedSpans(items, selection, row, metrics),
@@ -285,6 +400,7 @@
         (foundOn[row.id] ?? []).flatMap((m) =>
           rangeSpans(row.row.text, m.from, m.to, metrics).map((span) => ({ span, current: m.index === foundAt })),
         ),
+      colors: colorsOf,
     });
     const { above, total } = viewport.scrolled();
     const shown = total > size.height;
@@ -301,10 +417,16 @@
     host?.setAttribute('data-above', String(Math.round(above)));
     host?.setAttribute('data-pending', String(pending));
     host?.setAttribute('data-gutter', String(metrics.gutterWidth));
+    host?.setAttribute('data-colored', String(colored.size));
     const middle = viewport.at(size.height / 2);
     if (middle) host?.setAttribute('data-middle', `${middle.item.id} ${Math.round(middle.top)}`);
   }
   let reported: string | null = null;
+
+  function notePaths() {
+    const paths = [...new Set(drawn.map((p) => p.item.path))];
+    if (paths.length !== drawnPaths.length || paths.some((p, i) => p !== drawnPaths[i])) drawnPaths = paths;
+  }
 
   function placeBlocks() {
     const sticky = stickyHead(drawn, metrics);
@@ -341,6 +463,7 @@
     void selection;
     void foundOn;
     void foundAt;
+    void colored;
     schedule();
   });
 
@@ -388,13 +511,14 @@
         const loaded = await Promise.all(
           batch.map(async (f) => {
             const source = sideOf(f.after);
-            if (!source) return [textKey(f), null] as const;
-            const result = await source.load(f.path).catch(() => null);
-            return [textKey(f), result && 'document' in result ? result.document.text : null] as const;
+            const result = source ? await source.load(f.path).catch(() => null) : null;
+            const doc = result && 'document' in result ? result.document : null;
+            return { key: textKey(f), text: doc?.text ?? null, doc };
           }),
         );
         if (stopped) return;
-        texts = new Map([...untrack(() => texts), ...loaded]);
+        texts = new Map([...untrack(() => texts), ...loaded.map((l) => [l.key, l.text] as const)]);
+        docs = new Map([...untrack(() => docs), ...loaded.flatMap((l) => (l.doc ? [[l.key, l.doc] as const] : []))]);
       }
     })();
     return () => {
@@ -405,6 +529,7 @@
   function scroll(dy: number) {
     if (!dy) return;
     viewport.scrollBy(dy);
+    scrolled();
     schedule();
   }
 
@@ -663,6 +788,15 @@
     onpointercancel={pressUp}
     onpointerleave={pressLeave}
   ></canvas>
+  {#if coloring}
+    {@const job = coloring}
+    <div class="canvas-coloring" aria-hidden="true">
+      <CompMd text={job.now} plain="" path={job.file.path} onlines={(_, host) => tookColors('now', host)} />
+      {#if job.was !== null}
+        <CompMd text={job.was} plain="" path={job.file.path} onlines={(_, host) => tookColors('was', host)} />
+      {/if}
+    </div>
+  {/if}
   {#if shownBlocks.length}
     <div class="canvas-blocks" style:clip-path="inset({blockClip}px 0 0 0)" style:right="{SCROLLBAR}px">
       {#each shownBlocks as b (b.item.id)}
@@ -724,6 +858,15 @@
     inset: 0;
     display: block;
     touch-action: none;
+  }
+  .canvas-coloring {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 1200px;
+    opacity: 0;
+    z-index: -1;
+    pointer-events: none;
   }
   .canvas-blocks {
     position: absolute;
