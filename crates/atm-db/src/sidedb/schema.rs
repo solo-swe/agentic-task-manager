@@ -493,47 +493,57 @@ const VERSIONS: usize = 11;
 /// which names it the same on every replica, so a version the database keeps already adds nothing. A database with
 /// all of atm's versions is left as it is, unwritten.
 ///
+/// A database with one head is left as it is once it has them all. One with several is walked again, as a version it
+/// keeps adds nothing: a stamps version on the clocks version that isn't this atm's, as an atm built while the stamps
+/// lens was still changing wrote, gets the deleted index on top of it, so the tasks written at it are read (IN-87).
+///
 /// # Errors
-/// sidedb's: the schema can't be listed, or refuses a lens.
-pub fn upgrade(db: &Database) -> sidedb::Result<()> {
-    let versions: Vec<_> = db
+/// The schema can't be listed or read, has no first version, or refuses a lens.
+pub fn upgrade(db: &Database) -> atm_common::Result<()> {
+    let failed = |e: sidedb::Error| super::failed(&e);
+    let versions = db
         .schema()
-        .list()?
-        .filter_map(std::result::Result::ok)
-        .collect();
-    if versions.len() >= VERSIONS {
+        .list()
+        .map_err(failed)?
+        .collect::<sidedb::Result<Vec<_>>>()
+        .map_err(failed)?;
+    if versions.is_empty()
+        || versions.len() >= VERSIONS && versions.iter().filter(|v| v.head).count() == 1
+    {
         return Ok(());
     }
-    if let Some(first) = versions.into_iter().find(|v| v.parent.is_none()) {
-        let search = db
-            .schema()
-            .update(&SchemaChange::new(search_lens()).parent(first.id))?;
-        let page = db
-            .schema()
-            .update(&SchemaChange::new(page_lens()).parent(search))?;
-        let holders = db
-            .schema()
-            .update(&SchemaChange::new(holders_lens()).parent(page))?;
-        let aliases = db
-            .schema()
-            .update(&SchemaChange::new(aliases_lens()).parent(holders))?;
-        let commits = db
-            .schema()
-            .update(&SchemaChange::new(commits_lens()).parent(aliases))?;
-        let manual_order = db
-            .schema()
-            .update(&SchemaChange::new(manual_order_lens()).parent(commits))?;
-        let release_order = db
-            .schema()
-            .update(&SchemaChange::new(release_order_lens()).parent(manual_order))?;
-        let clocks = db
-            .schema()
-            .update(&SchemaChange::new(clocks_lens()).parent(release_order))?;
-        let stamps = db
-            .schema()
-            .update(&SchemaChange::new(stamps_lens()).parent(clocks))?;
+    let Some(first) = versions.iter().find(|v| v.parent.is_none()) else {
+        return Err(atm_common::Error::failed(
+            "its schema versions have no first one, so it isn't a database atm made",
+        ));
+    };
+    let update = |lens: Lens, parent: sidedb::VersionId| {
         db.schema()
-            .update(&SchemaChange::new(deleted_lens()).parent(stamps))?;
+            .update(&SchemaChange::new(lens).parent(parent))
+            .map_err(failed)
+    };
+    let before_stamps = [
+        search_lens(),
+        page_lens(),
+        holders_lens(),
+        aliases_lens(),
+        commits_lens(),
+        manual_order_lens(),
+        release_order_lens(),
+        clocks_lens(),
+    ];
+    let mut clocks = first.id.clone();
+    for lens in before_stamps {
+        clocks = update(lens, clocks)?;
+    }
+    let stamps = update(stamps_lens(), clocks.clone())?;
+    update(deleted_lens(), stamps.clone())?;
+    let followed: std::collections::HashSet<_> =
+        versions.iter().filter_map(|v| v.parent.clone()).collect();
+    for other in versions.iter().filter(|v| {
+        v.parent.as_ref() == Some(&clocks) && v.id != stamps && !followed.contains(&v.id)
+    }) {
+        update(deleted_lens(), other.id.clone())?;
     }
     Ok(())
 }

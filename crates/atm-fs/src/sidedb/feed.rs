@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
@@ -22,43 +22,35 @@ pub fn manual<R: Repository>(repo: &R, name: &str) -> sidedb::Result<Database> {
     repo.database_with(name).sync(SyncControl::Manual).build()
 }
 
-static TAKEN_IN: LazyLock<Mutex<HashSet<SyncedDatabase>>> = LazyLock::new(Mutex::default);
-
-/// The databases of `repo`, the repository of the working copy at `root`, taken in from its remote when the clone is
-/// fresh, keeping no database yet: its first sync, before a [`manual`] handle reads database `name`, as no read syncs.
-/// A clone that keeps one is synced only when asked, as the sync would send what it holds. Once a process.
+/// Whether the clone of `repo` keeps database `name`: a database its remote shares and it hasn't synced yet opens all
+/// the same, empty until its first sync takes it in.
 ///
 /// # Errors
-/// The first sync failed: a database the remote holds may be missing from the clone for it.
-pub fn take_in<R: Repository>(repo: &R, root: &Path, name: &str) -> sidedb::Result<()> {
-    let key = SyncedDatabase {
-        root: root.to_owned(),
-        name: name.to_owned(),
-    };
-    if TAKEN_IN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .contains(&key)
-    {
-        return Ok(());
-    }
-    let kept = {
-        let _listing = phase("sidedb open: the kept databases listed");
-        repo.status()?.next().is_some()
-    };
-    if !kept {
-        let _syncing = phase("sidedb open: the first sync");
-        for (database, report) in repo.sync_with(&SyncOptions::new().now())? {
-            if database == name {
-                report?;
-            }
+/// The clone's databases can't be listed.
+pub fn keeps<R: Repository>(repo: &R, name: &str) -> sidedb::Result<bool> {
+    let _listing = phase("sidedb open: the kept databases listed");
+    for status in repo.status()? {
+        if status?.name == name {
+            return Ok(true);
         }
     }
-    TAKEN_IN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(key);
-    Ok(())
+    Ok(false)
+}
+
+/// The first sync of `repo` for database `name`, which its clone doesn't keep yet: the databases its remote shares
+/// taken in, before anything reads it, as no read syncs. Every database is synced; the failure is `name`'s.
+///
+/// # Errors
+/// The sync couldn't start, or `name`'s failed.
+pub fn take_in<R: Repository>(repo: &R, name: &str) -> sidedb::Result<()> {
+    let _syncing = phase("sidedb open: the first sync");
+    let mut failure = None;
+    for (database, report) in repo.sync_with(&SyncOptions::new().now())? {
+        if let (true, Err(e)) = (database == name, report) {
+            failure = Some(e);
+        }
+    }
+    failure.map_or(Ok(()), Err)
 }
 
 /// The one handle of a database in this process that syncs on the database's schedule, on a thread of its own, while
