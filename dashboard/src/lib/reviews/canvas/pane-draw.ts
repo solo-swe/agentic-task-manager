@@ -1,0 +1,179 @@
+import type { PaneItem } from './pane-items';
+import { rowsOfText, type PaneMetrics } from './pane-metrics';
+import type { PlacedItem } from './pane-viewport';
+
+/** The theme's colors the pane draws with, read from the page's tokens */
+export interface PaneColors {
+  bg: string;
+  text: string;
+  muted: string;
+  border: string;
+  surface: string;
+  surface2: string;
+  added: string;
+  removed: string;
+  accent: string;
+}
+
+/** The pane's fonts: the code's, and the heads' */
+export interface PaneFonts {
+  code: string;
+  head: string;
+}
+
+/** What is drawn on top of the rows: the lines picked, by item id */
+export interface PaneMarks {
+  picked: ReadonlySet<string>;
+}
+
+type Painter = Pick<
+  CanvasRenderingContext2D,
+  | 'fillRect'
+  | 'fillText'
+  | 'fillStyle'
+  | 'font'
+  | 'textBaseline'
+  | 'textAlign'
+  | 'globalAlpha'
+  | 'save'
+  | 'restore'
+  | 'beginPath'
+  | 'rect'
+  | 'clip'
+>;
+
+const TINT = 0.16;
+const PICKED = 0.14;
+const PAD = 8;
+
+function tint(ctx: Painter, color: string, alpha: number, x: number, y: number, w: number, h: number) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+}
+
+function drawRow(
+  ctx: Painter,
+  item: Extract<PaneItem, { kind: 'row' }>,
+  top: number,
+  height: number,
+  width: number,
+  m: PaneMetrics,
+  c: PaneColors,
+  fonts: PaneFonts,
+  marks: PaneMarks,
+) {
+  const { row } = item;
+  if (row.kind === 'added') tint(ctx, c.added, TINT, 0, top, width, height);
+  if (row.kind === 'removed') tint(ctx, c.removed, TINT, 0, top, width, height);
+  if (marks.picked.has(item.id)) {
+    tint(ctx, c.accent, PICKED, 0, top, width, height);
+    ctx.fillStyle = c.accent;
+    ctx.fillRect(0, top, 3, height);
+  }
+  const middle = top + m.lineHeight / 2;
+  ctx.font = fonts.code;
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = c.muted;
+  ctx.textAlign = 'right';
+  const column = (m.gutterWidth - PAD) / 2;
+  if (row.old !== null) ctx.fillText(String(row.old), column, middle);
+  if (row.new !== null) ctx.fillText(String(row.new), column * 2, middle);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = c.text;
+  rowsOfText(row.text, m).forEach((text, k) => ctx.fillText(text, m.gutterWidth, middle + k * m.lineHeight));
+}
+
+function drawHead(
+  ctx: Painter,
+  path: string,
+  top: number,
+  width: number,
+  m: PaneMetrics,
+  c: PaneColors,
+  fonts: PaneFonts,
+) {
+  ctx.fillStyle = c.surface;
+  ctx.fillRect(0, top, width, m.headHeight);
+  ctx.fillStyle = c.border;
+  ctx.fillRect(0, top + m.headHeight - 1, width, 1);
+  ctx.font = fonts.head;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = c.text;
+  ctx.fillText(path, PAD * 2, top + m.headHeight / 2);
+}
+
+function drawItem(
+  ctx: Painter,
+  placed: PlacedItem,
+  width: number,
+  m: PaneMetrics,
+  c: PaneColors,
+  fonts: PaneFonts,
+  marks: PaneMarks,
+) {
+  const { item, top, height } = placed;
+  switch (item.kind) {
+    case 'head':
+      return drawHead(ctx, item.path, top, width, m, c, fonts);
+    case 'row':
+      return drawRow(ctx, item, top, height, width, m, c, fonts, marks);
+    case 'fold':
+      ctx.fillStyle = c.surface2;
+      ctx.fillRect(0, top, width, height);
+      ctx.font = fonts.head;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = c.muted;
+      ctx.fillText(
+        `⋯ ${item.fold.count} unchanged ${item.fold.count === 1 ? 'line' : 'lines'}`,
+        m.gutterWidth,
+        top + height / 2,
+      );
+      return;
+    case 'pending':
+      ctx.font = fonts.head;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = c.muted;
+      ctx.fillText('Loading…', m.gutterWidth, top + m.lineHeight / 2);
+      return;
+    case 'gap':
+      return;
+  }
+}
+
+/** The head to keep at the pane's top: the file the top item is in, when its own head has gone above; pushed up by
+ * the next file's head as that comes to the top */
+export function stickyHead(placed: readonly PlacedItem[], m: PaneMetrics): { path: string; top: number } | null {
+  const first = placed[0];
+  if (!first || (first.item.kind === 'head' && first.top >= 0)) return null;
+  const next = placed.find((p, i) => i > 0 && p.item.kind === 'head');
+  const top = next ? Math.min(0, next.top - m.headHeight) : 0;
+  return { path: first.item.path, top };
+}
+
+/** The pane drawn: its background, the items shown, and the head of the file at the top kept there */
+export function drawPane(
+  ctx: Painter,
+  placed: readonly PlacedItem[],
+  size: { width: number; height: number },
+  m: PaneMetrics,
+  c: PaneColors,
+  fonts: PaneFonts,
+  marks: PaneMarks,
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, size.width, size.height);
+  ctx.clip();
+  ctx.fillStyle = c.bg;
+  ctx.fillRect(0, 0, size.width, size.height);
+  for (const p of placed) drawItem(ctx, p, size.width, m, c, fonts, marks);
+  const sticky = stickyHead(placed, m);
+  if (sticky) drawHead(ctx, sticky.path, sticky.top, size.width, m, c, fonts);
+  ctx.restore();
+}

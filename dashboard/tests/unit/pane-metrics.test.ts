@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { columnsOf, heightOf, visualRows, type PaneMetrics } from '../../src/lib/reviews/canvas/pane-metrics';
+import {
+  columnsOf,
+  heightOf,
+  rowsOfText,
+  visualRows,
+  type PaneMetrics,
+} from '../../src/lib/reviews/canvas/pane-metrics';
 
 const metrics = (wrap: boolean): PaneMetrics => ({
   lineHeight: 20,
@@ -32,6 +38,21 @@ describe('pane metrics', () => {
 
     test('empty should take one row', () => {
       expect(visualRows('', metrics(true))).toBe(1);
+    });
+  });
+
+  describe('a line drawn', () => {
+    test('wrapped should be cut every row’s columns, its tabs spaces, as many rows as it takes', () => {
+      expect(rowsOfText('\t' + 'x'.repeat(16), metrics(true))).toEqual(['    xxxxxx', 'xxxxxxxxxx']);
+      expect(rowsOfText('x'.repeat(30), metrics(true))).toHaveLength(visualRows('x'.repeat(30), metrics(true)));
+    });
+
+    test('unwrapped should be one row, whole', () => {
+      expect(rowsOfText('x'.repeat(30), metrics(false))).toEqual(['x'.repeat(30)]);
+    });
+
+    test('empty should be one empty row', () => {
+      expect(rowsOfText('', metrics(true))).toEqual(['']);
     });
   });
 

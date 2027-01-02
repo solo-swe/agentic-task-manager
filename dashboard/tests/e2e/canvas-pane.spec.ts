@@ -1,0 +1,101 @@
+import type { Page } from '@playwright/test';
+import { expect, openDashboard, projectDocument, test, type TasksServer } from './helpers';
+
+const RECENTLY = new Date(Date.now() - 60 * 60_000).toISOString();
+
+const header = {
+  id: 'r2',
+  reference: 'CR-2',
+  number: 2,
+  title: 'Review 2',
+  status: 'waiting',
+  tasks: ['T-001'],
+  author: 'claude:a',
+  reviewers: [],
+  created: RECENTLY,
+  updated: RECENTLY,
+};
+
+function longReview(count: number, added: number) {
+  return Array.from({ length: count }, (_, i) => {
+    const path = `src/f${String(i).padStart(3, '0')}.rs`;
+    const body = Array.from({ length: added }, (_, n) => `let value_${n} = "${'x'.repeat(n % 5 === 0 ? 160 : 24)}";`);
+    const patch =
+      `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,3 +1,${added + 3} @@\n line 1\n line 2\n line 3\n` +
+      body.map((l) => `+${l}`).join('\n') +
+      '\n';
+    return { path, patch, text: ['line 1', 'line 2', 'line 3', ...body].join('\n') + '\n' };
+  });
+}
+
+async function openCanvas(page: Page, tasksServer: TasksServer, files: ReturnType<typeof longReview>, wrap = false) {
+  await page.addInitScript(
+    ([wrapped]) => {
+      localStorage.setItem('atm-review-layout', JSON.stringify({ canvas: true, mode: 'unified', wrap: wrapped }));
+      sessionStorage.setItem('atm-review-sidebars:r2', '[]');
+    },
+    [wrap],
+  );
+  tasksServer.setReviews({
+    reviews: [{ review: header, branch: 'dev/1', chains: 0, open: 0, needs_you: true }],
+    you: 'Ana',
+  });
+  tasksServer.setReview('CR-2', {
+    review: header,
+    summary: 'Many files.',
+    branch: 'dev/1',
+    rounds: [{ number: 1, kind: { kind: 'range', base: 'base1', head: 'head1' }, files: [], by: 'claude:a', at: '' }],
+    chains: [],
+    view: {
+      round: 1,
+      against: null,
+      files: files.map((f) => ({
+        path: f.path,
+        old_path: f.path,
+        status: 'modified',
+        binary: false,
+        patch: f.patch,
+        before: 'base1',
+        after: 'head1',
+      })),
+    },
+    needs_you: true,
+    you: 'Ana',
+  });
+  for (const f of files) {
+    tasksServer.setRevisionDocument('head1', projectDocument(f.path, f.text, { kind: 'code', language: 'rust' }));
+    tasksServer.setRevisionDocument('base1', projectDocument(f.path, 'line 1\nline 2\nline 3\n', { kind: 'code' }));
+  }
+  await openDashboard(page, tasksServer, 'standard', { tab: 'reviews' });
+  await page.goto(`/projects/${tasksServer.projectId}/reviews/CR-2`);
+  await expect(page.locator('.canvas-pane canvas')).toBeVisible();
+}
+
+const place = (page: Page) => page.locator('.canvas-pane').getAttribute('data-place');
+
+test.describe('the canvas pane (ATM-1492)', { tag: '@webkit' }, () => {
+  test('opens at the first file, scrolls with the wheel and the keys, and stops at the start and the end', async ({
+    page,
+    tasksServer,
+  }) => {
+    await openCanvas(page, tasksServer, longReview(30, 40));
+    await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+    const pane = page.locator('.canvas-pane');
+    const box = (await pane.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 1000);
+    await expect.poll(() => place(page)).not.toBe('src/f000.rs#head 0');
+    await page.screenshot({ path: test.info().outputPath('scrolled.png') });
+    await pane.focus();
+    await page.keyboard.press('End');
+    await expect.poll(() => place(page)).toMatch(/^src\/f029\.rs#/);
+    await page.keyboard.press('Home');
+    await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+  });
+
+  test('wrapped, a long line takes as many rows as it fills', async ({ page, tasksServer }) => {
+    await openCanvas(page, tasksServer, longReview(3, 40), true);
+    await expect.poll(() => place(page)).toBe('src/f000.rs#head 0');
+    await page.screenshot({ path: test.info().outputPath('wrapped.png') });
+  });
+});

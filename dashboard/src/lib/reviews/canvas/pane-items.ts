@@ -8,12 +8,14 @@ export type PaneItem =
   | { kind: 'pending'; id: string; path: string; lines: number }
   | { kind: 'gap'; id: string; path: string };
 
-/** A file of the review as the pane knows it: its patch, and its text after the change once it has come */
+/** A file of the review as the pane knows it: its patch once asked for, its text after the change once it has come,
+ * and how many lines it changes, to stand for it until then */
 export interface PaneFile {
   path: string;
-  patch: string;
+  patch: string | null;
   text: string | null;
   loaded: boolean;
+  changed: number;
 }
 
 export type PaneLayout = 'unified' | 'final';
@@ -21,8 +23,8 @@ export type PaneLayout = 'unified' | 'final';
 const rowId = (path: string, row: UnifiedRow) =>
   `${path}#${row.new !== null ? `n${row.new}` : `o${row.old}`}${row.kind === 'removed' ? '-' : ''}`;
 
-function patchLines(patch: string): number {
-  return parseHunks(patch).reduce((n, h) => n + h.lines.length, 0);
+function patchLines(patch: string | null, changed: number): number {
+  return patch === null ? changed : parseHunks(patch).reduce((n, h) => n + h.lines.length, 0);
 }
 
 /** Every item of the pane: each file's head, its rows and folds once it has come (until then one item standing for
@@ -31,12 +33,9 @@ export function paneItems(files: readonly PaneFile[], layout: PaneLayout): PaneI
   return files.flatMap((file): PaneItem[] => {
     const head: PaneItem = { kind: 'head', id: `${file.path}#head`, path: file.path };
     const gap: PaneItem = { kind: 'gap', id: `${file.path}#gap`, path: file.path };
-    if (!file.loaded) {
-      return [
-        head,
-        { kind: 'pending', id: `${file.path}#pending`, path: file.path, lines: patchLines(file.patch) },
-        gap,
-      ];
+    if (!file.loaded || file.patch === null) {
+      const lines = patchLines(file.patch, file.changed);
+      return [head, { kind: 'pending', id: `${file.path}#pending`, path: file.path, lines }, gap];
     }
     const hunks = parseHunks(file.patch);
     const blocks = layout === 'final' ? finalBlocks(hunks, file.text) : unifiedBlocks(hunks, file.text);

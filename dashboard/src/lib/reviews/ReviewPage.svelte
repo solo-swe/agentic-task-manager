@@ -20,6 +20,7 @@
   import ReviewFile, { holdNearCards, whenIdle } from './ReviewFile.svelte';
   import ReviewHeader from './ReviewHeader.svelte';
   import NewThread from './NewThread.svelte';
+  import CanvasPane from './canvas/CanvasPane.svelte';
   import ThreadLink from './ThreadLink.svelte';
   import ReviewAbout from './ReviewAbout.svelte';
   import { aboutSeen, opensAbout } from './about-seen';
@@ -177,6 +178,7 @@
   let scope = $state<FileScope>(stored.scope === 'range' ? 'range' : 'review');
   let color = $state(stored.color === true);
   let annotating = $state(stored.annotate === true);
+  const canvasPane = stored.canvas === true;
   $effect(() =>
     writeStored(LAYOUT_KEY, {
       mode,
@@ -187,6 +189,7 @@
       scope,
       color,
       annotate: annotating,
+      canvas: canvasPane,
     }),
   );
   const files = $derived(treeOrder(scopedFiles(view.files, scope)));
@@ -1102,63 +1105,67 @@
         </div>
         {#if !threadsOpen}{@render threadsToggle()}{/if}
       </div>
-      <div class="review-diffs" bind:this={list} {onscroll} style:--diff-zoom={zoom === 100 ? null : zoom / 100}>
-        {#if finding}
-          <!-- The find bar (ATM-794): at the diffs' top right as they scroll, taking no room -->
-          <div class="review-find">
-            <FindBar
-              initial={findQuery}
-              focused={findFocused}
-              count={found.length}
-              current={foundAt}
-              more={elsewhereSaid}
-              onquery={(q) => {
-                keptFound = null;
-                search(q);
-              }}
-              onstep={(s) => void stepFound(s)}
-              onclose={closeFind}
+      {#if canvasPane}
+        <CanvasPane {files} {sideOf} {mode} {wrap} {onwant} />
+      {:else}
+        <div class="review-diffs" bind:this={list} {onscroll} style:--diff-zoom={zoom === 100 ? null : zoom / 100}>
+          {#if finding}
+            <!-- The find bar (ATM-794): at the diffs' top right as they scroll, taking no room -->
+            <div class="review-find">
+              <FindBar
+                initial={findQuery}
+                focused={findFocused}
+                count={found.length}
+                current={foundAt}
+                more={elsewhereSaid}
+                onquery={(q) => {
+                  keptFound = null;
+                  search(q);
+                }}
+                onstep={(s) => void stepFound(s)}
+                onclose={closeFind}
+              />
+            </div>
+          {/if}
+          {#each files as f (f.path)}
+            <ReviewFile
+              file={f}
+              {imageAt}
+              chains={chainsOf(allChains, f)}
+              drifted={driftedOf(allChains, f)}
+              elsewhere={elsewhereOf(allChains, f)}
+              before={sideOf(f.before)}
+              after={sideOf(f.after)}
+              viewed={isViewed(f)}
+              folded={folded(f)}
+              {mode}
+              view={rendered}
+              {wrap}
+              ours={color ? f.review_lines : undefined}
+              annotate={annotators?.get(f.path)}
+              zoom={rendered === 'rendered' ? zoom : 100}
+              {busy}
+              {docStyle}
+              root={list}
+              wanted={f.path === wanted}
+              bind:shownRuns={
+                () => shownRuns[f.path] ?? NO_RUNS, (runs) => (shownRuns = { ...shownRuns, [f.path]: runs ?? NO_RUNS })
+              }
+              onfold={() => (folds = { ...folds, [f.path]: !folded(f) })}
+              onviewed={() => toggleViewed(f)}
+              oncomment={(picked, body) => oncomment({ path: f.path, picked, body })}
+              {onreply}
+              {onresolve}
+              onround={(round) => onround(round, null)}
+              onthread={(chain) => void openThread(chain)}
+              onstart={(at) => void startThread(f.path, at)}
+              starting={starting?.path === f.path ? starting.at : null}
+              you={page.you}
+              onwant={onwant ? () => onwant([f]) : undefined}
             />
-          </div>
-        {/if}
-        {#each files as f (f.path)}
-          <ReviewFile
-            file={f}
-            {imageAt}
-            chains={chainsOf(allChains, f)}
-            drifted={driftedOf(allChains, f)}
-            elsewhere={elsewhereOf(allChains, f)}
-            before={sideOf(f.before)}
-            after={sideOf(f.after)}
-            viewed={isViewed(f)}
-            folded={folded(f)}
-            {mode}
-            view={rendered}
-            {wrap}
-            ours={color ? f.review_lines : undefined}
-            annotate={annotators?.get(f.path)}
-            zoom={rendered === 'rendered' ? zoom : 100}
-            {busy}
-            {docStyle}
-            root={list}
-            wanted={f.path === wanted}
-            bind:shownRuns={
-              () => shownRuns[f.path] ?? NO_RUNS, (runs) => (shownRuns = { ...shownRuns, [f.path]: runs ?? NO_RUNS })
-            }
-            onfold={() => (folds = { ...folds, [f.path]: !folded(f) })}
-            onviewed={() => toggleViewed(f)}
-            oncomment={(picked, body) => oncomment({ path: f.path, picked, body })}
-            {onreply}
-            {onresolve}
-            onround={(round) => onround(round, null)}
-            onthread={(chain) => void openThread(chain)}
-            onstart={(at) => void startThread(f.path, at)}
-            starting={starting?.path === f.path ? starting.at : null}
-            you={page.you}
-            onwant={onwant ? () => onwant([f]) : undefined}
-          />
-        {/each}
-      </div>
+          {/each}
+        </div>
+      {/if}
     </div>
     <!-- The threads (§5, rebuilt by ATM-1137; the facts and description moved to About by ATM-1456): the
          conversation on the review, then every chain -->
